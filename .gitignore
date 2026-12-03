@@ -49,3 +49,6 @@ test-data-backup-*.json
 # Process core dumps (can be hundreds of MB)
 /core
 /core.*
+
+# Secrets, backups and anything sensitive (never commit or upload)
+/.private/

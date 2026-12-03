@@ -130,6 +130,17 @@ Built from the UX/UI audit's phases 2–3 (LINE login/notifications were dropped
 - **Applying the migrations**: `npx supabase db push --db-url "$MIGRATION_DATABASE_URL"`, or paste `supabase/snippets/uat-apply-2026-11-23.sql` (20261116090000 plus the eight above, one transaction, records the versions) into the SQL Editor. Until then the new screens show "ฐานข้อมูลยังไม่ได้อัปเดต" and the old flows keep working.
 - **UAT status (2026-11-23):** remote project `dlaeluakeqcbizvmosdg` has every migration through `20261123098000` applied (via the Management API); `peagc.vercel.app` deploys from `main`.
 
+## half-half-69 (public lesson sign-up)
+
+A no-login, first-come-first-served sign-up for golf lessons, separate from the member system.
+
+- Public page `/half-half-69` (`?c=<cohort id>` for a specific cohort); admin `/admin/half-half-69` (PEAGC staff: platform_owner / club_admin / committee).
+- Data in the Postgres schema `hh69` (`supabase/migrations/20261203090000_hh69_lesson_signup.sql`): cohorts, rounds, bookings, settings. A seat is taken only by `hh69.book_rounds()` (row locks, all-or-nothing); the optional roster check reads the association directory.
+- Setup: apply the migration, then add `hh69` to Supabase → Settings → API → Exposed schemas. Set `NEXT_PUBLIC_HH69_TURNSTILE_SITE_KEY` and `HH69_TURNSTILE_SECRET_KEY` (Cloudflare Turnstile) on Vercel and redeploy; without them the bot check is skipped and the admin page warns.
+- Availability is polled every 3 s through `/api/half-half-69/availability` (CDN cache 2 s); `src/proxy.ts` skips `/half-half-69` and `/api/half-half-69` so polls never run the session proxy.
+- Code: `src/lib/hh69/**`, `src/components/hh69/**`, `src/app/half-half-69/**`, `src/app/api/half-half-69/**`, `src/app/admin/half-half-69/**`. Bypass preview: `/half-half-69?bypass=member` (`&preview=before|closed`), `/admin/half-half-69?bypass=admin`.
+- Secrets live in `/.private` (git- and Vercel-ignored); `.env.local` is a symlink into it.
+
 ## Notes
 
 - Do not commit real secrets.

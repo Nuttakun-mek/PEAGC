@@ -1,0 +1,91 @@
+import "server-only";
+
+import type { PostgrestError } from "@supabase/supabase-js";
+
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
+
+import type { hh69Session } from "./db";
+import type { Hh69Booking, Hh69Cohort, Hh69Round, Hh69Settings } from "./types";
+
+/**
+ * Reads for /admin/half-half-69 and its CSV export, always through the signed-in staff session
+ * (`hh69Session()`), so RLS (hh69.is_admin()) decides what comes back.
+ */
+export type Hh69Db = Awaited<ReturnType<typeof hh69Session>>;
+
+export const HH69_COHORT_COLUMNS =
+  "id, club_id, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_published, created_at, updated_at";
+export const HH69_ROUND_COLUMNS = "id, cohort_id, starts_at, ends_at, coach, location, capacity, booked, is_open";
+export const HH69_BOOKING_COLUMNS =
+  "id, ref, cohort_id, round_id, emp_id, first_name, last_name, nickname, member_no, phone, line_id, terms_version, consented_at, created_at, cancelled_at, cancelled_by, cancel_reason, anonymized_at";
+
+type Loaded<T> = { data: T; error: PostgrestError | null };
+
+/** Cohorts of the staff member's club (and any without a club), newest first. */
+export async function hh69LoadCohorts(db: Hh69Db, clubId: string | null): Promise<Loaded<Hh69Cohort[]>> {
+  let query = db.from("cohorts").select(HH69_COHORT_COLUMNS);
+  if (clubId) query = query.or(`club_id.eq.${clubId},club_id.is.null`);
+  const { data, error } = await query.order("created_at", { ascending: false }).order("id").limit(200);
+  return { data: (data ?? []) as Hh69Cohort[], error };
+}
+
+export async function hh69LoadCohort(db: Hh69Db, cohortId: string): Promise<Loaded<Hh69Cohort | null>> {
+  const { data, error } = await db.from("cohorts").select(HH69_COHORT_COLUMNS).eq("id", cohortId).maybeSingle();
+  return { data: (data ?? null) as Hh69Cohort | null, error };
+}
+
+export async function hh69LoadRounds(db: Hh69Db, cohortId: string): Promise<Loaded<Hh69Round[]>> {
+  const { data, error } = await db
+    .from("rounds")
+    .select(HH69_ROUND_COLUMNS)
+    .eq("cohort_id", cohortId)
+    .order("starts_at", { ascending: true })
+    .order("id")
+    .limit(1000);
+  return { data: (data ?? []) as Hh69Round[], error };
+}
+
+/** Every booking of a cohort in booking order, page by page (one response holds at most 1,000 rows). */
+export async function hh69LoadBookings(db: Hh69Db, cohortId: string): Promise<Loaded<Hh69Booking[]>> {
+  const { data, error } = await fetchAllRows<Hh69Booking>((from, to) =>
+    db
+      .from("bookings")
+      .select(HH69_BOOKING_COLUMNS)
+      .eq("cohort_id", cohortId)
+      .order("created_at", { ascending: true })
+      .order("ref")
+      .order("id")
+      .range(from, to),
+  );
+  return { data: data ?? [], error };
+}
+
+/** Round ids of every booking of a cohort (cancelled too): a round with any of them cannot be deleted. */
+export async function hh69LoadBookingRoundIds(db: Hh69Db, cohortId: string): Promise<Loaded<Map<string, number>>> {
+  const { data, error } = await fetchAllRows<{ id: string; round_id: string }>((from, to) =>
+    db.from("bookings").select("id, round_id").eq("cohort_id", cohortId).order("id").range(from, to),
+  );
+  const counts = new Map<string, number>();
+  (data ?? []).forEach((row) => counts.set(row.round_id, (counts.get(row.round_id) ?? 0) + 1));
+  return { data: counts, error };
+}
+
+export async function hh69LoadSettings(db: Hh69Db): Promise<Loaded<Hh69Settings | null>> {
+  const { data, error } = await db.from("settings").select("page_title, contact_text").eq("id", true).maybeSingle();
+  return { data: (data ?? null) as Hh69Settings | null, error };
+}
+
+/** Both Cloudflare Turnstile keys are set (without them the public page cannot take real bookings). */
+export function hh69TurnstileConfigured() {
+  return Boolean(process.env.NEXT_PUBLIC_HH69_TURNSTILE_SITE_KEY?.trim() && process.env.HH69_TURNSTILE_SECRET_KEY?.trim());
+}
+
+/** PDPA tab: bookings of a cohort and how many still hold personal data (counts only, no rows). */
+export async function hh69CountBookings(db: Hh69Db, cohortId: string) {
+  const head = { count: "exact", head: true } as const;
+  const [all, remaining] = await Promise.all([
+    db.from("bookings").select("id", head).eq("cohort_id", cohortId),
+    db.from("bookings").select("id", head).eq("cohort_id", cohortId).is("anonymized_at", null),
+  ]);
+  return { error: all.error ?? remaining.error, remaining: remaining.count ?? 0, total: all.count ?? 0 };
+}
