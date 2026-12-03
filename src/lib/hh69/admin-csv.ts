@@ -1,10 +1,11 @@
 /**
- * CSV export of one half-half-69 cohort (Excel friendly): UTF-8 BOM so Thai shows in Excel, CRLF
+ * CSV export of one cohort (Excel friendly): UTF-8 BOM so Thai shows in Excel, CRLF
  * line endings, RFC 4180 quoting, and every cell that starts with = + - @ (or a tab / CR) gets a
  * leading apostrophe so a typed name can never run as a spreadsheet formula.
  */
 
 import { hh69BangkokClock, hh69BangkokDate, hh69BangkokStamp } from "./admin";
+import { HH69_DEFAULT_SESSION_COUNT, type Hh69Schedule, hh69RoundSessions, hh69WeekdayName } from "./series";
 import type { Hh69Booking, Hh69Round } from "./types";
 
 export const HH69_CSV_BOM = "\uFEFF";
@@ -31,7 +32,7 @@ export const hh69CsvHeader = [
   "ลำดับการจอง",
   "เลขที่การจอง",
   "เวลาจอง",
-  "วันที่เรียน",
+  "เรียนครั้งแรก",
   "เวลาเรียน",
   "ผู้สอน",
   "สถานที่",
@@ -47,7 +48,13 @@ export const hh69CsvHeader = [
   "เหตุผลที่ยกเลิก",
   "ข้อกำหนดฉบับที่",
   "เวลารับทราบข้อกำหนด",
+  // Added with weekly courses; kept at the end so the columns above stay where they were.
+  "เรียนทุก",
+  "จำนวนครั้ง",
+  "วันที่เรียนทุกครั้ง",
 ];
+
+const DEFAULT_SCHEDULE: Hh69Schedule = { session_count: HH69_DEFAULT_SESSION_COUNT, skip_dates: [] };
 
 type CsvBooking = Pick<
   Hh69Booking,
@@ -81,11 +88,20 @@ export function hh69BookingStatusLabel(row: Pick<Hh69Booking, "anonymized_at" | 
   return row.anonymized_at ? `${base} (ลบข้อมูลส่วนบุคคลแล้ว)` : base;
 }
 
-/** Rows of the export, in booking order. Personal fields of anonymised rows are left blank. */
-export function hh69BookingCsvRows(rounds: Pick<Hh69Round, "coach" | "ends_at" | "id" | "location" | "starts_at">[], bookings: CsvBooking[]) {
+/**
+ * Rows of the export, in booking order. Personal fields of anonymised rows are left blank.
+ * "เรียนครั้งแรก" is the group's first session; the weekday and every session date are at the end.
+ */
+export function hh69BookingCsvRows(
+  rounds: Pick<Hh69Round, "coach" | "ends_at" | "id" | "location" | "starts_at">[],
+  bookings: CsvBooking[],
+  schedule: Hh69Schedule = DEFAULT_SCHEDULE,
+) {
   const roundById = new Map(rounds.map((round) => [round.id, round]));
+  const sessionsOf = new Map(rounds.map((round) => [round.id, hh69RoundSessions(round, schedule)]));
   return hh69SortBookings(bookings).map((row, index) => {
     const round = roundById.get(row.round_id);
+    const sessions = sessionsOf.get(row.round_id) ?? [];
     const hidden = Boolean(row.anonymized_at);
     return [
       index + 1,
@@ -107,17 +123,20 @@ export function hh69BookingCsvRows(rounds: Pick<Hh69Round, "coach" | "ends_at" |
       row.cancel_reason ?? "",
       row.terms_version,
       hh69BangkokStamp(row.consented_at),
+      round ? hh69WeekdayName(round.starts_at) : "",
+      round ? sessions.length : "",
+      sessions.map((session) => session.date).join(", "),
     ];
   });
 }
 
-export function hh69BookingsCsv(rounds: Parameters<typeof hh69BookingCsvRows>[0], bookings: CsvBooking[]) {
-  return hh69Csv(hh69CsvHeader, hh69BookingCsvRows(rounds, bookings));
+export function hh69BookingsCsv(rounds: Parameters<typeof hh69BookingCsvRows>[0], bookings: CsvBooking[], schedule?: Hh69Schedule) {
+  return hh69Csv(hh69CsvHeader, hh69BookingCsvRows(rounds, bookings, schedule));
 }
 
 /**
  * File names for a cohort export: the cohort title (unsafe filename characters removed) + the
- * Bangkok date, e.g. "รุ่นที่ 1 ธันวาคม 2569-2026-12-03.csv", and an ASCII fallback.
+ * Bangkok date, e.g. "รุ่นที่ 1 ธันวาคม 2569-2026-12-03.csv", and an ASCII fallback ("enroll-2026-12-03.csv").
  */
 export function hh69CsvFilename(title: string, now: number) {
   const date = hh69BangkokDate(new Date(now).toISOString());
@@ -126,7 +145,7 @@ export function hh69CsvFilename(title: string, now: number) {
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);
-  return { ascii: `half-half-69-${date}.csv`, utf8: `${safe || "half-half-69"}-${date}.csv` };
+  return { ascii: `enroll-${date}.csv`, utf8: `${safe || "enroll"}-${date}.csv` };
 }
 
 /** Content-Disposition with the ASCII fallback and the UTF-8 (Thai) name that current browsers use. */

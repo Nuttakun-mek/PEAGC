@@ -3,7 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 
-import { hh69AnonymizeCohort } from "@/app/admin/half-half-69/actions";
+import { hh69AnonymizeCohort } from "@/app/admin/enroll/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { buttonClass, fieldHint, fieldInput, fieldLabel } from "@/components/ui/styles";
 

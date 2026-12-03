@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
-import { hh69ConfirmBooking } from "@/app/half-half-69/actions";
+import { hh69ConfirmBooking } from "@/app/enroll/actions";
 import { buttonClass, card } from "@/components/ui/styles";
 import { formatThaiDateTime } from "@/lib/display";
 import { hh69FormatCountdown } from "@/lib/hh69/clock";
@@ -20,6 +20,7 @@ import {
   hh69ResolveBookingError,
   hh69RoundStatus,
 } from "@/lib/hh69/public";
+import { hh69RoundSessions, hh69Schedule } from "@/lib/hh69/series";
 import type { Hh69Availability, Hh69AvailabilityRound, Hh69BookingResult } from "@/lib/hh69/types";
 import {
   HH69_EMPTY_DRAFT,
@@ -84,7 +85,7 @@ function revealAndFocus(id: string, scroll: boolean) {
 }
 
 /**
- * The public sign-up wizard (spec §7): 1 ข้อมูลผู้สมัคร → 2 ข้อกำหนด → 3 เลือกรอบ → 4 ยืนยัน → 5 เสร็จสิ้น.
+ * The public sign-up wizard (spec §7): 1 ข้อมูลผู้สมัคร → 2 ข้อกำหนด → 3 เลือกกลุ่มเรียน → 4 ยืนยัน → 5 เสร็จสิ้น.
  *
  * "ถัดไป" / "ยืนยัน" are never disabled: when something is missing the applicant gets an alert
  * above the button saying what, the offending fields/boxes turn red and shake, the first one is
@@ -143,6 +144,11 @@ export function Hh69Wizard({
     open_at: data.cohort.open_at,
   };
   const phase: Hh69Phase = gone ? "closed" : hh69CohortPhase(live, nowMs);
+  // Course length and no-class days: the live snapshot first (staff may change them), else the page load.
+  const schedule = hh69Schedule({
+    session_count: data.cohort.session_count ?? cohort.session_count,
+    skip_dates: data.cohort.skip_dates ?? cohort.skip_dates,
+  });
   const rounds = data.rounds;
   const statusOf = (round: Hh69AvailabilityRound) => hh69RoundStatus(round, phase);
   const selectedRounds = rounds.filter((round) => selected.includes(round.id));
@@ -242,11 +248,11 @@ export function Hh69Wizard({
   }
 
   function roundsProblem(): { message: string; targets: string[] } | null {
-    if (phase === "before") return { message: `ยังไม่ถึงเวลาเปิดจอง ระบบจะเปิด ${openText}`, targets: [HH69_ROUNDS_HEAD_ID] };
-    if (phase !== "open") return { message: "ทุกรอบเต็มหรือปิดรับแล้ว", targets: [HH69_ROUNDS_HEAD_ID] };
+    if (phase === "before") return { message: `ยังไม่ถึงเวลาเปิดรับสมัคร ระบบจะเปิด ${openText}`, targets: [HH69_ROUNDS_HEAD_ID] };
+    if (phase !== "open") return { message: "ทุกกลุ่มเต็มหรือปิดรับแล้ว", targets: [HH69_ROUNDS_HEAD_ID] };
     if (selectedRounds.some((round) => statusOf(round) === "open")) return null;
-    if (!rounds.some((round) => statusOf(round) === "open")) return { message: "ทุกรอบเต็มหรือปิดรับแล้ว", targets: [HH69_ROUNDS_HEAD_ID] };
-    return { message: "ยังไม่ได้เลือกรอบเรียน", targets: [HH69_ROUNDS_HEAD_ID] };
+    if (!rounds.some((round) => statusOf(round) === "open")) return { message: "ทุกกลุ่มเต็มหรือปิดรับแล้ว", targets: [HH69_ROUNDS_HEAD_ID] };
+    return { message: "ยังไม่ได้เลือกกลุ่มเรียน", targets: [HH69_ROUNDS_HEAD_ID] };
   }
 
   function toggleRound(roundId: string) {
@@ -258,12 +264,12 @@ export function Hh69Wizard({
       return;
     }
     const status = statusOf(round);
-    if (status === "waiting") return fail(`ยังไม่ถึงเวลาเปิดจอง ระบบจะเปิด ${openText}`, [domId], { scroll: false });
+    if (status === "waiting") return fail(`ยังไม่ถึงเวลาเปิดรับสมัคร ระบบจะเปิด ${openText}`, [domId], { scroll: false });
     const blocked = hh69RoundBlockedReason(status);
     if (blocked) return fail(blocked, [domId], { scroll: false });
     const max = live.max_per_person;
     if (max <= 1) setSelected([roundId]);
-    else if (selected.length >= max) return fail(`เลือกได้สูงสุด ${max} รอบ แตะรอบที่เลือกไว้เพื่อยกเลิกก่อน`, [domId], { scroll: false });
+    else if (selected.length >= max) return fail(`เลือกได้สูงสุด ${max} กลุ่ม แตะกลุ่มที่เลือกไว้เพื่อยกเลิกก่อน`, [domId], { scroll: false });
     else setSelected((current) => [...current, roundId]);
     if (notice?.step === 3) setNotice(null);
   }
@@ -345,6 +351,7 @@ export function Hh69Wizard({
             location: round?.location ?? "",
             queueNo: item.queueNo,
             roundId: item.roundId,
+            sessions: round ? hh69RoundSessions(round, schedule).map((session) => session.date) : undefined,
             starts_at: round?.starts_at ?? result.confirmedAt,
           };
         }),
@@ -437,13 +444,13 @@ export function Hh69Wizard({
       <main className="mx-auto w-full max-w-2xl px-4 pb-12 pt-4" ref={topRef} style={{ scrollMarginTop: offline ? 48 : 8 }}>
         {preview ? (
           <p className="mb-3 rounded-lg border border-warning/30 bg-warning-bg px-4 py-2.5 text-sm font-medium text-warning">
-            โหมดตัวอย่าง ข้อมูลทั้งหมดสมมุติ กดยืนยันแล้วไม่ได้จองจริง
+            โหมดตัวอย่าง ข้อมูลทั้งหมดสมมุติ กดยืนยันแล้วไม่ได้สมัครจริง
           </p>
         ) : null}
         {previousDone && !done && step < 5 ? (
           <div className="mb-3 flex flex-col gap-2 rounded-lg border border-success/30 bg-success-bg px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-medium text-success">
-              เครื่องนี้จองรุ่นนี้ไปแล้ว เลขที่ <span className="font-semibold tabular-nums">{previousDone.ref}</span>
+              เครื่องนี้สมัครรุ่นนี้ไปแล้ว เลขที่ <span className="font-semibold tabular-nums">{previousDone.ref}</span>
             </p>
             <button
               className={`${buttonClass("secondary", "md")} min-h-11`}
@@ -453,7 +460,7 @@ export function Hh69Wizard({
               }}
               type="button"
             >
-              ดูรายละเอียดการจอง
+              ดูรายละเอียดการสมัคร
             </button>
           </div>
         ) : null}
@@ -527,6 +534,7 @@ export function Hh69Wizard({
                   openAt={live.open_at}
                   phase={phase}
                   rounds={rounds}
+                  schedule={schedule}
                   selected={selected}
                   shakeClass={shakeClass}
                   statusOf={statusOf}
@@ -535,7 +543,7 @@ export function Hh69Wizard({
 
               {step === 4 ? (
                 <>
-                  {validApplicant?.ok ? <Hh69ConfirmSummary applicant={validApplicant.value} onEdit={go} rounds={selectedRounds} /> : null}
+                  {validApplicant?.ok ? <Hh69ConfirmSummary applicant={validApplicant.value} onEdit={go} rounds={selectedRounds} schedule={schedule} /> : null}
                   <p className="mt-4 text-sm text-ink-muted">กดยืนยันแล้วที่นั่งจะเป็นของคุณทันที ถ้าต้องการยกเลิกภายหลัง ติดต่อชมรม</p>
                 </>
               ) : null}

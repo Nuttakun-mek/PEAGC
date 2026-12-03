@@ -1,8 +1,9 @@
 import type { Hh69PublicCohort } from "./public";
+import { hh69BangkokDate } from "./series";
 import type { Hh69Availability, Hh69AvailabilityRound, Hh69Settings } from "./types";
 
 /**
- * Sample data for the public bypass preview (`/half-half-69?bypass=member` with
+ * Sample data for the public bypass preview (`/enroll/<any name>?bypass=member` with
  * AUTH_BYPASS_ENABLED=true), so the page can be checked without the database. Add
  * `&preview=before` to see the countdown open by itself, `&preview=closed` for the closed page.
  * Every name and number is made up. Admin samples live in admin-sample.ts.
@@ -23,7 +24,7 @@ export const hh69PublicSampleSettings: Hh69Settings = {
 
 const sampleTerms = `# ข้อกำหนดการสมัครเรียนกอล์ฟ
 1. สมัครได้เฉพาะพนักงาน กฟภ. ที่เป็นสมาชิกสมาคมสโมสร
-2. จองได้ไม่เกิน 2 รอบต่อคน ใครยืนยันก่อนได้ก่อน
+2. คอร์สละ 10 ครั้ง เรียนสัปดาห์ละครั้งตามวันและเวลาของกลุ่มที่เลือก สมัครได้คนละ 1 กลุ่ม ใครยืนยันก่อนได้ก่อน
 3. มาถึงสนามก่อนเวลาเรียน 15 นาที เตรียมรองเท้าผ้าใบหรือรองเท้ากอล์ฟ
 4. ไม่มาเรียนโดยไม่แจ้ง จะไม่ได้สิทธิ์สมัครรุ่นถัดไป
 5. ยกเลิกได้โดยแจ้งเลขานุการชมรม **ก่อนวันเรียนอย่างน้อย 2 วัน**
@@ -47,7 +48,10 @@ export function hh69PublicSampleCohort(variant: Hh69PreviewVariant, nowMs: numbe
   return {
     close_at: new Date(nowMs + 3 * 86_400_000).toISOString(),
     id: HH69_PUBLIC_SAMPLE_COHORT_ID,
-    max_per_person: 2,
+    session_count: 10,
+    skip_dates: [],
+    slug: "sample",
+    max_per_person: 1,
     member_lookup_label: "ค้นหาหมายเลขสมาชิก",
     member_lookup_url: "https://peagc.vercel.app/member",
     mode: variant === "closed" ? "closed" : "auto",
@@ -60,7 +64,7 @@ export function hh69PublicSampleCohort(variant: Hh69PreviewVariant, nowMs: numbe
     require_roster: false,
     terms_md: sampleTerms,
     terms_version: 3,
-    title: "รุ่นที่ 1 ปี 2570 (ม.ค.–ก.พ.)",
+    title: "คอร์สกอล์ฟ รุ่นที่ 1 ปี 2570",
   };
 }
 
@@ -71,8 +75,8 @@ const sampleRounds: SampleRound[] = [
   { booked: 3, capacity: 8, coach: "โค้ชบี", day: 7, end: "09:30", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b22", is_open: true, location: "สนามไดรฟ์ กฟภ. งามวงศ์วาน", start: "08:00" },
   { booked: 10, capacity: 10, coach: "โค้ชเอก", day: 8, end: "08:00", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b23", is_open: true, location: "สนามไดรฟ์ กฟภ. งามวงศ์วาน", start: "06:30" },
   { booked: 0, capacity: 6, coach: "โค้ชบี", day: 8, end: "09:30", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b24", is_open: false, location: "สนามไดรฟ์ กฟภ. งามวงศ์วาน", start: "08:00" },
-  { booked: 5, capacity: 12, coach: "โค้ชซี", day: 14, end: "08:00", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b25", is_open: true, location: "สนามกอล์ฟ กฟภ. ลำลูกกา", start: "06:30" },
-  { booked: 11, capacity: 12, coach: "โค้ชซี", day: 14, end: "09:30", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b26", is_open: true, location: "สนามกอล์ฟ กฟภ. ลำลูกกา", start: "08:00" },
+  { booked: 5, capacity: 12, coach: "โค้ชซี", day: 10, end: "18:30", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b25", is_open: true, location: "สนามกอล์ฟ กฟภ. ลำลูกกา", start: "17:00" },
+  { booked: 11, capacity: 12, coach: "โค้ชซี", day: 10, end: "20:00", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b26", is_open: true, location: "สนามกอล์ฟ กฟภ. ลำลูกกา", start: "18:30" },
 ];
 
 /**
@@ -105,6 +109,10 @@ export function hh69PublicSampleAvailability(cohort: Hh69PublicCohort, nowMs: nu
       max_per_person: cohort.max_per_person,
       mode: cohort.mode,
       open_at: cohort.open_at,
+      // 10 weekly sessions; the third week of the first day's groups is a holiday.
+      session_count: 10,
+      slug: cohort.slug,
+      skip_dates: [hh69BangkokDate(bangkokAt(anchor, 21, "12:00"))],
       terms_version: cohort.terms_version,
       title: cohort.title,
     },

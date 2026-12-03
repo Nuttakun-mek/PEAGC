@@ -8,13 +8,13 @@ import type { hh69Session } from "./db";
 import type { Hh69Booking, Hh69Cohort, Hh69Round, Hh69Settings } from "./types";
 
 /**
- * Reads for /admin/half-half-69 and its CSV export, always through the signed-in staff session
+ * Reads for /admin/enroll and its CSV export, always through the signed-in staff session
  * (`hh69Session()`), so RLS (hh69.is_admin()) decides what comes back.
  */
 export type Hh69Db = Awaited<ReturnType<typeof hh69Session>>;
 
 export const HH69_COHORT_COLUMNS =
-  "id, club_id, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_published, created_at, updated_at";
+  "id, club_id, slug, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_published, session_count, skip_dates, created_at, updated_at";
 export const HH69_ROUND_COLUMNS = "id, cohort_id, starts_at, ends_at, coach, location, capacity, booked, is_open";
 export const HH69_BOOKING_COLUMNS =
   "id, ref, cohort_id, round_id, emp_id, first_name, last_name, nickname, member_no, phone, line_id, terms_version, consented_at, created_at, cancelled_at, cancelled_by, cancel_reason, anonymized_at";

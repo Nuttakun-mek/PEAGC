@@ -1,20 +1,23 @@
 /**
- * Pure helpers for the half-half-69 admin pages (/admin/half-half-69): tabs and links, Bangkok
- * time for the form inputs, KPIs, booking filters, round duplication and the Thai status texts.
- * No server-only imports, so vitest and client components can use them.
+ * Pure helpers for the sign-up admin (/admin/enroll): tabs and links, link names, Bangkok time for
+ * the form inputs, KPIs, booking filters and the Thai status texts. No server-only imports, so
+ * vitest and client components can use them.
+ *
+ * Words on screen: รุ่น = a course (cohort) of N weekly sessions; กลุ่มเรียน = a class group (a
+ * round in the code) that meets on one weekday and time every week; ครั้ง = one session.
  */
 
-import { formatThaiDateShort } from "@/lib/display";
 import type { StatusTone } from "@/lib/status";
 
-import { HH69_ADMIN_PATH, HH69_PATH, type Hh69Booking, type Hh69Cohort, type Hh69RegMode, type Hh69Round } from "./types";
+import { HH69_MAX_SESSION_COUNT, HH69_MAX_SKIP_DATES, type Hh69Schedule, hh69BangkokDate as seriesDate, hh69SessionDate, hh69WeekdayName } from "./series";
+import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69RegMode, type Hh69Round, hh69CohortPath } from "./types";
 
 // ---------- tabs and links ----------
 
 export const hh69AdminTabs = [
   { key: "overview", label: "ภาพรวม" },
   { key: "cohort", label: "รุ่น" },
-  { key: "rounds", label: "รอบเรียน" },
+  { key: "rounds", label: "กลุ่มเรียน" },
   { key: "settings", label: "ตั้งค่า" },
   { key: "pdpa", label: "PDPA" },
 ] as const;
@@ -46,7 +49,7 @@ export type Hh69AdminQuery = {
   tab?: Hh69AdminTab;
 };
 
-/** Link inside /admin/half-half-69 keeping the chosen cohort, filters and the bypass preview. */
+/** Link inside /admin/enroll keeping the chosen cohort, filters and the bypass preview. */
 export function hh69AdminHref(query: Hh69AdminQuery = {}) {
   const params = new URLSearchParams();
   if (query.tab && query.tab !== "overview") params.set("tab", query.tab);
@@ -62,12 +65,37 @@ export function hh69AdminHref(query: Hh69AdminQuery = {}) {
   return `${HH69_ADMIN_PATH}${search ? `?${search}` : ""}${query.hash ? `#${query.hash}` : ""}`;
 }
 
-/** Public sign-up link of one cohort. */
-export function hh69PublicUrl(origin: string, cohortId: string) {
-  return `${origin.replace(/\/$/, "")}${HH69_PATH}?c=${encodeURIComponent(cohortId)}`;
+/** Public sign-up link of one cohort: https://…/enroll/<slug>. */
+export function hh69PublicUrl(origin: string, slug: string) {
+  return `${origin.replace(/\/$/, "")}${hh69CohortPath(slug)}`;
 }
 
-/** Hidden "returnTo" of an admin form, only ever a path inside /admin/half-half-69. */
+// ---------- link names (slug) ----------
+
+export const HH69_SLUG_MIN = 3;
+export const HH69_SLUG_MAX = 60;
+/** Same rule as the database check: lowercase a–z, 0–9, single hyphens between words. */
+export const HH69_SLUG_PATTERN = "[a-z0-9]+(-[a-z0-9]+)*";
+const SLUG = new RegExp(`^${HH69_SLUG_PATTERN}$`);
+
+/** What staff typed → a link name: lower case, spaces and underscores become hyphens. */
+export function hh69NormalizeSlug(value: string) {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[\s_]+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** Status key when a link name cannot be used, or null. */
+export function hh69SlugProblem(slug: string) {
+  if (!slug) return "cohort-slug-missing";
+  if (slug.length < HH69_SLUG_MIN || slug.length > HH69_SLUG_MAX || !SLUG.test(slug)) return "cohort-slug-invalid";
+  return null;
+}
+
+/** Hidden "returnTo" of an admin form, only ever a path inside /admin/enroll. */
 export function hh69SafeReturnTo(value: FormDataEntryValue | string | null | undefined) {
   const text = typeof value === "string" ? value : "";
   if (text === HH69_ADMIN_PATH || text.startsWith(`${HH69_ADMIN_PATH}?`) || text.startsWith(`${HH69_ADMIN_PATH}#`)) {
@@ -173,9 +201,16 @@ export function hh69AddDays(value: string, days: number) {
   return ms === null ? null : hh69ToBangkokIso(ms + days * DAY_MS);
 }
 
-/** "อา. 20 ธ.ค. 69 · 08:00–10:00 น." */
+/** A class group by its weekly slot: "ทุกวันจันทร์ 16:30–17:30 น. (เริ่ม 5 ม.ค. 70)". */
 export function hh69AdminRoundLabel(round: Pick<Hh69Round, "ends_at" | "starts_at">) {
-  return `${formatThaiDateShort(round.starts_at)} · ${hh69BangkokClock(round.starts_at)}–${hh69BangkokClock(round.ends_at)} น.`;
+  const time = `${hh69BangkokClock(round.starts_at)}–${hh69BangkokClock(round.ends_at)} น.`;
+  return `ทุก${hh69WeekdayName(round.starts_at)} ${time} (เริ่ม ${hh69SessionDate(seriesDate(round.starts_at), { year: true })})`;
+}
+
+/** "เรียน 10 ครั้ง สัปดาห์ละครั้ง · งดเรียน 2 วัน", for the cohort summary line. */
+export function hh69ScheduleLabel(schedule: Hh69Schedule) {
+  const skips = schedule.skip_dates.length ? ` · งดเรียน ${schedule.skip_dates.length} วัน` : "";
+  return `เรียน ${schedule.session_count} ครั้ง สัปดาห์ละครั้ง${skips}`;
 }
 
 /** Milliseconds now; kept out of component bodies so render stays pure for the linter. */
@@ -271,32 +306,16 @@ export function hh69ApplicantName(row: Pick<Hh69Booking, "first_name" | "last_na
   return row.nickname ? `${name} (${row.nickname})` : name;
 }
 
-// ---------- rounds ----------
+// ---------- class groups (rounds) ----------
 
 export type Hh69RoundInsert = Pick<Hh69Round, "capacity" | "coach" | "cohort_id" | "ends_at" | "is_open" | "location" | "starts_at">;
-
-/** "ทำซ้ำ +7 วัน": same coach, place and seats a week later, open, with no bookings. */
-export function hh69DuplicateRound(round: Hh69RoundInsert, days = 7): Hh69RoundInsert | null {
-  const startsAt = hh69AddDays(round.starts_at, days);
-  const endsAt = hh69AddDays(round.ends_at, days);
-  if (!startsAt || !endsAt) return null;
-  return {
-    capacity: round.capacity,
-    coach: round.coach,
-    cohort_id: round.cohort_id,
-    ends_at: endsAt,
-    is_open: true,
-    location: round.location,
-    starts_at: startsAt,
-  };
-}
 
 export const HH69_MIN_CAPACITY = 1;
 export const HH69_MAX_CAPACITY = 60;
 
 /** Banner text when seats would go below the people already booked (database check booked <= capacity). */
 export function hh69CapacityMessage(booked: number) {
-  return `มีผู้จองแล้ว ${booked} คน ตั้งต่ำกว่านี้ไม่ได้`;
+  return `มีผู้สมัครแล้ว ${booked} คน ตั้งต่ำกว่านี้ไม่ได้`;
 }
 
 /** Status key for a capacity below the seats taken, or null when it fits. */
@@ -304,28 +323,13 @@ export function hh69CapacityStatus(capacity: number, booked: number) {
   return capacity < booked ? `capacity-below:${booked}` : null;
 }
 
-/** Time ranges for the bulk add: "08:00-10:00" per line or comma; "8.00–10.00" also works. */
-export function hh69ParseTimeRanges(text: string): { ranges: { end: string; start: string }[] } | { error: string } {
-  const parts = text
-    .split(/[\n,;]+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  if (!parts.length) return { error: "empty" };
-  const ranges: { end: string; start: string }[] = [];
-  for (const part of parts) {
-    const match = /^(\d{1,2})[:.](\d{2})\s*(?:-|–|—|ถึง)\s*(\d{1,2})[:.](\d{2})$/.exec(part);
-    if (!match) return { error: part };
-    const [h1, m1, h2, m2] = match.slice(1).map(Number);
-    if (h1 > 23 || h2 > 23 || m1 > 59 || m2 > 59 || h2 * 60 + m2 <= h1 * 60 + m1) return { error: part };
-    ranges.push({ end: `${pad(h2)}:${pad(m2)}`, start: `${pad(h1)}:${pad(m1)}` });
-  }
-  return { ranges };
-}
-
 // ---------- database errors ----------
 
-/** The hh69 schema is not exposed to the API or the migration has not run. */
-const SCHEMA_MISSING_CODES = new Set(["PGRST106", "42P01", "PGRST205", "PGRST202", "3F000"]);
+/**
+ * The hh69 schema is not exposed to the API or a migration has not run (42703 / PGRST204: a column
+ * such as schedule_mode from 20261203110000 is not there yet).
+ */
+const SCHEMA_MISSING_CODES = new Set(["PGRST106", "42P01", "PGRST205", "PGRST202", "3F000", "42703", "PGRST204"]);
 
 export function hh69SchemaMissing(error: { code?: string | null } | null | undefined) {
   return Boolean(error?.code && SCHEMA_MISSING_CODES.has(error.code));
@@ -401,33 +405,36 @@ const statusMessages: Record<string, string> = {
   "bypass-readonly": "โหมดทดลองบันทึกจริงไม่ได้",
   "cancel-failed": "ยกเลิกการจองไม่สำเร็จ",
   "cancel-reason-missing": "กรุณาระบุเหตุผลที่ยกเลิก",
-  "cohort-created": "สร้างรุ่นแล้ว ยังไม่เผยแพร่จนกว่าจะเปิดสวิตช์ \"เผยแพร่\"",
-  "cohort-created-published": "สร้างรุ่นและเผยแพร่แล้ว",
-  "cohort-max-invalid": "จำนวนรอบที่จองได้ต่อคนต้องเป็น 1–5",
+  "cohort-created": "สร้างรุ่นแล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง แล้วเปิด \"เผยแพร่\" ที่แท็บรุ่นเมื่อพร้อมรับสมัคร",
+  "cohort-created-published": "สร้างรุ่นและเผยแพร่แล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง",
+  "cohort-max-invalid": "จำนวนกลุ่มเรียนที่สมัครได้ต่อคนต้องเป็น 1–5",
   "cohort-mode-invalid": "เลือกวิธีเปิดรับสมัครให้ถูกต้อง",
   "cohort-not-found": "ไม่พบรุ่นนี้",
   "cohort-save-failed": "บันทึกรุ่นไม่สำเร็จ",
   "cohort-saved": "บันทึกรุ่นแล้ว",
+  "cohort-sessions-invalid": `จำนวนครั้งที่เรียนต้องเป็น 1–${HH69_MAX_SESSION_COUNT} ครั้ง`,
+  "cohort-skip-invalid": "วันงดเรียนไม่ถูกต้อง เลือกจากปฏิทินใหม่",
+  "cohort-skip-too-many": `ใส่วันงดเรียนได้ไม่เกิน ${HH69_MAX_SKIP_DATES} วัน`,
+  "cohort-slug-invalid": `ชื่อลิงก์ใช้ได้เฉพาะ a–z ตัวเล็ก 0–9 และขีด (-) ยาว ${HH69_SLUG_MIN}–${HH69_SLUG_MAX} ตัว เช่น half-half-70`,
+  "cohort-slug-missing": "กรุณาตั้งชื่อลิงก์ของรุ่น เช่น half-half-70",
+  "cohort-slug-taken": "ชื่อลิงก์นี้มีรุ่นอื่นใช้แล้ว ตั้งชื่อใหม่",
   "cohort-time-invalid": "วันเวลาเปิด/ปิดรับไม่ถูกต้อง",
   "cohort-title-missing": "กรุณากรอกชื่อรุ่น",
   "cohort-url-invalid": "ลิงก์ค้นหาหมายเลขสมาชิกต้องขึ้นต้นด้วย https://",
   "cohort-window-invalid": "เวลาปิดรับต้องอยู่หลังเวลาเปิดรับ",
-  forbidden: "บัญชีนี้ไม่มีสิทธิ์จัดการรับสมัครเรียน half-half-69",
-  "hh69-schema-missing": "ยังไม่ได้เปิดใช้ฐานข้อมูล half-half-69 ข้อมูลยังไม่ถูกบันทึก",
+  forbidden: "บัญชีนี้ไม่มีสิทธิ์จัดการรับสมัครเรียน",
+  "hh69-schema-missing": "ฐานข้อมูลรับสมัครเรียนยังไม่พร้อม ข้อมูลยังไม่ถูกบันทึก",
   "round-capacity-invalid": `จำนวนที่นั่งต้องเป็น ${HH69_MIN_CAPACITY}–${HH69_MAX_CAPACITY} คน`,
-  "round-closed": "ปิดรับรอบนี้แล้ว คนที่จองไว้ยังอยู่ครบ",
-  "round-created": "เพิ่มรอบแล้ว",
-  "round-deleted": "ลบรอบแล้ว",
-  "round-duplicated": "ทำซ้ำรอบแล้ว (+7 วัน)",
-  "round-has-bookings": "ลบรอบนี้ไม่ได้ เพราะมีประวัติการจองอยู่ (รวมที่ยกเลิกแล้ว) ให้ปิดรับรอบนี้แทน",
-  "round-missing": "กรุณากรอกวันที่ เวลาเริ่ม เวลาเลิก ผู้สอน และจำนวนที่นั่งให้ครบ",
-  "round-not-found": "ไม่พบรอบนี้",
-  "round-opened": "เปิดรับรอบนี้แล้ว",
-  "round-save-failed": "บันทึกรอบไม่สำเร็จ",
-  "round-saved": "บันทึกรอบแล้ว",
+  "round-closed": "ปิดรับกลุ่มนี้แล้ว คนที่สมัครไว้ยังอยู่ครบ",
+  "round-created": "เพิ่มกลุ่มเรียนแล้ว",
+  "round-deleted": "ลบกลุ่มเรียนแล้ว",
+  "round-has-bookings": "ลบกลุ่มนี้ไม่ได้ เพราะมีประวัติการสมัครอยู่ (รวมที่ยกเลิกแล้ว) ให้ปิดรับกลุ่มนี้แทน",
+  "round-missing": "กรุณาเลือกวันเรียนครั้งแรก เวลาเริ่ม เวลาเลิก ใส่ผู้สอน และจำนวนที่นั่งให้ครบ",
+  "round-not-found": "ไม่พบกลุ่มเรียนนี้",
+  "round-opened": "เปิดรับกลุ่มนี้แล้ว",
+  "round-save-failed": "บันทึกกลุ่มเรียนไม่สำเร็จ",
+  "round-saved": "บันทึกกลุ่มเรียนแล้ว",
   "round-time-invalid": "เวลาเลิกต้องอยู่หลังเวลาเริ่ม",
-  "rounds-bulk-invalid": "ช่วงเวลาไม่ถูกต้อง ใช้รูปแบบ 08:00-10:00 บรรทัดละหนึ่งช่วง",
-  "rounds-bulk-too-many": "เพิ่มได้ครั้งละไม่เกิน 60 รอบ",
   "settings-missing": "กรุณากรอกชื่อหน้าและข้อความติดต่อ",
   "settings-save-failed": "บันทึกการตั้งค่าไม่สำเร็จ",
   "settings-saved": "บันทึกการตั้งค่าแล้ว",
@@ -442,12 +449,10 @@ const successKeys = new Set([
   "round-closed",
   "round-created",
   "round-deleted",
-  "round-duplicated",
   "round-opened",
   "round-saved",
   "settings-saved",
   "anonymized",
-  "rounds-created",
   "cohort-saved-terms",
 ]);
 const warningKeys = new Set(["bypass-readonly"]);
@@ -462,8 +467,6 @@ export function hh69AdminStatusText(status: string, shared: Record<string, strin
   switch (key) {
     case "capacity-below":
       return Number.isInteger(count) ? hh69CapacityMessage(count) : null;
-    case "rounds-created":
-      return Number.isInteger(count) ? `เพิ่มแล้ว ${count} รอบ` : null;
     case "anonymized":
       return Number.isInteger(count) ? `ลบข้อมูลส่วนบุคคลของรุ่นนี้แล้ว ${count} รายการ (เหลือเลขที่การจองและจำนวนที่นั่งไว้)` : null;
     case "cohort-saved-terms":

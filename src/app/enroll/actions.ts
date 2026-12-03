@@ -9,7 +9,7 @@ import { HH69_FORMAT_ONLY, hh69BookingRequestSchema, hh69ValidateApplicant } fro
 type BookRow = { booking_id: string; capacity: number; confirmed_at: string; queue_no: number; ref: string; round_id: string };
 
 /**
- * The confirm button of /half-half-69. Public (no login): everything from the browser is
+ * The confirm button of /enroll/<slug>. Public (no login): everything from the browser is
  * re-validated here, the bot check (Vercel BotID) runs on the server, and the seat is taken only inside
  * hh69.book_rounds (database time, row locks, all-or-nothing), which validates once more.
  */

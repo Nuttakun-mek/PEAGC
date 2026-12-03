@@ -45,7 +45,7 @@ export const adminNav: NavGroup[] = [
     items: [
       { area: "lessons", href: "/admin/lessons", icon: "lessons", label: "ตารางเรียน", short: "เรียน" },
       // Public first-come sign-up (no login), schema hh69; same staff as the lessons area.
-      { area: "lessons", href: "/admin/half-half-69", icon: "lessons", label: "รับสมัครเรียน half-half-69" },
+      { area: "lessons", href: "/admin/enroll", icon: "lessons", label: "รับสมัครเรียน" },
       // The coach portal (outside /admin) as staff see it: pick a coach, roster, check-in.
       { area: "lessons", href: "/coach", icon: "coach", label: "ตารางสอนผู้สอน" },
       { area: "events", href: "/admin/events", icon: "events", label: "กิจกรรมออกรอบ", short: "กิจกรรม" },

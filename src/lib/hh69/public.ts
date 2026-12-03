@@ -1,6 +1,5 @@
-import { formatThaiDateShort } from "@/lib/display";
-
 import { hh69ErrorMessage, type Hh69Step } from "./errors";
+import { hh69WeekdayName } from "./series";
 import type { Hh69Availability, Hh69AvailabilityRound, Hh69Cohort, Hh69ErrorCode } from "./types";
 import type { Hh69Field } from "./validation";
 
@@ -24,13 +23,16 @@ export type Hh69PublicCohort = Pick<
   | "require_member_no"
   | "require_nickname"
   | "require_roster"
+  | "session_count"
+  | "skip_dates"
+  | "slug"
   | "terms_md"
   | "terms_version"
   | "title"
 >;
 
 export const HH69_PUBLIC_COHORT_COLUMNS =
-  "id, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster";
+  "id, slug, title, mode, open_at, close_at, max_per_person, session_count, skip_dates, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster";
 
 /** Polling period of the availability numbers (plus 0–500 ms jitter so 500 phones do not tick together). */
 export const HH69_POLL_MS = 3000;
@@ -73,10 +75,10 @@ export function hh69RoundTime(round: Pick<Hh69AvailabilityRound, "ends_at" | "st
   return `${clock.format(new Date(round.starts_at))}–${clock.format(new Date(round.ends_at))} น.`;
 }
 
-/** "รอบ อา. 20 ธ.ค. 69 · 17:30–19:00 น. (โค้ชเอก)": the name used in messages about one round. */
+/** The name used in messages about one class group: "กลุ่มทุกวันจันทร์ · 17:30–19:00 น. (โค้ชเอก)". */
 export function hh69RoundLabel(round: Pick<Hh69AvailabilityRound, "coach" | "ends_at" | "starts_at">) {
   const coach = round.coach.trim();
-  return `รอบ ${formatThaiDateShort(round.starts_at)} · ${hh69RoundTime(round)}${coach ? ` (${coach})` : ""}`;
+  return `กลุ่มทุก${hh69WeekdayName(round.starts_at)} · ${hh69RoundTime(round)}${coach ? ` (${coach})` : ""}`;
 }
 
 /** Bangkok calendar day of a round, "2026-12-20", for grouping the list by day. */
@@ -139,15 +141,15 @@ export function hh69DiffAvailability(
   return { becameClosed, becameFull, changed };
 }
 
-/** "{รอบ} เพิ่งเต็มเพราะมีผู้ยืนยันก่อน กรุณาเลือกรอบอื่น" for the picks a new snapshot took away. */
+/** "{กลุ่ม} เพิ่งเต็มเพราะมีผู้ยืนยันก่อน กรุณาเลือกกลุ่มอื่น" for the picks a new snapshot took away. */
 export function hh69LostRoundsMessage(diff: Pick<Hh69AvailabilityDiff, "becameClosed" | "becameFull">, rounds: readonly Hh69AvailabilityRound[]) {
   const label = (id: string) => {
     const round = rounds.find((item) => item.id === id);
-    return round ? hh69RoundLabel(round) : "รอบที่เลือก";
+    return round ? hh69RoundLabel(round) : "กลุ่มที่เลือก";
   };
   const parts: string[] = [];
-  if (diff.becameFull.length) parts.push(`${diff.becameFull.map(label).join(" และ ")} เพิ่งเต็มเพราะมีผู้ยืนยันก่อน กรุณาเลือกรอบอื่น`);
-  if (diff.becameClosed.length) parts.push(`${diff.becameClosed.map(label).join(" และ ")} เพิ่งปิดรับ กรุณาเลือกรอบอื่น`);
+  if (diff.becameFull.length) parts.push(`${diff.becameFull.map(label).join(" และ ")} เพิ่งเต็มเพราะมีผู้ยืนยันก่อน กรุณาเลือกกลุ่มอื่น`);
+  if (diff.becameClosed.length) parts.push(`${diff.becameClosed.map(label).join(" และ ")} เพิ่งปิดรับ กรุณาเลือกกลุ่มอื่น`);
   return parts.join(" ");
 }
 
@@ -176,7 +178,7 @@ export function hh69ResolveBookingError(
     clearTerms: code === "TERMS_CHANGED",
     deselect: [],
     fields: [],
-    message: message.replace("{round}", round ? hh69RoundLabel(round) : "รอบที่เลือก"),
+    message: message.replace("{round}", round ? hh69RoundLabel(round) : "กลุ่มที่เลือก"),
     step,
   };
   if (code === "INVALID" && detail && knownFields.has(detail)) view.fields = [detail as Hh69Field];

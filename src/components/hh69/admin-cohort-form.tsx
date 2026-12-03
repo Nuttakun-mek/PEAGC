@@ -1,9 +1,12 @@
-import { hh69SaveCohort } from "@/app/admin/half-half-69/actions";
+import { hh69SaveCohort } from "@/app/admin/enroll/actions";
+import { Hh69SessionCountField, Hh69SlugField } from "@/components/hh69/admin-cohort-fields";
 import { Hh69AdminTermsEditor } from "@/components/hh69/admin-terms-editor";
 import { Hh69Required, hh69CheckRow, hh69CheckboxClass } from "@/components/hh69/admin-ui";
+import { Hh69RegistrationWindow, Hh69SkipDatesField } from "@/components/hh69/admin-when";
 import { buttonPrimary, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { appIcons } from "@/lib/icons";
 import { hh69ModeLabels, hh69ToDatetimeLocal } from "@/lib/hh69/admin";
+import { HH69_MAX_SKIP_DATES, hh69Schedule } from "@/lib/hh69/series";
 import type { Hh69Cohort, Hh69RegMode } from "@/lib/hh69/types";
 
 const fieldset = "grid gap-4 rounded-lg border border-line p-4";
@@ -15,46 +18,67 @@ const modeHints: Record<Hh69RegMode, string> = {
   open: "เปิดรับทันที ไม่สนเวลา",
 };
 
-/** Create (cohort = null) or edit one รุ่น. club_id is set by the server from the staff member's club. */
-export function Hh69AdminCohortForm({ cohort, disabled, returnTo }: { cohort: Hh69Cohort | null; disabled: boolean; returnTo: string }) {
+/**
+ * Create (cohort = null) or edit one รุ่น: its name and link, how many sessions the course runs,
+ * the no-class days, the registration window, the terms and the applicant fields. club_id is set
+ * by the server from the staff member's club.
+ */
+export function Hh69AdminCohortForm({ cohort, disabled, origin, returnTo }: { cohort: Hh69Cohort | null; disabled: boolean; origin: string; returnTo: string }) {
   const SaveIcon = appIcons.save;
   const mode = cohort?.mode ?? "auto";
+  const schedule = hh69Schedule(cohort);
 
   return (
     <form action={hh69SaveCohort} className="grid gap-5">
       <input name="cohortId" type="hidden" value={cohort?.id ?? ""} />
       <input name="returnTo" type="hidden" value={returnTo} />
 
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
-        <label className="block">
-          <span className={fieldLabel}>
-            ชื่อรุ่น
-            <Hh69Required />
-          </span>
-          <input className={fieldInput} defaultValue={cohort?.title ?? ""} disabled={disabled} maxLength={200} name="title" placeholder="เช่น รุ่นที่ 1 ธันวาคม 2569" required />
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>
-            จองได้สูงสุดต่อคน
-            <Hh69Required />
-          </span>
-          <span className="relative mt-1.5 block">
-            <input
-              className={`${fieldInputClass("md", { margin: false })} pr-12 tabular-nums`}
-              defaultValue={cohort?.max_per_person ?? 1}
-              disabled={disabled}
-              inputMode="numeric"
-              max={5}
-              min={1}
-              name="maxPerPerson"
-              required
-              type="number"
-            />
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-subtle">รอบ</span>
-          </span>
-          <span className={fieldHint}>1–5 รอบต่อรหัสพนักงาน</span>
-        </label>
-      </div>
+      <fieldset className={fieldset}>
+        <legend className={legend}>รุ่นและลิงก์สมัคร</legend>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <label className="block">
+            <span className={fieldLabel}>
+              ชื่อรุ่น
+              <Hh69Required />
+            </span>
+            <input className={fieldInput} defaultValue={cohort?.title ?? ""} disabled={disabled} maxLength={200} name="title" placeholder="เช่น คอร์สกอล์ฟ รุ่นที่ 1 ปี 2570" required />
+            <span className={fieldHint}>แสดงบนหน้าสมัคร</span>
+          </label>
+          <Hh69SlugField defaultValue={cohort?.slug ?? ""} disabled={disabled} origin={origin} />
+        </div>
+      </fieldset>
+
+      <fieldset className={fieldset}>
+        <legend className={legend}>คอร์สเรียน</legend>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <Hh69SessionCountField defaultValue={schedule.session_count} disabled={disabled} />
+          <label className="block">
+            <span className={fieldLabel}>
+              สมัครได้คนละกี่กลุ่ม
+              <Hh69Required />
+            </span>
+            <span className="relative mt-1.5 block w-40">
+              <input
+                className={`${fieldInputClass("md", { margin: false })} pr-14 tabular-nums`}
+                defaultValue={cohort?.max_per_person ?? 1}
+                disabled={disabled}
+                inputMode="numeric"
+                max={5}
+                min={1}
+                name="maxPerPerson"
+                required
+                type="number"
+              />
+              <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-subtle">กลุ่ม</span>
+            </span>
+            <span className={fieldHint}>ปกติ 1 กลุ่ม (1 กลุ่ม = เรียนครบคอร์สหนึ่งชุด) · สูงสุด 5</span>
+          </label>
+        </div>
+        <Hh69SkipDatesField defaultDates={schedule.skip_dates} disabled={disabled} max={HH69_MAX_SKIP_DATES} />
+        {cohort ? (
+          <p className="text-sm text-ink-muted">เปลี่ยนจำนวนครั้งหรือวันงดเรียนหลังมีคนสมัครแล้ว วันเรียนของทุกกลุ่มจะเปลี่ยนตาม ควรแจ้งผู้เรียนด้วย</p>
+        ) : null}
+      </fieldset>
 
       <fieldset className={fieldset}>
         <legend className={legend}>ช่วงเปิดรับสมัคร</legend>
@@ -69,18 +93,7 @@ export function Hh69AdminCohortForm({ cohort, disabled, returnTo }: { cohort: Hh
             </label>
           ))}
         </div>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className={fieldLabel}>เปิดรับ</span>
-            <input className={fieldInput} defaultValue={hh69ToDatetimeLocal(cohort?.open_at)} disabled={disabled} name="openAt" step={60} type="datetime-local" />
-            <span className={fieldHint}>เวลาประเทศไทย · เว้นว่าง = เปิดทันทีเมื่อเผยแพร่</span>
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>ปิดรับ</span>
-            <input className={fieldInput} defaultValue={hh69ToDatetimeLocal(cohort?.close_at)} disabled={disabled} name="closeAt" step={60} type="datetime-local" />
-            <span className={fieldHint}>เวลาประเทศไทย · เว้นว่าง = ไม่ปิดเอง</span>
-          </label>
-        </div>
+        <Hh69RegistrationWindow closeAt={hh69ToDatetimeLocal(cohort?.close_at)} disabled={disabled} openAt={hh69ToDatetimeLocal(cohort?.open_at)} />
       </fieldset>
 
       <fieldset className={fieldset}>

@@ -1,6 +1,6 @@
 import { ClubCrest } from "@/components/brand";
 
-/** Top of /half-half-69: crest, the page title from hh69.settings and the cohort name. */
+/** Top of /enroll/<link name>: crest, the page title from hh69.settings and the cohort name. */
 export function Hh69PublicHeader({ children, cohortTitle, pageTitle }: { children?: React.ReactNode; cohortTitle?: string | null; pageTitle: string }) {
   return (
     <header className="border-b border-line bg-white">

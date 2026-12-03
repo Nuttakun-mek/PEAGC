@@ -11,34 +11,45 @@ import type { Hh69Availability, Hh69Settings } from "./types";
 
 export type Hh69PublicPage = {
   settings: Hh69Settings;
-  /** The cohort to show, or null when nothing is published (or `?c=` does not exist). */
+  /** The cohort of the link, or null when it does not exist or is not published. */
   cohort: Hh69PublicCohort | null;
   availability: Hh69Availability | null;
   phase: Hh69Phase | null;
-  /** `?c=` asked for a cohort that is closed or missing: offer a link to the current one. */
-  askedForCohort: boolean;
   preview: boolean;
   loadFailed: boolean;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
 const defaultSettings: Hh69Settings = {
   contact_text: "สอบถามเพิ่มเติม ติดต่อเลขานุการชมรมกอล์ฟ",
   page_title: "สมัครเรียนกอล์ฟ ชมรมกอล์ฟการไฟฟ้าส่วนภูมิภาค",
 };
 
+/** Page title and contact text (shared by every cohort). */
+export const hh69LoadPublicSettings = cache(async (): Promise<Hh69Settings> => {
+  if (!hasSupabasePublicConfig()) return defaultSettings;
+  try {
+    const { data, error } = await hh69Public().from("settings").select("page_title, contact_text").maybeSingle();
+    if (error) console.error("[hh69] settings failed:", error.code, error.message);
+    return (data as Hh69Settings | null) ?? defaultSettings;
+  } catch (error) {
+    console.error("[hh69] settings threw:", error instanceof Error ? error.message : error);
+    return defaultSettings;
+  }
+});
+
 /**
- * Settings + cohort + first availability for /half-half-69. Wrapped in React `cache` so
+ * Settings + cohort + first availability for /enroll/<slug>. Wrapped in React `cache` so
  * generateMetadata and the page share one set of queries per request.
  */
-export const hh69LoadPublicPage = cache(async (cohortParam?: string, bypass?: string, previewParam?: string): Promise<Hh69PublicPage> => {
+export const hh69LoadPublicPage = cache(async (slugParam: string, bypass?: string, previewParam?: string): Promise<Hh69PublicPage> => {
   const now = Date.now();
 
   if (bypass && isAuthBypassEnabled()) {
     const cohort = hh69PublicSampleCohort(hh69PreviewVariant(previewParam), now);
     return {
-      askedForCohort: false,
       availability: hh69PublicSampleAvailability(cohort, now),
       cohort,
       loadFailed: false,
@@ -48,65 +59,31 @@ export const hh69LoadPublicPage = cache(async (cohortParam?: string, bypass?: st
     };
   }
 
-  const empty: Hh69PublicPage = {
-    askedForCohort: Boolean(cohortParam),
-    availability: null,
-    cohort: null,
-    loadFailed: false,
-    phase: null,
-    preview: false,
-    settings: defaultSettings,
-  };
+  const settings = await hh69LoadPublicSettings();
+  const empty: Hh69PublicPage = { availability: null, cohort: null, loadFailed: false, phase: null, preview: false, settings };
+  const slug = slugParam.trim().toLowerCase();
+  if (!SLUG.test(slug)) return empty;
   if (!hasSupabasePublicConfig()) return { ...empty, loadFailed: true };
 
   try {
     const db = hh69Public();
-    const settingsQuery = db.from("settings").select("page_title, contact_text").maybeSingle();
-
-    let cohort: Hh69PublicCohort | null = null;
-    let cohortFailed = false;
-    if (cohortParam) {
-      if (UUID.test(cohortParam)) {
-        const { data, error } = await db.from("cohorts").select(HH69_PUBLIC_COHORT_COLUMNS).eq("id", cohortParam).eq("is_published", true).maybeSingle();
-        if (error) console.error("[hh69] cohort failed:", error.code, error.message);
-        cohortFailed = Boolean(error);
-        cohort = (data as Hh69PublicCohort | null) ?? null;
-      }
-    } else {
-      // Most recent published cohort that can still open; one that is open right now wins.
-      const { data, error } = await db
-        .from("cohorts")
-        .select(HH69_PUBLIC_COHORT_COLUMNS)
-        .eq("is_published", true)
-        .neq("mode", "closed")
-        .order("created_at", { ascending: false })
-        .limit(20);
-      if (error) console.error("[hh69] cohorts failed:", error.code, error.message);
-      cohortFailed = Boolean(error);
-      const candidates = ((data ?? []) as Hh69PublicCohort[]).filter((row) => {
-        const phase = hh69CohortPhase(row, now);
-        return phase === "open" || phase === "before";
-      });
-      cohort = candidates.find((row) => hh69CohortPhase(row, now) === "open") ?? candidates[0] ?? null;
+    const { data, error } = await db.from("cohorts").select(HH69_PUBLIC_COHORT_COLUMNS).eq("slug", slug).eq("is_published", true).maybeSingle();
+    if (error) {
+      console.error("[hh69] cohort failed:", error.code, error.message);
+      return { ...empty, loadFailed: true };
     }
-
-    const { data: settingsRow, error: settingsError } = await settingsQuery;
-    if (settingsError) console.error("[hh69] settings failed:", settingsError.code, settingsError.message);
-    const settings = (settingsRow as Hh69Settings | null) ?? defaultSettings;
-
-    if (cohortFailed) return { ...empty, loadFailed: true, settings };
-    if (!cohort) return { ...empty, settings };
+    const cohort = (data as Hh69PublicCohort | null) ?? null;
+    if (!cohort) return empty;
 
     const { data: availability, error: availabilityError } = await db.rpc("get_availability", { p_cohort_id: cohort.id });
     if (availabilityError) {
       console.error("[hh69] get_availability failed:", availabilityError.code, availabilityError.message);
-      return { ...empty, cohort, loadFailed: true, settings };
+      return { ...empty, cohort, loadFailed: true };
     }
-    if (!availability) return { ...empty, settings };
+    if (!availability) return empty;
 
     const snapshot = availability as Hh69Availability;
     return {
-      askedForCohort: Boolean(cohortParam),
       availability: snapshot,
       cohort,
       loadFailed: false,
@@ -119,3 +96,37 @@ export const hh69LoadPublicPage = cache(async (cohortParam?: string, bypass?: st
     return { ...empty, loadFailed: true };
   }
 });
+
+/**
+ * Link name of the cohort that /enroll (and the old /half-half-69 link) should open: the one asked
+ * for with ?c=<id> when it is published, else the newest published cohort that is open now, else
+ * the newest one that opens later. null when there is none (or the read failed).
+ */
+export async function hh69FindCurrentSlug(cohortId?: string | null): Promise<string | null> {
+  if (!hasSupabasePublicConfig()) return null;
+  try {
+    const db = hh69Public();
+    if (cohortId && UUID.test(cohortId)) {
+      const { data } = await db.from("cohorts").select("slug").eq("id", cohortId).eq("is_published", true).maybeSingle();
+      if (data?.slug) return data.slug as string;
+    }
+    const now = Date.now();
+    const { data, error } = await db
+      .from("cohorts")
+      .select("slug, mode, open_at, close_at")
+      .eq("is_published", true)
+      .neq("mode", "closed")
+      .order("created_at", { ascending: false })
+      .limit(20);
+    if (error) {
+      console.error("[hh69] current cohort failed:", error.code, error.message);
+      return null;
+    }
+    const rows = (data ?? []) as (Pick<Hh69PublicCohort, "close_at" | "mode" | "open_at"> & { slug: string })[];
+    const open = rows.find((row) => hh69CohortPhase(row, now) === "open");
+    return (open ?? rows.find((row) => hh69CohortPhase(row, now) === "before"))?.slug ?? null;
+  } catch (error) {
+    console.error("[hh69] current cohort threw:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}

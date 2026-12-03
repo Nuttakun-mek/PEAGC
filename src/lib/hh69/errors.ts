@@ -1,6 +1,6 @@
 import type { Hh69ErrorCode } from "./types";
 
-/** Wizard steps: 1 ข้อมูลผู้สมัคร · 2 ข้อกำหนด · 3 เลือกรอบ · 4 ยืนยัน · 5 เสร็จสิ้น */
+/** Wizard steps: 1 ข้อมูลผู้สมัคร · 2 ข้อกำหนด · 3 เลือกกลุ่มเรียน · 4 ยืนยัน · 5 เสร็จสิ้น */
 export type Hh69Step = 1 | 2 | 3 | 4 | 5;
 
 export const hh69FieldLabels: Record<string, string> = {
@@ -16,12 +16,12 @@ export const hh69FieldLabels: Record<string, string> = {
 /**
  * Thai message and the step to send the applicant back to, for every error of the booking
  * (spec §5.2). `detail` is the database detail: a field name for INVALID, the earlier booking
- * refs for DUP, a round id for FULL / ROUND_CLOSED (the caller replaces {round} with its label).
+ * refs for DUP, a class group (round) id for FULL / ROUND_CLOSED (the caller replaces {round} with its label).
  */
 export function hh69ErrorMessage(code: Hh69ErrorCode, detail?: string): { message: string; step: Hh69Step | "home" } {
   switch (code) {
     case "EMPTY":
-      return { message: "ยังไม่ได้เลือกรอบเรียน", step: 3 };
+      return { message: "ยังไม่ได้เลือกกลุ่มเรียน", step: 3 };
     case "INVALID":
       return { message: `ข้อมูล${hh69FieldLabels[detail ?? ""] ?? ""}ไม่ถูกต้อง`, step: 1 };
     case "NOT_FOUND":
@@ -39,9 +39,9 @@ export function hh69ErrorMessage(code: Hh69ErrorCode, detail?: string): { messag
       };
     case "ROUND_NOT_FOUND":
     case "ROUND_CLOSED":
-      return { message: "รอบที่เลือกถูกปิดรับแล้ว กรุณาเลือกรอบอื่น", step: 3 };
+      return { message: "กลุ่มเรียนที่เลือกถูกปิดรับแล้ว กรุณาเลือกกลุ่มอื่น", step: 3 };
     case "FULL":
-      return { message: "{round} เต็มแล้วระหว่างที่คุณกำลังยืนยัน กรุณาเลือกรอบอื่น", step: 3 };
+      return { message: "{round} เต็มแล้วระหว่างที่คุณกำลังยืนยัน กรุณาเลือกกลุ่มอื่น", step: 3 };
     case "BOT":
       return { message: "ยืนยันตัวตนไม่ผ่าน กรุณาลองใหม่", step: 4 };
     case "RATE_LIMIT":

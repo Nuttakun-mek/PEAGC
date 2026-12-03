@@ -6,6 +6,7 @@ import { hh69BookingsCsv, hh69ContentDisposition, hh69CsvFilename, hh69SortBooki
 import { hh69LoadBookings, hh69LoadCohort, hh69LoadRounds } from "@/lib/hh69/admin-data";
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
+import { hh69Schedule } from "@/lib/hh69/series";
 import { HH69_ADMIN_PATH } from "@/lib/hh69/types";
 import { logDbError } from "@/lib/supabase/errors";
 import { isAuthBypassEnabled } from "@/lib/supabase/env";
@@ -29,7 +30,7 @@ function csv(body: string, title: string) {
 }
 
 /**
- * GET /admin/half-half-69/export?cohort=<id> — every booking of one cohort (cancelled too) in
+ * GET /admin/enroll/export?cohort=<id> — every booking of one cohort (cancelled too) in
  * booking order, for Excel. Staff only; read with the staff session so RLS applies.
  */
 export async function GET(request: NextRequest) {
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
   if (isAuthBypassEnabled() && request.nextUrl.searchParams.get("bypass") === "admin") {
     const cohort = hh69SampleCohorts.find((item) => item.id === cohortId) ?? hh69SampleCohorts[0];
     const sample = hh69AdminSample(cohort.id);
-    return csv(hh69BookingsCsv(sample.rounds, hh69SortBookings(sample.bookings)), cohort.title);
+    return csv(hh69BookingsCsv(sample.rounds, hh69SortBookings(sample.bookings), hh69Schedule(cohort)), cohort.title);
   }
 
   const staff = await getStaffClub(HH69_ADMIN_ROLES);
@@ -58,11 +59,11 @@ export async function GET(request: NextRequest) {
   const error = cohort.error ?? rounds.error ?? bookings.error;
   if (error) {
     logDbError("hh69.export", error);
-    return text(hh69SchemaMissing(error) ? "ยังไม่ได้เปิดใช้ฐานข้อมูล half-half-69" : "ดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", 500);
+    return text(hh69SchemaMissing(error) ? "ฐานข้อมูลรับสมัครเรียนยังไม่พร้อม" : "ดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", 500);
   }
   if (!cohort.data) {
     return text("ไม่พบรุ่นนี้", 404);
   }
 
-  return csv(hh69BookingsCsv(rounds.data, bookings.data), cohort.data.title);
+  return csv(hh69BookingsCsv(rounds.data, bookings.data, hh69Schedule(cohort.data)), cohort.data.title);
 }

@@ -1,4 +1,4 @@
-// Small shared bits of the half-half-69 admin screens (server-safe, no client code).
+// Small shared bits of the sign-up admin screens (/admin/enroll) (server-safe, no client code).
 
 export const hh69CheckboxClass = "mt-0.5 size-5 shrink-0 accent-brand-600";
 export const hh69SectionTitle = "text-h3 font-semibold text-ink";

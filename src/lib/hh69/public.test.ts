@@ -31,8 +31,9 @@ const round = (id: string, booked: number, capacity = 8, extra: Partial<Hh69Avai
 describe("round labels and times (Asia/Bangkok)", () => {
   it("shows the Bangkok clock time and day", () => {
     expect(hh69RoundTime(round("a", 0))).toBe("17:30–19:00 น.");
-    expect(hh69RoundLabel(round("a", 0))).toBe("รอบ อา. 20 ธ.ค. 69 · 17:30–19:00 น. (โค้ชเอก)");
-    expect(hh69RoundLabel(round("a", 0, 8, { coach: " " }))).toBe("รอบ อา. 20 ธ.ค. 69 · 17:30–19:00 น.");
+    // A class group is named by its weekday and time (it meets every week), not by its first date.
+    expect(hh69RoundLabel(round("a", 0))).toBe("กลุ่มทุกวันอาทิตย์ · 17:30–19:00 น. (โค้ชเอก)");
+    expect(hh69RoundLabel(round("a", 0, 8, { coach: " " }))).toBe("กลุ่มทุกวันอาทิตย์ · 17:30–19:00 น.");
     // 23:30 UTC on the 19th is already the 20th in Bangkok.
     expect(hh69BangkokDay("2026-12-19T23:30:00.000Z")).toBe("2026-12-20");
     expect(hh69FormatConfirmedAt("2026-12-01T03:00:03.456Z")).toBe("1 ธ.ค. 69 · 10:00:03 น.");
@@ -92,9 +93,9 @@ describe("hh69DiffAvailability", () => {
   it("explains the lost picks with the round label", () => {
     const rounds = [round("b", 8)];
     expect(hh69LostRoundsMessage({ becameClosed: [], becameFull: ["b"] }, rounds)).toBe(
-      "รอบ อา. 20 ธ.ค. 69 · 17:30–19:00 น. (โค้ชเอก) เพิ่งเต็มเพราะมีผู้ยืนยันก่อน กรุณาเลือกรอบอื่น",
+      "กลุ่มทุกวันอาทิตย์ · 17:30–19:00 น. (โค้ชเอก) เพิ่งเต็มเพราะมีผู้ยืนยันก่อน กรุณาเลือกกลุ่มอื่น",
     );
-    expect(hh69LostRoundsMessage({ becameClosed: ["x"], becameFull: [] }, rounds)).toBe("รอบที่เลือก เพิ่งปิดรับ กรุณาเลือกรอบอื่น");
+    expect(hh69LostRoundsMessage({ becameClosed: ["x"], becameFull: [] }, rounds)).toBe("กลุ่มที่เลือก เพิ่งปิดรับ กรุณาเลือกกลุ่มอื่น");
   });
 });
 
@@ -111,10 +112,10 @@ describe("booking errors", () => {
 
   it("replaces {round} with the round label for FULL and deselects it", () => {
     const view = hh69ResolveBookingError("FULL", "r1", rounds);
-    expect(view.message).toBe("รอบ อา. 20 ธ.ค. 69 · 17:30–19:00 น. (โค้ชเอก) เต็มแล้วระหว่างที่คุณกำลังยืนยัน กรุณาเลือกรอบอื่น");
+    expect(view.message).toBe("กลุ่มทุกวันอาทิตย์ · 17:30–19:00 น. (โค้ชเอก) เต็มแล้วระหว่างที่คุณกำลังยืนยัน กรุณาเลือกกลุ่มอื่น");
     expect(view.step).toBe(3);
     expect(view.deselect).toEqual(["r1"]);
-    expect(hh69ResolveBookingError("FULL", "unknown", rounds).message.startsWith("รอบที่เลือก เต็มแล้ว")).toBe(true);
+    expect(hh69ResolveBookingError("FULL", "unknown", rounds).message.startsWith("กลุ่มที่เลือก เต็มแล้ว")).toBe(true);
   });
 
   it("sends INVALID / NOT_MEMBER / DUP back to step 1 with the fields to mark", () => {

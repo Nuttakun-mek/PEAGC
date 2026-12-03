@@ -2,7 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import type { PostgrestError } from "@supabase/supabase-js";
 
-import { hh69SaveSettings } from "@/app/admin/half-half-69/actions";
+import { hh69SaveSettings } from "@/app/admin/enroll/actions";
 import { CreatePanel } from "@/components/create-panel";
 import { Hh69AdminAnonymizeForm } from "@/components/hh69/admin-anonymize-form";
 import { Hh69AdminCohortForm } from "@/components/hh69/admin-cohort-form";
@@ -44,6 +44,7 @@ import {
 } from "@/lib/hh69/admin-data";
 import { HH69_SAMPLE_COHORT_ID, hh69AdminSample, hh69SampleCohorts, hh69SampleSettings } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
+import { hh69Schedule } from "@/lib/hh69/series";
 import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69Round, type Hh69Settings } from "@/lib/hh69/types";
 import { appIcons } from "@/lib/icons";
 import { collectLoadErrors, dbFailureMessages } from "@/lib/supabase/errors";
@@ -115,7 +116,7 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
     ]);
     if (roundResult) {
       rounds = roundResult.data;
-      issues.push({ error: roundResult.error, label: "รอบเรียน" });
+      issues.push({ error: roundResult.error, label: "กลุ่มเรียน" });
     }
     if (bookingResult) {
       bookings = bookingResult.data;
@@ -138,7 +139,7 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
 
   // The hh69 schema not exposed / migration not run gets its own banner instead of "load failed".
   const schemaMissing = issues.some((issue) => hh69SchemaMissing(issue.error));
-  const loadError = schemaMissing ? null : collectLoadErrors("admin.half-half-69", issues);
+  const loadError = schemaMissing ? null : collectLoadErrors("admin.enroll", issues);
   const statusText = params.status ? hh69AdminStatusText(params.status, dbFailureMessages) : null;
 
   const requestHeaders = await headers();
@@ -164,8 +165,8 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
               </Link>
             )
           }
-          description="รับสมัครเรียนกอล์ฟผ่านลิงก์สาธารณะ ไม่ต้องเข้าสู่ระบบ ใครยืนยันก่อนได้ก่อน"
-          title="รับสมัครเรียน half-half-69"
+          description="รับสมัครคอร์สเรียนกอล์ฟผ่านลิงก์สาธารณะ ไม่ต้องเข้าสู่ระบบ ใครยืนยันก่อนได้ก่อน · แต่ละรุ่นตั้งชื่อลิงก์เองได้"
+          title="รับสมัครเรียน"
         />
 
         {statusText && params.status ? (
@@ -175,9 +176,9 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
         ) : null}
 
         {schemaMissing ? (
-          <StatusBanner className="mt-5" title="ยังไม่ได้เปิดใช้ฐานข้อมูล half-half-69" tone="error">
-            ต้องรัน migration 20261203090000_hh69_lesson_signup.sql และเพิ่ม schema hh69 ใน Supabase → Settings → API → Exposed schemas ก่อน
-            จึงจะสร้างรุ่นและรับสมัครได้
+          <StatusBanner className="mt-5" title="ฐานข้อมูลรับสมัครเรียนยังไม่พร้อม" tone="error">
+            ต้องรัน migration ของ schema hh69 ให้ครบ (20261203090000, 20261203100000 และ 20261203110000) และเพิ่ม schema hh69 ใน Supabase →
+            Settings → API → Exposed schemas ก่อน จึงจะสร้างรุ่นและรับสมัครได้
           </StatusBanner>
         ) : null}
 
@@ -230,7 +231,7 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
 
         {tab !== "settings" && !cohort && !showNew && !cohortsFailed ? (
           <section className={`mt-6 ${card} text-center`}>
-            <p className="text-sm text-ink-muted">ยังไม่มีรุ่น สร้างรุ่นแรก ตั้งเวลาเปิดรับ แล้วเพิ่มรอบเรียน</p>
+            <p className="text-sm text-ink-muted">ยังไม่มีรุ่น สร้างรุ่นแรก ตั้งชื่อลิงก์และจำนวนครั้งที่เรียน แล้วเพิ่มกลุ่มเรียน</p>
             <Link className={`${buttonPrimary} mt-3`} href={createHref}>
               <AddIcon className="size-4" aria-hidden="true" />
               สร้างรุ่น
@@ -255,7 +256,7 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
             }
             kpis={hh69Kpis(rounds, bookings)}
             phase={hh69AdminCohortPhase(cohort, now)}
-            publicUrl={hh69PublicUrl(origin, cohort.id)}
+            publicUrl={hh69PublicUrl(origin, cohort.slug)}
             rounds={rounds}
             shown={hh69FilterBookings(bookings, filter)}
             updatedLabel={`${hh69BangkokClock(new Date(now).toISOString(), { seconds: true })} น.`}
@@ -266,8 +267,8 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
           showNew ? (
             <section className={`mt-6 ${card}`}>
               <h2 className={hh69SectionTitle}>สร้างรุ่นใหม่</h2>
-              <p className="mb-4 mt-1 text-sm text-ink-muted">รุ่นใหม่ยังไม่เผยแพร่จนกว่าจะเปิด &quot;เผยแพร่&quot; เพิ่มรอบเรียนได้หลังสร้างรุ่น</p>
-              <Hh69AdminCohortForm cohort={null} disabled={bypass} returnTo={href("cohort", { newCohort: true })} />
+              <p className="mb-4 mt-1 text-sm text-ink-muted">รุ่นใหม่ยังไม่เผยแพร่จนกว่าจะเปิด &quot;เผยแพร่&quot; สร้างแล้วจะไปหน้าเพิ่มกลุ่มเรียนต่อ</p>
+              <Hh69AdminCohortForm cohort={null} disabled={bypass} origin={origin} returnTo={href("cohort", { newCohort: true })} />
             </section>
           ) : cohort ? (
             <>
@@ -276,17 +277,25 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
                   <h2 className={hh69SectionTitle}>{cohort.title}</h2>
                   <StatusBadge tone={hh69AdminCohortPhase(cohort, now).tone}>{hh69AdminCohortPhase(cohort, now).label}</StatusBadge>
                 </div>
-                <Hh69AdminCohortForm cohort={cohort} disabled={bypass} key={cohort.id} returnTo={returnTo} />
+                {/* Keyed by updated_at too, so the form (holiday date boxes included) starts fresh after each save. */}
+                <Hh69AdminCohortForm cohort={cohort} disabled={bypass} key={`${cohort.id}:${cohort.updated_at}`} origin={origin} returnTo={returnTo} />
               </section>
-              <CreatePanel hint="รุ่นใหม่ ช่วงเปิดรับและข้อกำหนดของตัวเอง" title="สร้างรุ่นใหม่">
-                <Hh69AdminCohortForm cohort={null} disabled={bypass} returnTo={href("cohort", { newCohort: true })} />
+              <CreatePanel hint="รุ่นใหม่ มีชื่อลิงก์ ช่วงเปิดรับ และข้อกำหนดของตัวเอง" title="สร้างรุ่นใหม่">
+                <Hh69AdminCohortForm cohort={null} disabled={bypass} origin={origin} returnTo={href("cohort", { newCohort: true })} />
               </CreatePanel>
             </>
           ) : null
         ) : null}
 
         {tab === "rounds" && cohort ? (
-          <Hh69AdminRounds bookingCounts={bookingCounts} cohortId={cohort.id} disabled={bypass} returnTo={returnTo} rounds={rounds} />
+          <Hh69AdminRounds
+            bookingCounts={bookingCounts}
+            cohortId={cohort.id}
+            disabled={bypass}
+            returnTo={returnTo}
+            rounds={rounds}
+            schedule={hh69Schedule(cohort)}
+          />
         ) : null}
 
         {tab === "settings" ? (

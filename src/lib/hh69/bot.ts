@@ -7,7 +7,7 @@ export const HH69_BOT_CHECK_TIMEOUT_MS = 3000;
 
 /**
  * Vercel BotID check for the confirm button (Basic mode: automatic on Vercel, nothing to set up).
- * The client side is src/instrumentation-client.ts, which must list POST /half-half-69 — without
+ * The client side is src/instrumentation-client.ts, which must list POST /enroll/* — without
  * it every request here would come back as a bot.
  *
  * Fail-closed only on an explicit verdict: `isBot: true` blocks the confirm (the applicant sees

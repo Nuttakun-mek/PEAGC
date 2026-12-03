@@ -6,21 +6,21 @@ import {
   HH69_MAX_CAPACITY,
   HH69_MIN_CAPACITY,
   type Hh69RoundInsert,
-  hh69AddDays,
   hh69AdminHref,
   hh69CapacityStatus,
-  hh69DuplicateRound,
   hh69FromDateAndTime,
   hh69FromDatetimeLocal,
+  hh69NormalizeSlug,
   hh69NormalizeTerms,
-  hh69ParseTimeRanges,
   hh69SafeReturnTo,
   hh69SchemaMissing,
+  hh69SlugProblem,
   hh69WithStatus,
   isHh69Id,
 } from "@/lib/hh69/admin";
 import { HH69_COHORT_COLUMNS, HH69_ROUND_COLUMNS, hh69LoadCohort } from "@/lib/hh69/admin-data";
 import { hh69Session } from "@/lib/hh69/db";
+import { HH69_MAX_SESSION_COUNT, hh69ParseSkipDates } from "@/lib/hh69/series";
 import { HH69_ADMIN_PATH, type Hh69Cohort, type Hh69RegMode, type Hh69Round } from "@/lib/hh69/types";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { failureStatus, logDbError } from "@/lib/supabase/errors";
@@ -28,7 +28,6 @@ import { anyCorruptedText } from "@/lib/text-integrity";
 
 /** Same roles as hh69.is_admin() in the database; RLS stays the real guard. */
 const HH69_ADMIN_ROLES = ["platform_owner", "club_admin", "committee"];
-const MAX_BULK_ROUNDS = 60;
 
 type DbError = { code?: string | null; details?: string | null; hint?: string | null; message?: string | null } | null;
 
@@ -61,6 +60,8 @@ function finish(formData: FormData, status: string): never {
 function failure(base: string, error: DbError) {
   if (hh69SchemaMissing(error)) return "hh69-schema-missing";
   if (error?.code === "P0001" && error.message === "FORBIDDEN") return "forbidden";
+  // The only unique column a cohort save can hit is the link name.
+  if (error?.code === "23505" && /slug/.test(`${error.message ?? ""} ${error.details ?? ""}`)) return "cohort-slug-taken";
   return failureStatus(base, error);
 }
 
@@ -79,12 +80,19 @@ function cohortFromForm(formData: FormData): { payload: CohortPayload } | { stat
   const termsMd = hh69NormalizeTerms(String(formData.get("termsMd") ?? "")).slice(0, 20_000);
   const lookupUrl = getString(formData, "memberLookupUrl");
   const lookupLabel = getString(formData, "memberLookupLabel").slice(0, 80) || "ค้นหาหมายเลขสมาชิก";
+  const slug = hh69NormalizeSlug(getString(formData, "slug"));
+  const sessionCount = getInt(formData, "sessionCount");
+  const skipDates = hh69ParseSkipDates(formData.getAll("skipDates").map((value) => String(value)));
 
   if (!title) return { status: "cohort-title-missing" };
+  const slugProblem = hh69SlugProblem(slug);
+  if (slugProblem) return { status: slugProblem };
   if (!modes.includes(mode)) return { status: "cohort-mode-invalid" };
   if (openAt === undefined || closeAt === undefined) return { status: "cohort-time-invalid" };
   if (openAt && closeAt && Date.parse(closeAt) <= Date.parse(openAt)) return { status: "cohort-window-invalid" };
   if (maxPerPerson === null || maxPerPerson < 1 || maxPerPerson > 5) return { status: "cohort-max-invalid" };
+  if (sessionCount === null || sessionCount < 1 || sessionCount > HH69_MAX_SESSION_COUNT) return { status: "cohort-sessions-invalid" };
+  if ("error" in skipDates) return { status: skipDates.error === "too-many" ? "cohort-skip-too-many" : "cohort-skip-invalid" };
   if (lookupUrl) {
     let valid = false;
     try {
@@ -112,6 +120,9 @@ function cohortFromForm(formData: FormData): { payload: CohortPayload } | { stat
       require_member_no: requireRoster || getBoolean(formData, "requireMemberNo"),
       require_nickname: getBoolean(formData, "requireNickname"),
       require_roster: requireRoster,
+      session_count: sessionCount,
+      skip_dates: skipDates.dates,
+      slug,
       terms_md: termsMd,
       title,
     },
@@ -143,9 +154,10 @@ export async function hh69SaveCohort(formData: FormData) {
       clubId,
       entityId: created.id,
       entityType: "hh69.cohorts",
-      metadata: { source: "admin.half-half-69" },
+      metadata: { source: "admin.enroll" },
     });
-    redirect(hh69AdminHref({ cohort: created.id, status: created.is_published ? "cohort-created-published" : "cohort-created", tab: "cohort" }));
+    // Next step is adding the class groups, so go straight to that tab.
+    redirect(hh69AdminHref({ cohort: created.id, status: created.is_published ? "cohort-created-published" : "cohort-created", tab: "rounds" }));
   }
 
   if (!isHh69Id(cohortId)) finish(formData, "cohort-not-found");
@@ -174,12 +186,12 @@ export async function hh69SaveCohort(formData: FormData) {
     clubId,
     entityId: cohortId,
     entityType: "hh69.cohorts",
-    metadata: { source: "admin.half-half-69", terms_version: after.terms_version },
+    metadata: { source: "admin.enroll", terms_version: after.terms_version },
   });
   finish(formData, after.terms_version > before.data.terms_version ? `cohort-saved-terms:${after.terms_version}` : "cohort-saved");
 }
 
-// ---------- rounds (รอบเรียน) ----------
+// ---------- class groups (กลุ่มเรียน = hh69.rounds) ----------
 
 type RoundFields = Pick<Hh69Round, "capacity" | "coach" | "ends_at" | "is_open" | "location" | "starts_at">;
 
@@ -227,7 +239,7 @@ export async function hh69SaveRound(formData: FormData) {
       clubId,
       entityId: (data as Hh69Round).id,
       entityType: "hh69.rounds",
-      metadata: { cohort_id: cohortId, source: "admin.half-half-69" },
+      metadata: { cohort_id: cohortId, source: "admin.enroll" },
     });
     finish(formData, "round-created");
   }
@@ -258,87 +270,12 @@ export async function hh69SaveRound(formData: FormData) {
     clubId,
     entityId: roundId,
     entityType: "hh69.rounds",
-    metadata: { cohort_id: before.round.cohort_id, source: "admin.half-half-69" },
+    metadata: { cohort_id: before.round.cohort_id, source: "admin.enroll" },
   });
   finish(formData, "round-saved");
 }
 
-/** "เพิ่มหลายรอบ": one day (optionally repeated weekly) × several time ranges, same coach and seats. */
-export async function hh69BulkAddRounds(formData: FormData) {
-  const { audit, clubId, db, userId } = await requireHh69Admin();
-  const cohortId = getString(formData, "cohortId");
-  if (!isHh69Id(cohortId)) finish(formData, "cohort-not-found");
-  const date = getString(formData, "date");
-  const coach = getString(formData, "coach").slice(0, 120);
-  const location = getString(formData, "location").slice(0, 200);
-  const capacity = getInt(formData, "capacity");
-  const weeks = Math.min(Math.max(getInt(formData, "weeks") ?? 1, 1), 12);
-  if (!date || !coach || capacity === null) finish(formData, "round-missing");
-  if (capacity < HH69_MIN_CAPACITY || capacity > HH69_MAX_CAPACITY) finish(formData, "round-capacity-invalid");
-  if (anyCorruptedText([coach, location])) finish(formData, "text-corrupted");
-  const parsed = hh69ParseTimeRanges(getString(formData, "ranges"));
-  if ("error" in parsed) finish(formData, "rounds-bulk-invalid");
-
-  const rows: Hh69RoundInsert[] = [];
-  for (let week = 0; week < weeks; week += 1) {
-    for (const range of parsed.ranges) {
-      const startsAt = hh69FromDateAndTime(date, range.start);
-      const endsAt = hh69FromDateAndTime(date, range.end);
-      if (!startsAt || !endsAt) finish(formData, "round-time-invalid");
-      const shiftedStart = hh69AddDays(startsAt, week * 7);
-      const shiftedEnd = hh69AddDays(endsAt, week * 7);
-      if (!shiftedStart || !shiftedEnd) finish(formData, "round-time-invalid");
-      rows.push({ capacity, coach, cohort_id: cohortId, ends_at: shiftedEnd, is_open: getBoolean(formData, "isOpen"), location, starts_at: shiftedStart });
-    }
-  }
-  if (rows.length > MAX_BULK_ROUNDS) finish(formData, "rounds-bulk-too-many");
-
-  const { data, error } = await db.from("rounds").insert(rows).select("id");
-  if (error) {
-    logDbError("hh69.rounds.bulk_insert", error);
-    finish(formData, failure("round-save-failed", error));
-  }
-  await recordAudit(audit, {
-    action: "hh69_round.bulk_created",
-    actorUserId: userId,
-    after: rows,
-    clubId,
-    entityId: cohortId,
-    entityType: "hh69.rounds",
-    metadata: { cohort_id: cohortId, count: data?.length ?? rows.length, source: "admin.half-half-69" },
-  });
-  finish(formData, `rounds-created:${data?.length ?? rows.length}`);
-}
-
-/** "ทำซ้ำ +7 วัน". */
-export async function hh69DuplicateRoundAction(formData: FormData) {
-  const { audit, clubId, db, userId } = await requireHh69Admin();
-  const roundId = getString(formData, "roundId");
-  if (!isHh69Id(roundId)) finish(formData, "round-not-found");
-  const source = await loadRound(db, roundId);
-  if (source.error) finish(formData, failure("round-save-failed", source.error));
-  if (!source.round) finish(formData, "round-not-found");
-  const copy = hh69DuplicateRound(source.round);
-  if (!copy) finish(formData, "round-time-invalid");
-
-  const { data, error } = await db.from("rounds").insert(copy).select(HH69_ROUND_COLUMNS).single();
-  if (error || !data) {
-    logDbError("hh69.rounds.duplicate", error);
-    finish(formData, failure("round-save-failed", error));
-  }
-  await recordAudit(audit, {
-    action: "hh69_round.duplicated",
-    actorUserId: userId,
-    after: data,
-    clubId,
-    entityId: (data as Hh69Round).id,
-    entityType: "hh69.rounds",
-    metadata: { cohort_id: source.round.cohort_id, source: "admin.half-half-69", source_round_id: roundId },
-  });
-  finish(formData, "round-duplicated");
-}
-
-/** เปิด/ปิดรับรอบเดียว. Closing keeps the people already booked. */
+/** เปิด/ปิดรับกลุ่มเรียนเดียว. Closing keeps the people already booked. */
 export async function hh69SetRoundOpen(formData: FormData) {
   const { audit, clubId, db, userId } = await requireHh69Admin();
   const roundId = getString(formData, "roundId");
@@ -357,12 +294,12 @@ export async function hh69SetRoundOpen(formData: FormData) {
     clubId,
     entityId: roundId,
     entityType: "hh69.rounds",
-    metadata: { cohort_id: data.cohort_id, source: "admin.half-half-69" },
+    metadata: { cohort_id: data.cohort_id, source: "admin.enroll" },
   });
   finish(formData, open ? "round-opened" : "round-closed");
 }
 
-/** Only a round nobody ever booked can go (bookings.round_id is ON DELETE RESTRICT). */
+/** Only a group nobody ever booked can go (bookings.round_id is ON DELETE RESTRICT). */
 export async function hh69DeleteRound(formData: FormData) {
   const { audit, clubId, db, userId } = await requireHh69Admin();
   const roundId = getString(formData, "roundId");
@@ -385,7 +322,7 @@ export async function hh69DeleteRound(formData: FormData) {
     clubId,
     entityId: roundId,
     entityType: "hh69.rounds",
-    metadata: { cohort_id: before.round.cohort_id, source: "admin.half-half-69" },
+    metadata: { cohort_id: before.round.cohort_id, source: "admin.enroll" },
   });
   finish(formData, "round-deleted");
 }
@@ -423,7 +360,7 @@ export async function hh69CancelBooking(formData: FormData) {
     clubId,
     entityId: bookingId,
     entityType: "hh69.bookings",
-    metadata: { cohort_id: booking.cohort_id, ref: booking.ref, source: "admin.half-half-69" },
+    metadata: { cohort_id: booking.cohort_id, ref: booking.ref, source: "admin.enroll" },
   });
   finish(formData, "booking-cancelled");
 }
@@ -456,7 +393,7 @@ export async function hh69SaveSettings(formData: FormData) {
     clubId,
     entityId: "hh69.settings",
     entityType: "hh69.settings",
-    metadata: { source: "admin.half-half-69" },
+    metadata: { source: "admin.enroll" },
   });
   finish(formData, "settings-saved");
 }
@@ -486,7 +423,7 @@ export async function hh69AnonymizeCohort(formData: FormData) {
     clubId,
     entityId: cohortId,
     entityType: "hh69.cohorts",
-    metadata: { source: "admin.half-half-69", title: cohort.data.title },
+    metadata: { source: "admin.enroll", title: cohort.data.title },
   });
   finish(formData, `anonymized:${count}`);
 }

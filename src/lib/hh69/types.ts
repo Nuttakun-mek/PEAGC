@@ -1,19 +1,30 @@
 /**
- * half-half-69: public golf-lesson sign-up (no login, first come first served).
- * Data lives in the Postgres schema `hh69` (migration 20261203090000_hh69_lesson_signup.sql);
- * every name in this feature is prefixed `hh69` / `Hh69` so it never overlaps the PEAGC app.
+ * รับสมัครเรียน: public golf-course sign-up (no login, first come first served), first run as
+ * "half-half-69". Data lives in the Postgres schema `hh69` (migrations 20261203090000 onward); every
+ * name in the code is prefixed `hh69` / `Hh69` so it never overlaps the PEAGC app. Screens and links
+ * do not say half-half-69: each cohort has its own link name (slug), e.g. /enroll/half-half-70.
  */
 
-export const HH69_PATH = "/half-half-69";
-export const HH69_ADMIN_PATH = "/admin/half-half-69";
+/** Public sign-up: /enroll = the current cohort, /enroll/<slug> = one cohort. */
+export const HH69_PATH = "/enroll";
+export const HH69_ADMIN_PATH = "/admin/enroll";
 export const HH69_API_PATH = "/api/half-half-69";
+
+export function hh69CohortPath(slug: string) {
+  return `${HH69_PATH}/${encodeURIComponent(slug)}`;
+}
 
 export type Hh69RegMode = "auto" | "open" | "closed";
 
-/** hh69.cohorts row (รุ่น = one registration window). */
+/**
+ * hh69.cohorts row (รุ่น = one course: a registration window and session_count weekly sessions).
+ * Its rounds are class groups (กลุ่มเรียน) that each meet once a week, session_count times.
+ */
 export type Hh69Cohort = {
   id: string;
   club_id: string | null;
+  /** Link name: the sign-up page is /enroll/<slug>. */
+  slug: string;
   title: string;
   mode: Hh69RegMode;
   open_at: string | null;
@@ -29,11 +40,18 @@ export type Hh69Cohort = {
   require_line_id: boolean;
   require_roster: boolean;
   is_published: boolean;
+  /** Sessions (ครั้ง) of the course: every class group meets this many times, once a week. */
+  session_count: number;
+  /** Bangkok dates "YYYY-MM-DD" with no class; a group meeting that day finishes a week later. */
+  skip_dates: string[];
   created_at: string;
   updated_at: string;
 };
 
-/** hh69.rounds row (รอบเรียน). `booked` is maintained only by the database functions. */
+/**
+ * hh69.rounds row = one class group (กลุ่มเรียน): starts_at / ends_at are its first session; it meets
+ * every week at that weekday and time. `booked` is maintained only by the database functions.
+ */
 export type Hh69Round = {
   id: string;
   cohort_id: string;
@@ -83,6 +101,10 @@ export type Hh69Availability = {
     close_at: string | null;
     terms_version: number;
     max_per_person: number;
+    /** Missing until migration 20261203110000 runs; read them through hh69Schedule(). */
+    slug?: string;
+    session_count?: number;
+    skip_dates?: string[];
     is_open: boolean;
   };
   rounds: Hh69AvailabilityRound[];

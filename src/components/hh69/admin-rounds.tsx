@@ -1,13 +1,15 @@
-import { CalendarPlus, CopyPlus, Lock, LockOpen } from "lucide-react";
+import { CalendarDays, Lock, LockOpen, MapPin, UserCheck } from "lucide-react";
 
-import { hh69BulkAddRounds, hh69DeleteRound, hh69DuplicateRoundAction, hh69SaveRound, hh69SetRoundOpen } from "@/app/admin/half-half-69/actions";
+import { hh69DeleteRound, hh69SaveRound, hh69SetRoundOpen } from "@/app/admin/enroll/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreatePanel } from "@/components/create-panel";
 import { Hh69Required, hh69CheckRow, hh69CheckboxClass, hh69SectionTitle } from "@/components/hh69/admin-ui";
+import { Hh69GroupWhen } from "@/components/hh69/admin-when";
+import { Hh69SessionsCalendar } from "@/components/hh69/calendar";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { buttonClass, buttonPrimary, card, fieldHint, fieldInput, fieldInputClass, fieldLabel, fieldTextarea } from "@/components/ui/styles";
-import { formatThaiDateShort } from "@/lib/display";
-import { HH69_MAX_CAPACITY, HH69_MIN_CAPACITY, hh69BangkokClock, hh69BangkokDate, hh69SeatPercent } from "@/lib/hh69/admin";
+import { buttonClass, buttonPrimary, card, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
+import { HH69_MAX_CAPACITY, HH69_MIN_CAPACITY, hh69AdminRoundLabel, hh69BangkokClock, hh69BangkokDate, hh69SeatPercent } from "@/lib/hh69/admin";
+import { type Hh69Schedule, hh69OrderRounds, hh69RoundSessions, hh69RoundSkipped, hh69SeriesSummary, hh69SessionDate, hh69WeekdayName } from "@/lib/hh69/series";
 import type { Hh69Round } from "@/lib/hh69/types";
 import { appIcons } from "@/lib/icons";
 
@@ -26,7 +28,7 @@ export function Hh69SeatBar({ round }: { round: Pick<Hh69Round, "booked" | "capa
   return (
     <div className="flex items-center gap-3">
       <div
-        aria-label={`จองแล้ว ${round.booked} จาก ${round.capacity} ที่นั่ง`}
+        aria-label={`สมัครแล้ว ${round.booked} จาก ${round.capacity} ที่นั่ง`}
         aria-valuemax={round.capacity}
         aria-valuemin={0}
         aria-valuenow={round.booked}
@@ -39,37 +41,6 @@ export function Hh69SeatBar({ round }: { round: Pick<Hh69Round, "booked" | "capa
         {round.booked}/{round.capacity}
       </span>
     </div>
-  );
-}
-
-function RoundFields({ disabled, round }: { disabled: boolean; round: Hh69Round | null }) {
-  return (
-    <>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <label className="block">
-          <span className={fieldLabel}>
-            วันที่
-            <Hh69Required />
-          </span>
-          <input className={fieldInput} defaultValue={round ? hh69BangkokDate(round.starts_at) : ""} disabled={disabled} name="date" required type="date" />
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>
-            เวลาเริ่ม
-            <Hh69Required />
-          </span>
-          <input className={fieldInput} defaultValue={round ? hh69BangkokClock(round.starts_at) : ""} disabled={disabled} name="startTime" required step={900} type="time" />
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>
-            เวลาเลิก
-            <Hh69Required />
-          </span>
-          <input className={fieldInput} defaultValue={round ? hh69BangkokClock(round.ends_at) : ""} disabled={disabled} name="endTime" required step={900} type="time" />
-        </label>
-      </div>
-      <CoachPlaceSeats disabled={disabled} round={round} />
-    </>
   );
 }
 
@@ -90,7 +61,7 @@ function CoachPlaceSeats({ disabled, round }: { disabled: boolean; round: Hh69Ro
         </label>
         <label className="block">
           <span className={fieldLabel}>
-            ที่นั่ง
+            รับได้
             <Hh69Required />
           </span>
           <span className="relative mt-1.5 block">
@@ -107,98 +78,74 @@ function CoachPlaceSeats({ disabled, round }: { disabled: boolean; round: Hh69Ro
             />
             <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-subtle">คน</span>
           </span>
-          {round && round.booked > 0 ? <span className={fieldHint}>จองแล้ว {round.booked} คน ตั้งต่ำกว่านี้ไม่ได้</span> : null}
+          {round && round.booked > 0 ? <span className={fieldHint}>สมัครแล้ว {round.booked} คน ตั้งต่ำกว่านี้ไม่ได้</span> : null}
         </label>
       </div>
       <label className={hh69CheckRow}>
         <input className={hh69CheckboxClass} defaultChecked={round?.is_open ?? true} disabled={disabled} name="isOpen" type="checkbox" />
-        <span>เปิดรับรอบนี้</span>
+        <span>เปิดรับสมัครกลุ่มนี้</span>
       </label>
     </>
   );
 }
 
-function RoundForm({ cohortId, disabled, returnTo, round }: { cohortId: string; disabled: boolean; returnTo: string; round: Hh69Round | null }) {
+/** Add (round = null) or edit one class group: when it meets (calendar + times), coach, place, seats. */
+function GroupForm({
+  cohortId,
+  disabled,
+  returnTo,
+  round,
+  schedule,
+}: {
+  cohortId: string;
+  disabled: boolean;
+  returnTo: string;
+  round: Hh69Round | null;
+  schedule: Hh69Schedule;
+}) {
   const SaveIcon = appIcons.save;
   return (
-    <form action={hh69SaveRound} className="grid gap-4">
+    <form action={hh69SaveRound} className="grid gap-5">
       <input name="cohortId" type="hidden" value={cohortId} />
       <input name="roundId" type="hidden" value={round?.id ?? ""} />
       <input name="returnTo" type="hidden" value={returnTo} />
-      <RoundFields disabled={disabled} round={round} />
+      <Hh69GroupWhen
+        defaultDate={round ? hh69BangkokDate(round.starts_at) : ""}
+        defaultEnd={round ? hh69BangkokClock(round.ends_at) : ""}
+        defaultStart={round ? hh69BangkokClock(round.starts_at) : ""}
+        disabled={disabled}
+        sessionCount={schedule.session_count}
+        skipDates={schedule.skip_dates}
+      />
+      <CoachPlaceSeats disabled={disabled} round={round} />
       <button className={`${buttonPrimary} w-full sm:w-fit`} disabled={disabled} type="submit">
         <SaveIcon className="size-4" aria-hidden="true" />
-        {round ? "บันทึกรอบ" : "เพิ่มรอบ"}
+        {round ? "บันทึกกลุ่มเรียน" : "เพิ่มกลุ่มเรียน"}
       </button>
     </form>
   );
 }
 
-function BulkForm({ cohortId, disabled, returnTo }: { cohortId: string; disabled: boolean; returnTo: string }) {
-  return (
-    <form action={hh69BulkAddRounds} className="grid gap-4">
-      <input name="cohortId" type="hidden" value={cohortId} />
-      <input name="returnTo" type="hidden" value={returnTo} />
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
-        <label className="block">
-          <span className={fieldLabel}>
-            วันแรก
-            <Hh69Required />
-          </span>
-          <input className={fieldInput} disabled={disabled} name="date" required type="date" />
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>ทำซ้ำทุกสัปดาห์</span>
-          <span className="relative mt-1.5 block">
-            <input
-              className={`${fieldInputClass("md", { margin: false })} pr-16 tabular-nums`}
-              defaultValue={1}
-              disabled={disabled}
-              inputMode="numeric"
-              max={12}
-              min={1}
-              name="weeks"
-              type="number"
-            />
-            <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-subtle">สัปดาห์</span>
-          </span>
-          <span className={fieldHint}>1 = เฉพาะวันแรก</span>
-        </label>
-      </div>
-      <label className="block">
-        <span className={fieldLabel}>
-          ช่วงเวลา
-          <Hh69Required />
-        </span>
-        <textarea className={fieldTextarea} disabled={disabled} name="ranges" placeholder={"08:00-10:00\n10:00-12:00"} required rows={4} />
-        <span className={fieldHint}>บรรทัดละหนึ่งช่วง เช่น 08:00-10:00</span>
-      </label>
-      <CoachPlaceSeats disabled={disabled} round={null} />
-      <button className={`${buttonPrimary} w-full sm:w-fit`} disabled={disabled} type="submit">
-        <CalendarPlus className="size-4" aria-hidden="true" />
-        เพิ่มหลายรอบ
-      </button>
-    </form>
-  );
-}
-
-/** รอบ tab: rounds of one cohort with edit / duplicate +7 days / open-close / delete, and the add forms. */
+/** กลุ่มเรียน tab: the class groups of one cohort (each meets weekly, N times) and the add form. */
 export function Hh69AdminRounds({
   bookingCounts,
   cohortId,
   disabled,
   returnTo,
   rounds,
+  schedule,
 }: {
-  /** All bookings per round, cancelled included (null when that read failed). */
+  /** All bookings per group, cancelled included (null when that read failed). */
   bookingCounts: Map<string, number> | null;
   cohortId: string;
   disabled: boolean;
   returnTo: string;
   rounds: Hh69Round[];
+  schedule: Hh69Schedule;
 }) {
   const EditIcon = appIcons.edit;
   const DeleteIcon = appIcons.delete;
+  const ordered = hh69OrderRounds(rounds);
   const coaches = [...new Set(rounds.map((round) => round.coach).filter(Boolean))];
   const locations = [...new Set(rounds.map((round) => round.location).filter(Boolean))];
 
@@ -215,31 +162,57 @@ export function Hh69AdminRounds({
         ))}
       </datalist>
 
+      <p className={`${card} flex items-start gap-3 text-sm text-ink`}>
+        <CalendarDays aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-brand-600" />
+        <span>
+          รุ่นนี้เรียน <strong className="tabular-nums">{schedule.session_count}</strong> ครั้ง สัปดาห์ละครั้ง · <strong>กลุ่มเรียน</strong> 1 กลุ่ม =
+          วันและเวลาที่มาเรียนทุกสัปดาห์ เช่น &quot;ทุกวันจันทร์ 17:00–18:30 น.&quot; ผู้สมัครเลือกกลุ่ม แล้วได้ที่นั่งครบทั้ง {schedule.session_count} ครั้ง
+          {schedule.skip_dates.length ? ` · มีวันงดเรียน ${schedule.skip_dates.length} วัน (ตั้งที่แท็บรุ่น)` : ""}
+        </span>
+      </p>
+
       <section className="rounded-xl border border-line bg-white shadow-card">
         <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-line px-5 py-4">
           <h2 className={hh69SectionTitle}>
-            รอบเรียน <span className="tabular-nums">{rounds.length}</span> รอบ
+            กลุ่มเรียน <span className="tabular-nums">{rounds.length}</span> กลุ่ม
           </h2>
-          <p className="text-sm text-ink-muted">ปิดรับรอบที่ไม่ใช้แทนการลบ ถ้ามีคนเคยจองแล้ว</p>
+          <p className="text-sm text-ink-muted">ปิดรับกลุ่มที่ไม่ใช้แทนการลบ ถ้ามีคนเคยสมัครแล้ว</p>
         </div>
-        {rounds.length ? (
+        {ordered.length ? (
           <ul className="divide-y divide-line">
-            {rounds.map((round) => {
+            {ordered.map((round) => {
               const state = hh69RoundState(round);
               const history = bookingCounts?.get(round.id) ?? 0;
+              const sessions = hh69RoundSessions(round, schedule);
+              const skipped = hh69RoundSkipped(round, schedule);
               return (
                 <li className="grid gap-3 px-5 py-4" id={`round-${round.id}`} key={round.id}>
                   <div className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:items-center">
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2">
-                        <span className="font-semibold text-ink">
-                          {formatThaiDateShort(round.starts_at)} · <span className="tabular-nums">{hh69BangkokClock(round.starts_at)}–{hh69BangkokClock(round.ends_at)} น.</span>
+                        <span className="text-base font-semibold text-ink">
+                          ทุก{hh69WeekdayName(round.starts_at)} ·{" "}
+                          <span className="tabular-nums">
+                            {hh69BangkokClock(round.starts_at)}–{hh69BangkokClock(round.ends_at)} น.
+                          </span>
                         </span>
                         <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
                       </p>
-                      <p className="mt-0.5 text-sm text-ink-muted">
-                        {round.coach}
-                        {round.location ? ` · ${round.location}` : ""}
+                      <p className="mt-0.5 text-sm tabular-nums text-ink">{hh69SeriesSummary(sessions)}</p>
+                      {skipped.length ? (
+                        <p className="text-xs text-danger">งดเรียน {skipped.map((date) => hh69SessionDate(date, { year: true })).join(", ")}</p>
+                      ) : null}
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-3 text-sm text-ink-muted">
+                        <span className="inline-flex items-center gap-1">
+                          <UserCheck aria-hidden="true" className="size-4" />
+                          {round.coach}
+                        </span>
+                        {round.location ? (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin aria-hidden="true" className="size-4" />
+                            {round.location}
+                          </span>
+                        ) : null}
                       </p>
                     </div>
                     <Hh69SeatBar round={round} />
@@ -247,42 +220,43 @@ export function Hh69AdminRounds({
                   <div className="flex flex-wrap items-center gap-2">
                     <details className="open:basis-full">
                       <summary className={`${buttonClass("secondary", "sm")} w-fit cursor-pointer list-none`}>
+                        <CalendarDays className="size-4" aria-hidden="true" />
+                        ปฏิทินวันเรียน
+                      </summary>
+                      <div className="mt-3">
+                        <Hh69SessionsCalendar endsAt={round.ends_at} sessionCount={schedule.session_count} skipDates={schedule.skip_dates} startsAt={round.starts_at} />
+                      </div>
+                    </details>
+                    <details className="open:basis-full">
+                      <summary className={`${buttonClass("secondary", "sm")} w-fit cursor-pointer list-none`}>
                         <EditIcon className="size-4" aria-hidden="true" />
                         แก้ไข
                       </summary>
                       <div className="mt-3 rounded-lg border border-line bg-canvas p-4">
-                        <RoundForm cohortId={cohortId} disabled={disabled} returnTo={returnTo} round={round} />
+                        <GroupForm cohortId={cohortId} disabled={disabled} returnTo={returnTo} round={round} schedule={schedule} />
                       </div>
                     </details>
-                    <form action={hh69DuplicateRoundAction}>
-                      <input name="roundId" type="hidden" value={round.id} />
-                      <input name="returnTo" type="hidden" value={returnTo} />
-                      <button className={buttonClass("secondary", "sm")} disabled={disabled} type="submit">
-                        <CopyPlus className="size-4" aria-hidden="true" />
-                        ทำซ้ำ +7 วัน
-                      </button>
-                    </form>
                     <form action={hh69SetRoundOpen}>
                       <input name="roundId" type="hidden" value={round.id} />
                       <input name="open" type="hidden" value={round.is_open ? "0" : "1"} />
                       <input name="returnTo" type="hidden" value={returnTo} />
                       <button className={buttonClass("secondary", "sm")} disabled={disabled} type="submit">
                         {round.is_open ? <Lock className="size-4" aria-hidden="true" /> : <LockOpen className="size-4" aria-hidden="true" />}
-                        {round.is_open ? "ปิดรับรอบนี้" : "เปิดรับรอบนี้"}
+                        {round.is_open ? "ปิดรับกลุ่มนี้" : "เปิดรับกลุ่มนี้"}
                       </button>
                     </form>
                     {history > 0 ? (
-                      <span className="text-xs text-ink-subtle">ลบไม่ได้ มีประวัติการจอง {history} รายการ</span>
+                      <span className="text-xs text-ink-subtle">ลบไม่ได้ มีประวัติการสมัคร {history} รายการ</span>
                     ) : (
                       <form action={hh69DeleteRound}>
                         <input name="roundId" type="hidden" value={round.id} />
                         <input name="returnTo" type="hidden" value={returnTo} />
                         <ConfirmSubmitButton
                           className={buttonClass("danger", "sm")}
-                          confirmLabel="ลบรอบ"
+                          confirmLabel="ลบกลุ่มเรียน"
                           disabled={disabled}
-                          message={`ลบรอบ ${formatThaiDateShort(round.starts_at)} ${hh69BangkokClock(round.starts_at)}–${hh69BangkokClock(round.ends_at)} น. (${round.coach})`}
-                          title="ลบรอบเรียน"
+                          message={`ลบกลุ่ม${hh69AdminRoundLabel(round)} (${round.coach})`}
+                          title="ลบกลุ่มเรียน"
                         >
                           <DeleteIcon className="size-4" aria-hidden="true" />
                           ลบ
@@ -295,19 +269,13 @@ export function Hh69AdminRounds({
             })}
           </ul>
         ) : (
-          <p className="px-5 py-6 text-sm text-ink-muted">รุ่นนี้ยังไม่มีรอบเรียน เพิ่มรอบแรกได้ที่ &quot;เพิ่มรอบ&quot; ด้านล่าง</p>
+          <p className="px-5 py-6 text-sm text-ink-muted">รุ่นนี้ยังไม่มีกลุ่มเรียน เพิ่มกลุ่มแรกได้ด้านล่าง</p>
         )}
       </section>
 
-      <CreatePanel defaultOpen={!rounds.length} hint="ทีละรอบ" title="เพิ่มรอบ">
-        <RoundForm cohortId={cohortId} disabled={disabled} returnTo={returnTo} round={null} />
+      <CreatePanel defaultOpen={!rounds.length} hint="แตะวันเรียนครั้งแรกในปฏิทิน แล้วเลือกเวลา" title="เพิ่มกลุ่มเรียน">
+        <GroupForm cohortId={cohortId} disabled={disabled} returnTo={returnTo} round={null} schedule={schedule} />
       </CreatePanel>
-      <CreatePanel hint="หลายช่วงเวลาในวันเดียว ทำซ้ำทุกสัปดาห์ได้" title="เพิ่มหลายรอบ">
-        <BulkForm cohortId={cohortId} disabled={disabled} returnTo={returnTo} />
-      </CreatePanel>
-      <p className={`${card} text-sm text-ink-muted`}>
-        ลดที่นั่งให้ต่ำกว่าจำนวนคนที่จองแล้วไม่ได้ · ปิดรับรอบแล้วคนที่จองไว้ยังอยู่ครบ · ทำซ้ำ +7 วัน ได้รอบใหม่ที่เปิดรับและยังไม่มีคนจอง
-      </p>
     </div>
   );
 }

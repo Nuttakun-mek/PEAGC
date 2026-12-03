@@ -5,12 +5,12 @@ import type { Hh69Step } from "@/lib/hh69/errors";
 export const HH69_STEPS: { short: string; step: Hh69Step; title: string }[] = [
   { short: "ผู้สมัคร", step: 1, title: "ข้อมูลผู้สมัคร" },
   { short: "ข้อกำหนด", step: 2, title: "ข้อกำหนด" },
-  { short: "เลือกรอบ", step: 3, title: "เลือกรอบเรียน" },
-  { short: "ยืนยัน", step: 4, title: "ยืนยันการจอง" },
-  { short: "เสร็จสิ้น", step: 5, title: "จองสำเร็จ" },
+  { short: "เลือกกลุ่ม", step: 3, title: "เลือกกลุ่มเรียน" },
+  { short: "ยืนยัน", step: 4, title: "ยืนยันการสมัคร" },
+  { short: "เสร็จสิ้น", step: 5, title: "สมัครสำเร็จ" },
 ];
 
-/** 1 ข้อมูลผู้สมัคร · 2 ข้อกำหนด · 3 เลือกรอบ · 4 ยืนยัน · 5 เสร็จสิ้น. Finished steps can be reopened (until step 5). */
+/** 1 ข้อมูลผู้สมัคร · 2 ข้อกำหนด · 3 เลือกกลุ่มเรียน · 4 ยืนยัน · 5 เสร็จสิ้น. Finished steps can be reopened (until step 5). */
 export function Hh69Stepper({ current, onGo }: { current: Hh69Step; onGo: (step: Hh69Step) => void }) {
   return (
     <nav aria-label="ขั้นตอนการสมัคร">

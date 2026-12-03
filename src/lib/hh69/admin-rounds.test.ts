@@ -2,57 +2,69 @@ import { describe, expect, it } from "vitest";
 
 import {
   hh69AdminHref,
+  hh69AdminRoundLabel,
   hh69AdminStatusText,
   hh69AdminStatusTone,
   hh69CapacityMessage,
   hh69CapacityStatus,
-  hh69DuplicateRound,
+  hh69NormalizeSlug,
   hh69NormalizeTerms,
   hh69ParseTerms,
-  hh69ParseTimeRanges,
+  hh69PublicUrl,
   hh69SafeReturnTo,
+  hh69ScheduleLabel,
+  hh69SchemaMissing,
+  hh69SlugProblem,
   hh69WithStatus,
 } from "./admin";
 
-describe("ทำซ้ำ +7 วัน", () => {
-  const round = {
-    capacity: 8,
-    coach: "โปรวิภา",
-    cohort_id: "cohort-1",
-    ends_at: "2026-12-26T10:00:00+07:00",
-    is_open: false,
-    location: "สนามไดรฟ์",
-    starts_at: "2026-12-26T08:00:00+07:00",
-  };
+describe("class groups in the admin", () => {
+  const round = { ends_at: "2027-01-04T17:30:00+07:00", starts_at: "2027-01-04T16:30:00+07:00" };
 
-  it("copies coach, place and seats a week later, open again", () => {
-    expect(hh69DuplicateRound(round)).toEqual({
-      capacity: 8,
-      coach: "โปรวิภา",
-      cohort_id: "cohort-1",
-      ends_at: "2027-01-02T10:00:00+07:00",
-      is_open: true,
-      location: "สนามไดรฟ์",
-      starts_at: "2027-01-02T08:00:00+07:00",
-    });
+  it("names a group by weekday, time and first session", () => {
+    expect(hh69AdminRoundLabel(round)).toBe("ทุกวันจันทร์ 16:30–17:30 น. (เริ่ม 4 ม.ค. 70)");
+    expect(hh69ScheduleLabel({ session_count: 10, skip_dates: ["2027-04-13"] })).toBe("เรียน 10 ครั้ง สัปดาห์ละครั้ง · งดเรียน 1 วัน");
+    expect(hh69ScheduleLabel({ session_count: 10, skip_dates: [] })).toBe("เรียน 10 ครั้ง สัปดาห์ละครั้ง");
   });
 
-  it("never carries the seat counter or the id", () => {
-    const copy = hh69DuplicateRound({ ...round, booked: 5, id: "r1" } as typeof round) as Record<string, unknown>;
-    expect(copy).not.toHaveProperty("booked");
-    expect(copy).not.toHaveProperty("id");
+  it("speaks of groups, not rounds", () => {
+    expect(hh69AdminStatusText("round-created")).toBe("เพิ่มกลุ่มเรียนแล้ว");
+    expect(hh69AdminStatusText("round-has-bookings")).toContain("ลบกลุ่มนี้ไม่ได้");
+    expect(hh69AdminStatusText("cohort-sessions-invalid")).toBe("จำนวนครั้งที่เรียนต้องเป็น 1–52 ครั้ง");
+    expect(hh69AdminStatusText("forbidden")).not.toContain("half-half-69");
   });
 
-  it("works from UTC timestamps returned by the database", () => {
-    expect(hh69DuplicateRound({ ...round, ends_at: "2026-12-12T03:00:00+00:00", starts_at: "2026-12-12T01:00:00+00:00" })?.starts_at).toBe(
-      "2026-12-19T08:00:00+07:00",
-    );
+  it("treats a missing column as a migration that has not run", () => {
+    expect(hh69SchemaMissing({ code: "42703" })).toBe(true);
+    expect(hh69SchemaMissing({ code: "PGRST204" })).toBe(true);
+    expect(hh69SchemaMissing({ code: "23505" })).toBe(false);
+  });
+});
+
+describe("link names (slug)", () => {
+  it("turns what staff type into a link name", () => {
+    expect(hh69NormalizeSlug("  Half Half 70 ")).toBe("half-half-70");
+    expect(hh69NormalizeSlug("golf__2570--a")).toBe("golf-2570-a");
+    expect(hh69NormalizeSlug("-x-")).toBe("x");
+  });
+
+  it("accepts a–z, 0–9 and single hyphens, 3–60 long", () => {
+    expect(hh69SlugProblem("half-half-70")).toBeNull();
+    expect(hh69SlugProblem("")).toBe("cohort-slug-missing");
+    expect(hh69SlugProblem("ab")).toBe("cohort-slug-invalid");
+    expect(hh69SlugProblem("รุ่น-70")).toBe("cohort-slug-invalid");
+    expect(hh69SlugProblem("a".repeat(61))).toBe("cohort-slug-invalid");
+    expect(hh69AdminStatusText("cohort-slug-taken")).toContain("มีรุ่นอื่นใช้แล้ว");
+  });
+
+  it("builds the public link from the link name", () => {
+    expect(hh69PublicUrl("https://peagc.vercel.app/", "half-half-70")).toBe("https://peagc.vercel.app/enroll/half-half-70");
   });
 });
 
 describe("capacity below the seats taken", () => {
   it("has the Thai message", () => {
-    expect(hh69CapacityMessage(5)).toBe("มีผู้จองแล้ว 5 คน ตั้งต่ำกว่านี้ไม่ได้");
+    expect(hh69CapacityMessage(5)).toBe("มีผู้สมัครแล้ว 5 คน ตั้งต่ำกว่านี้ไม่ได้");
   });
 
   it("is a status only when the new capacity is lower", () => {
@@ -62,46 +74,24 @@ describe("capacity below the seats taken", () => {
   });
 
   it("maps the status key to the banner text as an error", () => {
-    expect(hh69AdminStatusText("capacity-below:5")).toBe("มีผู้จองแล้ว 5 คน ตั้งต่ำกว่านี้ไม่ได้");
+    expect(hh69AdminStatusText("capacity-below:5")).toBe("มีผู้สมัครแล้ว 5 คน ตั้งต่ำกว่านี้ไม่ได้");
     expect(hh69AdminStatusTone("capacity-below:5")).toBe("error");
-    expect(hh69AdminStatusText("round-has-bookings")).toContain("ลบรอบนี้ไม่ได้");
     expect(hh69AdminStatusTone("round-closed")).toBe("success");
-    expect(hh69AdminStatusText("rounds-created:4")).toBe("เพิ่มแล้ว 4 รอบ");
     expect(hh69AdminStatusText("unknown-key")).toBeNull();
-  });
-});
-
-describe("bulk add time ranges", () => {
-  it("reads one range per line or comma", () => {
-    expect(hh69ParseTimeRanges("08:00-10:00\n10.00–12.00, 13:00 ถึง 14:30")).toEqual({
-      ranges: [
-        { end: "10:00", start: "08:00" },
-        { end: "12:00", start: "10:00" },
-        { end: "14:30", start: "13:00" },
-      ],
-    });
-  });
-
-  it("rejects bad ranges", () => {
-    expect(hh69ParseTimeRanges("10:00-08:00")).toEqual({ error: "10:00-08:00" });
-    expect(hh69ParseTimeRanges("8 โมง")).toEqual({ error: "8 โมง" });
-    expect(hh69ParseTimeRanges(" ")).toEqual({ error: "empty" });
   });
 });
 
 describe("admin links", () => {
   it("keeps tab, cohort and bypass", () => {
-    expect(hh69AdminHref({ bypass: true, cohort: "abc", tab: "rounds" })).toBe("/admin/half-half-69?tab=rounds&c=abc&bypass=admin");
-    expect(hh69AdminHref({ tab: "overview" })).toBe("/admin/half-half-69");
+    expect(hh69AdminHref({ bypass: true, cohort: "abc", tab: "rounds" })).toBe("/admin/enroll?tab=rounds&c=abc&bypass=admin");
+    expect(hh69AdminHref({ tab: "overview" })).toBe("/admin/enroll");
   });
 
   it("only returns inside the admin page and replaces the status", () => {
-    expect(hh69SafeReturnTo("https://evil.example/admin/half-half-69")).toBe("/admin/half-half-69");
-    expect(hh69SafeReturnTo("/admin/half-half-69-evil")).toBe("/admin/half-half-69");
-    expect(hh69SafeReturnTo("/admin/half-half-69?tab=rounds&c=1")).toBe("/admin/half-half-69?tab=rounds&c=1");
-    expect(hh69WithStatus("/admin/half-half-69?tab=rounds&status=old#round-1", "round-saved")).toBe(
-      "/admin/half-half-69?tab=rounds&status=round-saved#round-1",
-    );
+    expect(hh69SafeReturnTo("https://evil.example/admin/enroll")).toBe("/admin/enroll");
+    expect(hh69SafeReturnTo("/admin/enroll-evil")).toBe("/admin/enroll");
+    expect(hh69SafeReturnTo("/admin/enroll?tab=rounds&c=1")).toBe("/admin/enroll?tab=rounds&c=1");
+    expect(hh69WithStatus("/admin/enroll?tab=rounds&status=old#round-1", "round-saved")).toBe("/admin/enroll?tab=rounds&status=round-saved#round-1");
   });
 });
 

@@ -121,6 +121,18 @@ describe("hh69BookingsCsv", () => {
     expect(row[16]).toBe("ติดธุระ");
   });
 
+  it("ends each row with the weekday, the number of sessions and every session date", () => {
+    // 2026-12-12 is a Saturday; the 26th is a holiday, so the third session moves to 2 Jan.
+    const schedule = { session_count: 3, skip_dates: ["2026-12-26"] };
+    const [row] = hh69BookingCsvRows([round], [booking({})], schedule);
+    expect(hh69CsvHeader.slice(-3)).toEqual(["เรียนทุก", "จำนวนครั้ง", "วันที่เรียนทุกครั้ง"]);
+    expect(row[3]).toBe("2026-12-12");
+    expect(row.slice(-3)).toEqual(["วันเสาร์", 3, "2026-12-12, 2026-12-19, 2027-01-02"]);
+    // Without the cohort's schedule: the default 10 weekly sessions.
+    expect(hh69BookingCsvRows([round], [booking({})])[0].slice(-2, -1)).toEqual([10]);
+    expect(row).toHaveLength(hh69CsvHeader.length);
+  });
+
   it("neutralises a formula typed as a name", () => {
     const body = hh69BookingsCsv([round], [booking({ first_name: "=1+1", nickname: "@x" })]);
     expect(body).toContain(",'=1+1,");
@@ -133,9 +145,9 @@ describe("export file name", () => {
     // 2026-12-02 20:00 UTC is already 3 Dec in Bangkok.
     const names = hh69CsvFilename('รุ่นที่ 1/2569: "ธันวา"', Date.parse("2026-12-02T20:00:00Z"));
     expect(names.utf8).toBe("รุ่นที่ 1 2569 ธันวา-2026-12-03.csv");
-    expect(names.ascii).toBe("half-half-69-2026-12-03.csv");
+    expect(names.ascii).toBe("enroll-2026-12-03.csv");
     const header = hh69ContentDisposition(names);
-    expect(header).toContain('filename="half-half-69-2026-12-03.csv"');
+    expect(header).toContain('filename="enroll-2026-12-03.csv"');
     expect(header).toContain("filename*=UTF-8''");
     expect(decodeURIComponent(header.split("UTF-8''")[1])).toBe(names.utf8);
   });

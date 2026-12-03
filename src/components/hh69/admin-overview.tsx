@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { BadgeX, ExternalLink } from "lucide-react";
 
-import { hh69CancelBooking } from "@/app/admin/half-half-69/actions";
+import { hh69CancelBooking } from "@/app/admin/enroll/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { Hh69AdminAutoRefresh } from "@/components/hh69/admin-auto-refresh";
 import { Hh69AdminCopyLink } from "@/components/hh69/admin-copy-link";
@@ -18,7 +18,9 @@ import {
   hh69BangkokClock,
   hh69ModeLabels,
   hh69AdminRoundLabel,
+  hh69ScheduleLabel,
 } from "@/lib/hh69/admin";
+import { hh69OrderRounds, hh69Schedule } from "@/lib/hh69/series";
 import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69Round } from "@/lib/hh69/types";
 import { appIcons } from "@/lib/icons";
 
@@ -72,7 +74,9 @@ export type Hh69OverviewProps = {
 };
 
 export function Hh69AdminOverview(props: Hh69OverviewProps) {
-  const { bookings, cohort, filter, kpis, rounds, shown } = props;
+  const { bookings, cohort, filter, kpis, shown } = props;
+  const schedule = hh69Schedule(cohort);
+  const rounds = hh69OrderRounds(props.rounds);
   const DownloadIcon = appIcons.download;
   const EditIcon = appIcons.edit;
   const SearchIcon = appIcons.search;
@@ -93,7 +97,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
               <StatusBadge tone={props.phase.tone}>{props.phase.label}</StatusBadge>
             </p>
             <p className="mt-1 text-sm text-ink-muted">
-              {windowText(cohort)} · จองได้คนละ {cohort.max_per_person} รอบ · ข้อกำหนดฉบับที่ {cohort.terms_version}
+              {hh69ScheduleLabel(schedule)} · สมัครได้คนละ {cohort.max_per_person} กลุ่ม · {windowText(cohort)} · ข้อกำหนดฉบับที่ {cohort.terms_version}
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap gap-2">
@@ -123,15 +127,15 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
       <Hh69AdminAutoRefresh seconds={10} updatedLabel={props.updatedLabel} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi hint={`จากทั้งหมด ${kpis.capacity} ที่นั่ง`} label="จองแล้ว" value={kpis.booked} />
-        <Kpi hint="นับเฉพาะรอบที่เปิดรับ" label="ที่นั่งคงเหลือ" value={kpis.remaining} />
+        <Kpi hint={`จากทั้งหมด ${kpis.capacity} ที่นั่ง`} label="สมัครแล้ว" value={kpis.booked} />
+        <Kpi hint="นับเฉพาะกลุ่มที่เปิดรับ" label="ที่นั่งคงเหลือ" value={kpis.remaining} />
         <Kpi hint="นับรหัสพนักงานไม่ซ้ำ" label="จำนวนผู้สมัคร" value={kpis.applicants} />
-        <Kpi hint={`จาก ${kpis.rounds} รอบ`} label="รอบที่เต็ม" value={kpis.fullRounds} />
+        <Kpi hint={`จาก ${kpis.rounds} กลุ่ม`} label="กลุ่มที่เต็ม" value={kpis.fullRounds} />
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
         <section className={card}>
-          <h2 className={hh69SectionTitle}>ที่นั่งแต่ละรอบ</h2>
+          <h2 className={hh69SectionTitle}>ที่นั่งแต่ละกลุ่มเรียน</h2>
           {rounds.length ? (
             <ul className="mt-3 grid gap-4">
               {rounds.map((round) => {
@@ -152,12 +156,12 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
               })}
             </ul>
           ) : (
-            <p className="mt-2 text-sm text-ink-muted">ยังไม่มีรอบเรียนในรุ่นนี้ เพิ่มได้ที่แท็บ &quot;รอบเรียน&quot;</p>
+            <p className="mt-2 text-sm text-ink-muted">ยังไม่มีกลุ่มเรียนในรุ่นนี้ เพิ่มได้ที่แท็บ &quot;กลุ่มเรียน&quot;</p>
           )}
         </section>
 
         <section className={card}>
-          <h2 className={hh69SectionTitle}>จองล่าสุด</h2>
+          <h2 className={hh69SectionTitle}>สมัครล่าสุด</h2>
           {latest.length ? (
             <ol className="mt-3 grid gap-3">
               {latest.map((row) => {
@@ -176,7 +180,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
               })}
             </ol>
           ) : (
-            <p className="mt-2 text-sm text-ink-muted">ยังไม่มีคนจอง</p>
+            <p className="mt-2 text-sm text-ink-muted">ยังไม่มีคนสมัคร</p>
           )}
         </section>
       </div>
@@ -185,9 +189,9 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
         <div className="grid gap-3 border-b border-line px-5 py-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className={hh69SectionTitle}>
-              รายชื่อผู้จอง <span className="tabular-nums">{bookings.filter((row) => !row.cancelled_at).length}</span> รายการ
+              รายชื่อผู้สมัคร <span className="tabular-nums">{bookings.filter((row) => !row.cancelled_at).length}</span> รายการ
             </h2>
-            <p className="text-sm text-ink-muted">เรียงตามลำดับการจอง (ใครยืนยันก่อนอยู่บน)</p>
+            <p className="text-sm text-ink-muted">เรียงตามลำดับการสมัคร (ใครยืนยันก่อนอยู่บน)</p>
           </div>
           <form action={HH69_ADMIN_PATH} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem_auto_auto] md:items-end" method="get">
             <input name="c" type="hidden" value={cohort.id} />
@@ -197,9 +201,9 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
               <input className={fieldInput} defaultValue={filter.q} name="q" placeholder="ชื่อ รหัสพนักงาน เบอร์โทร หรือเลขที่การจอง" type="search" />
             </label>
             <label className="block">
-              <span className={fieldLabel}>รอบ</span>
+              <span className={fieldLabel}>กลุ่มเรียน</span>
               <select className={fieldInput} defaultValue={filter.roundId ?? ""} name="round">
-                <option value="">ทุกรอบ</option>
+                <option value="">ทุกกลุ่ม</option>
                 {rounds.map((round) => (
                   <option key={round.id} value={round.id}>
                     {hh69AdminRoundLabel(round)}
@@ -231,7 +235,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
         </div>
 
         {props.bookingsFailed ? (
-          <p className="px-5 py-6 text-sm font-medium text-danger">โหลดรายชื่อผู้จองไม่สำเร็จ ลองโหลดหน้าใหม่</p>
+          <p className="px-5 py-6 text-sm font-medium text-danger">โหลดรายชื่อผู้สมัครไม่สำเร็จ ลองโหลดหน้าใหม่</p>
         ) : visible.length ? (
           <>
             <div className={`hidden gap-3 border-b border-line bg-canvas px-5 py-2 text-xs font-medium text-ink-muted lg:grid ${tableColumns}`}>
@@ -240,7 +244,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
               <span>ชื่อ</span>
               <span>รหัสพนักงาน · สมาชิก</span>
               <span>โทร · LINE ID</span>
-              <span>รอบ</span>
+              <span>กลุ่มเรียน</span>
               <span>สถานะ</span>
             </div>
             <ul className="divide-y divide-line">
@@ -290,7 +294,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
                         )}
                       </span>
                       <span className="col-span-2 min-w-0 lg:col-span-1">
-                        <span className={cellLabel}>รอบ</span>
+                        <span className={cellLabel}>กลุ่มเรียน</span>
                         <span className="block text-ink">{round ? hh69AdminRoundLabel(round) : UNSET}</span>
                         {round ? <span className="block text-ink-muted">{round.coach}</span> : null}
                       </span>
@@ -356,7 +360,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
             </ul>
           </>
         ) : (
-          <p className="px-5 py-6 text-sm text-ink-muted">{filtered ? "ไม่พบรายการที่ตรงกับตัวกรอง" : "ยังไม่มีคนจองในรุ่นนี้"}</p>
+          <p className="px-5 py-6 text-sm text-ink-muted">{filtered ? "ไม่พบรายการที่ตรงกับตัวกรอง" : "ยังไม่มีคนสมัครในรุ่นนี้"}</p>
         )}
       </section>
     </div>
