@@ -1,10 +1,8 @@
 "use server";
 
-import { headers } from "next/headers";
-
+import { hh69IsBot } from "@/lib/hh69/bot";
 import { hh69Server } from "@/lib/hh69/db";
 import { hh69CodeFromDbError } from "@/lib/hh69/errors";
-import { hh69ClientIp, hh69VerifyTurnstile } from "@/lib/hh69/turnstile";
 import type { Hh69BookingResult } from "@/lib/hh69/types";
 import { HH69_FORMAT_ONLY, hh69BookingRequestSchema, hh69ValidateApplicant } from "@/lib/hh69/validation";
 
@@ -12,7 +10,7 @@ type BookRow = { booking_id: string; capacity: number; confirmed_at: string; que
 
 /**
  * The confirm button of /half-half-69. Public (no login): everything from the browser is
- * re-validated here, the bot check runs on the server, and the seat is taken only inside
+ * re-validated here, the bot check (Vercel BotID) runs on the server, and the seat is taken only inside
  * hh69.book_rounds (database time, row locks, all-or-nothing), which validates once more.
  */
 export async function hh69ConfirmBooking(raw: unknown): Promise<Hh69BookingResult> {
@@ -34,10 +32,8 @@ export async function hh69ConfirmBooking(raw: unknown): Promise<Hh69BookingResul
   const applicant = hh69ValidateApplicant(request.applicant, HH69_FORMAT_ONLY);
   if (!applicant.ok) return { code: "INVALID", detail: applicant.fields[0], ok: false };
 
-  const headerList = await headers();
-  const verdict = await hh69VerifyTurnstile(request.turnstileToken, hh69ClientIp(headerList.get("x-forwarded-for"), headerList.get("x-real-ip")));
-  if (verdict === "failed") return { code: "BOT", ok: false };
-  if (verdict === "unavailable") return { code: "ERROR", ok: false };
+  // Vercel BotID: blocks only on an explicit bot verdict; a failing check lets the request through (see lib/hh69/bot.ts).
+  if (await hh69IsBot()) return { code: "BOT", ok: false };
 
   try {
     const { data, error } = await hh69Server().rpc("book_rounds", {

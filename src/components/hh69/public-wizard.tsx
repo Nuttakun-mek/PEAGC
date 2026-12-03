@@ -38,12 +38,10 @@ import { HH69_ROUNDS_HEAD_ID, hh69RoundBlockedReason, hh69RoundDomId, Hh69Rounds
 import { HH69_STEPS, Hh69Stepper } from "./public-stepper";
 import { HH69_DRAFT_KEY, hh69DoneKey, hh69ParseJson, hh69StorageSet, useHh69Stored } from "./public-storage";
 import { HH69_ACCEPT_ID, HH69_TERMS_ID, Hh69TermsStep } from "./public-terms";
-import { Hh69Turnstile, hh69LoadTurnstile } from "./public-turnstile";
 import { useHh69Availability } from "./use-hh69-availability";
 import { useHh69ClockOffset, useHh69Now } from "./use-hh69-clock";
 import styles from "./public-wizard.module.css";
 
-const TURNSTILE_ID = "hh69-turnstile";
 const TOAST_MS = 5000;
 
 type Notice = { message: string; step: Hh69Step; targets: string[]; tone: "danger" | "warning" };
@@ -99,14 +97,12 @@ export function Hh69Wizard({
   initialAvailability,
   pageTitle,
   preview,
-  turnstileSiteKey,
 }: {
   cohort: Hh69PublicCohort;
   contactText: string;
   initialAvailability: Hh69Availability;
   pageTitle: string;
   preview: boolean;
-  turnstileSiteKey: string | null;
 }) {
   const router = useRouter();
   const [step, setStep] = useState<Hh69Step>(1);
@@ -120,8 +116,6 @@ export function Hh69Wizard({
   const [notice, setNotice] = useState<Notice | null>(null);
   const [shake, setShake] = useState<{ nonce: number; targets: string[] }>({ nonce: 0, targets: [] });
   const [toast, setToast] = useState<{ id: number; message: string; tone: Notice["tone"] } | null>(null);
-  const [token, setToken] = useState<string | null>(null);
-  const [turnstileReset, setTurnstileReset] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState<Hh69DoneRecord | null>(null);
   const storedDone = useHh69Stored(hh69DoneKey(cohort.id));
@@ -167,11 +161,6 @@ export function Hh69Wizard({
       .map((delay) => window.setTimeout(reload, Math.max(0, delay) + Math.random() * HH69_POLL_JITTER_MS));
     return () => timers.forEach((timer) => window.clearTimeout(timer));
   }, [openAtMs, closeAtMs, offset, reload]);
-
-  // Load Cloudflare's script early so the check is ready by the confirm step.
-  useEffect(() => {
-    if (turnstileSiteKey && !preview) hh69LoadTurnstile().catch(() => undefined);
-  }, [preview, turnstileSiteKey]);
 
   useEffect(() => {
     const timers = toastTimers.current;
@@ -319,9 +308,6 @@ export function Hh69Wizard({
     if (problem) return fail(problem.message, problem.targets, { step: 3 });
     const picks = selectedRounds.filter((round) => statusOf(round) === "open");
     const roundIds = picks.map((round) => round.id);
-    if (turnstileSiteKey && !preview && !token) {
-      return fail("กำลังตรวจว่าไม่ใช่บอท รอสักครู่แล้วกดยืนยันอีกครั้ง", [TURNSTILE_ID]);
-    }
 
     setSubmitting(true);
     setNotice(null);
@@ -339,15 +325,11 @@ export function Hh69Wizard({
             cohortId: cohort.id,
             roundIds,
             termsVersion: acceptedVersion,
-            turnstileToken: token ?? "",
           });
     } catch {
       result = { code: "NETWORK", ok: false };
     } finally {
-      // Every attempt, success or not, needs a fresh single-use token.
       setSubmitting(false);
-      setToken(null);
-      setTurnstileReset((count) => count + 1);
     }
 
     if (result.ok) {
@@ -408,9 +390,7 @@ export function Hh69Wizard({
             ? view.deselect.length
               ? view.deselect.map(hh69RoundDomId)
               : [HH69_ROUNDS_HEAD_ID]
-            : result.code === "BOT"
-              ? [TURNSTILE_ID]
-              : [];
+            : [];
     fail(view.message, targets, { step: view.step });
   }
 
@@ -556,17 +536,6 @@ export function Hh69Wizard({
               {step === 4 ? (
                 <>
                   {validApplicant?.ok ? <Hh69ConfirmSummary applicant={validApplicant.value} onEdit={go} rounds={selectedRounds} /> : null}
-                  {turnstileSiteKey && !preview ? (
-                    <Hh69Turnstile
-                      className={`mt-5 ${shakeClass(TURNSTILE_ID)}`}
-                      id={TURNSTILE_ID}
-                      invalid={invalidIds.includes(TURNSTILE_ID)}
-                      onToken={setToken}
-                      resetSignal={turnstileReset}
-                      siteKey={turnstileSiteKey}
-                      verified={Boolean(token)}
-                    />
-                  ) : null}
                   <p className="mt-4 text-sm text-ink-muted">กดยืนยันแล้วที่นั่งจะเป็นของคุณทันที ถ้าต้องการยกเลิกภายหลัง ติดต่อชมรม</p>
                 </>
               ) : null}

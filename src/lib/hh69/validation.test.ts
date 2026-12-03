@@ -120,7 +120,6 @@ describe("hh69BookingRequestSchema", () => {
     cohortId: "3c9d2b7e-5f1a-4d6c-9b2e-7a8f0e1d2c3b",
     roundIds: ["0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b21"],
     termsVersion: 3,
-    turnstileToken: "",
   };
 
   it("accepts a well-formed request", () => {

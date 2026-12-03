@@ -41,7 +41,6 @@ import {
   hh69LoadCohorts,
   hh69LoadRounds,
   hh69LoadSettings,
-  hh69TurnstileConfigured,
 } from "@/lib/hh69/admin-data";
 import { HH69_SAMPLE_COHORT_ID, hh69AdminSample, hh69SampleCohorts, hh69SampleSettings } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
@@ -140,7 +139,6 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
   // The hh69 schema not exposed / migration not run gets its own banner instead of "load failed".
   const schemaMissing = issues.some((issue) => hh69SchemaMissing(issue.error));
   const loadError = schemaMissing ? null : collectLoadErrors("admin.half-half-69", issues);
-  const turnstileReady = hh69TurnstileConfigured();
   const statusText = params.status ? hh69AdminStatusText(params.status, dbFailureMessages) : null;
 
   const requestHeaders = await headers();
@@ -180,12 +178,6 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
           <StatusBanner className="mt-5" title="ยังไม่ได้เปิดใช้ฐานข้อมูล half-half-69" tone="error">
             ต้องรัน migration 20261203090000_hh69_lesson_signup.sql และเพิ่ม schema hh69 ใน Supabase → Settings → API → Exposed schemas ก่อน
             จึงจะสร้างรุ่นและรับสมัครได้
-          </StatusBanner>
-        ) : null}
-
-        {!turnstileReady ? (
-          <StatusBanner className="mt-5" title="ยังไม่ได้ตั้งค่า Cloudflare Turnstile — เปิดรับจริงไม่ได้" tone="warning">
-            ตั้งค่า NEXT_PUBLIC_HH69_TURNSTILE_SITE_KEY และ HH69_TURNSTILE_SECRET_KEY ใน Vercel แล้ว deploy ใหม่ ก่อนเผยแพร่ลิงก์ให้สมาชิก
           </StatusBanner>
         ) : null}
 

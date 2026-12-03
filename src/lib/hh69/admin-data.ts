@@ -75,11 +75,6 @@ export async function hh69LoadSettings(db: Hh69Db): Promise<Loaded<Hh69Settings 
   return { data: (data ?? null) as Hh69Settings | null, error };
 }
 
-/** Both Cloudflare Turnstile keys are set (without them the public page cannot take real bookings). */
-export function hh69TurnstileConfigured() {
-  return Boolean(process.env.NEXT_PUBLIC_HH69_TURNSTILE_SITE_KEY?.trim() && process.env.HH69_TURNSTILE_SECRET_KEY?.trim());
-}
-
 /** PDPA tab: bookings of a cohort and how many still hold personal data (counts only, no rows). */
 export async function hh69CountBookings(db: Hh69Db, cohortId: string) {
   const head = { count: "exact", head: true } as const;

@@ -5,7 +5,6 @@ import { Hh69ClosedPage } from "@/components/hh69/public-closed";
 import { Hh69Wizard } from "@/components/hh69/public-wizard";
 import { formatThaiDateTime } from "@/lib/display";
 import { hh69LoadPublicPage } from "@/lib/hh69/public-server";
-import { hh69TurnstileSiteKey } from "@/lib/hh69/turnstile";
 import { HH69_PATH } from "@/lib/hh69/types";
 
 type PageProps = {
@@ -83,7 +82,6 @@ export default async function Hh69Page({ searchParams }: PageProps) {
       key={cohort.id}
       pageTitle={settings.page_title}
       preview={page.preview}
-      turnstileSiteKey={page.preview ? null : hh69TurnstileSiteKey()}
     />
   );
 }

@@ -148,7 +148,6 @@ export const hh69BookingRequestSchema = z.object({
   cohortId: z.uuid(),
   roundIds: z.array(z.uuid()).min(1).max(5),
   termsVersion: z.number().int().min(1),
-  turnstileToken: z.string().max(4096),
 });
 
 export type Hh69BookingRequest = z.input<typeof hh69BookingRequestSchema>;
