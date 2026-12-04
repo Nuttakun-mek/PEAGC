@@ -177,8 +177,8 @@ export default async function Hh69AdminPage({ searchParams }: Hh69AdminPageProps
 
         {schemaMissing ? (
           <StatusBanner className="mt-5" title="ฐานข้อมูลรับสมัครเรียนยังไม่พร้อม" tone="error">
-            ต้องรัน migration ของ schema hh69 ให้ครบ (20261203090000, 20261203100000 และ 20261203110000) และเพิ่ม schema hh69 ใน Supabase →
-            Settings → API → Exposed schemas ก่อน จึงจะสร้างรุ่นและรับสมัครได้
+            ต้องรัน migration ของ schema hh69 ให้ครบ (20261203090000 ถึง 20261203120000 — วางไฟล์ supabase/snippets/apply-2026-12-03-hh69.sql ใน
+            Supabase → SQL Editor ได้ในครั้งเดียว) และเพิ่ม schema hh69 ใน Settings → API → Exposed schemas ก่อน จึงจะสร้างรุ่นและรับสมัครได้
           </StatusBanner>
         ) : null}
 

@@ -1,23 +1,25 @@
--- One-shot apply for the sign-up feature (schema hh69): migrations 20261203090000, 20261203100000 and
--- 20261203110000, in order, in ONE transaction. Paste into Supabase Dashboard -> SQL Editor -> Run.
--- If anything fails, nothing is applied. It also records each version in
--- supabase_migrations.schema_migrations so a later `supabase db push` does not run them again.
--- AFTER it succeeds: Settings -> API -> Exposed schemas -> add `hh69` -> Save.
+-- One-shot apply for the sign-up feature (schema hh69): migrations 20261203090000, 20261203100000,
+-- 20261203110000 and 20261203120000, in order, in ONE transaction. Paste into Supabase Dashboard ->
+-- SQL Editor -> Run. If anything fails, nothing is applied.
+-- It fits any state: 090000 runs only if hh69.cohorts does not exist yet, 110000 only if
+-- hh69.cohorts.slug does not exist yet; 100000 and 120000 are safe to run again. Running the whole
+-- file twice changes nothing. Each version is recorded in supabase_migrations.schema_migrations so a
+-- later `supabase db push` does not run them again.
+-- New project: afterwards add `hh69` to Settings -> API -> Exposed schemas -> Save.
 -- Generated from supabase/migrations; do not edit.
 
 begin;
 
--- Stop before changing anything if the first migration was already applied.
-do $$
-begin
-  if to_regclass('hh69.cohorts') is not null then
-    raise exception 'schema hh69 already exists: paste only the migration files that are not in supabase_migrations.schema_migrations yet (20261203110000_hh69_weekly_series.sql at least)';
-  end if;
-end $$;
-
 -- ====================================================================
 -- 20261203090000_hh69_lesson_signup
 -- ====================================================================
+do $apply$
+begin
+  if to_regclass('hh69.cohorts') is not null then
+    raise notice '20261203090000 skipped: hh69.cohorts already exists';
+    return;
+  end if;
+  execute $m20261203090000$
 -- =====================================================================
 -- half-half-69: public golf-lesson sign-up (no login), first come first served.
 -- Everything lives in its own schema `hh69` so nothing overlaps the PEAGC tables
@@ -389,6 +391,9 @@ grant delete on hh69.rounds to authenticated;
 revoke insert, update, delete on hh69.bookings from anon, authenticated;
 revoke all on hh69.bookings from anon;
 
+$m20261203090000$;
+end $apply$;
+
 insert into supabase_migrations.schema_migrations (version, name) values ('20261203090000', 'hh69_lesson_signup') on conflict (version) do nothing;
 
 -- ====================================================================
@@ -546,6 +551,13 @@ insert into supabase_migrations.schema_migrations (version, name) values ('20261
 -- ====================================================================
 -- 20261203110000_hh69_weekly_series
 -- ====================================================================
+do $apply$
+begin
+  if exists (select 1 from information_schema.columns where table_schema = 'hh69' and table_name = 'cohorts' and column_name = 'slug') then
+    raise notice '20261203110000 skipped: hh69.cohorts.slug already exists';
+    return;
+  end if;
+  execute $m20261203110000$
 -- รับสมัครเรียน (schema hh69): every cohort is a weekly course, and every cohort has its own link name.
 --
 -- A cohort (รุ่น) is a course of session_count weekly sessions (ครั้ง), e.g. 10. Each hh69.rounds row
@@ -602,6 +614,37 @@ $$;
 revoke all on function hh69.get_availability(uuid) from public;
 grant execute on function hh69.get_availability(uuid) to anon, authenticated, service_role;
 
+$m20261203110000$;
+end $apply$;
+
 insert into supabase_migrations.schema_migrations (version, name) values ('20261203110000', 'hh69_weekly_series') on conflict (version) do nothing;
+
+-- ====================================================================
+-- 20261203120000_hh69_anon_read
+-- ====================================================================
+-- =====================================================================
+-- รับสมัครเรียน: let the public page read published cohorts and their groups
+--
+-- The public page reads hh69.cohorts and hh69.rounds with the anon key. Their read policies were
+-- "is_published or hh69.is_admin()", and anon may not execute is_admin(); Postgres checks that
+-- privilege even when is_published already decides the row, so every anon read failed with
+-- 42501 "permission denied for function is_admin" and the page showed "โหลดข้อมูลไม่สำเร็จ".
+-- Anon now has its own policies without the call; signed-in users keep "published or admin".
+-- Safe to run more than once.
+-- =====================================================================
+
+drop policy if exists cohorts_read        on hh69.cohorts;
+drop policy if exists cohorts_read_public on hh69.cohorts;
+create policy cohorts_read_public on hh69.cohorts for select to anon using (is_published);
+create policy cohorts_read        on hh69.cohorts for select to authenticated using (is_published or hh69.is_admin());
+
+drop policy if exists rounds_read        on hh69.rounds;
+drop policy if exists rounds_read_public on hh69.rounds;
+create policy rounds_read_public on hh69.rounds for select to anon
+  using (exists (select 1 from hh69.cohorts c where c.id = rounds.cohort_id and c.is_published));
+create policy rounds_read        on hh69.rounds for select to authenticated
+  using (exists (select 1 from hh69.cohorts c where c.id = rounds.cohort_id and (c.is_published or hh69.is_admin())));
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261203120000', 'hh69_anon_read') on conflict (version) do nothing;
 
 commit;
