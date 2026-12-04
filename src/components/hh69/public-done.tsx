@@ -1,10 +1,11 @@
 "use client";
 
-import { CalendarDays, CheckCircle2, Copy, MapPin, UserCheck } from "lucide-react";
-import { useState } from "react";
+import { CalendarDays, CheckCircle2, ImageDown, MapPin, UserCheck } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 import { buttonClass } from "@/components/ui/styles";
 import { formatThaiDateLong } from "@/lib/display";
+import { type Hh69DoneImageInput, hh69PaintDoneImage } from "@/lib/hh69/done-image";
 import { hh69FormatConfirmedAt, hh69RoundTime } from "@/lib/hh69/public";
 import { hh69SessionsText, hh69WeekdayName } from "@/lib/hh69/series";
 
@@ -53,36 +54,105 @@ export function hh69DoneText(record: Hh69DoneRecord, pageTitle: string) {
   ].join("\n");
 }
 
-async function copyText(text: string) {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    // Fall through to the old way (some in-app browsers block the Clipboard API).
-  }
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.top = "0";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    area.setSelectionRange(0, text.length);
-    const ok = document.execCommand("copy");
-    area.remove();
-    return ok;
-  } catch {
-    return false;
-  }
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement | null>((resolve) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = src;
+  });
 }
 
-/** Step 5 เสร็จสิ้น: booking ref, each round with the queue number, confirmed time, copy button. */
-export function Hh69Done({ onStartOver, pageTitle, record }: { onStartOver: () => void; pageTitle: string; record: Hh69DoneRecord }) {
-  const [copied, setCopied] = useState<"idle" | "ok" | "failed">("idle");
+/** The booking picture as a PNG, drawn with the page's own font (Sarabun) once it is loaded. */
+async function bookingPicture(input: Hh69DoneImageInput) {
+  const family = getComputedStyle(document.body).fontFamily || "sans-serif";
+  if (document.fonts) {
+    await Promise.all([400, 500, 600].map((weight) => document.fonts.load(`${weight} 32px ${family}`, "สมัครเรียน").catch(() => [])));
+  }
+  const crest = await loadImage("/brand/peagc-crest-256.png");
+  const canvas = document.createElement("canvas");
+  hh69PaintDoneImage(canvas, input, { crest, family });
+  return new Promise<Blob>((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("toBlob failed"))), "image/png"));
+}
+
+function download(url: string, name: string) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+}
+
+type Saving = "idle" | "working" | "shown" | "failed";
+
+/**
+ * Step 5 เสร็จสิ้น: booking ref, each group with the queue number, confirmed time, and a button that
+ * saves the booking as a picture. The picture is drawn as soon as the step shows, so the tap can
+ * open the share sheet straight away (phones: save to photos or send in LINE); computers download
+ * it. The picture also appears on the page, to press and hold where neither works (in-app browsers).
+ */
+export function Hh69Done({
+  contactText,
+  onStartOver,
+  pageTitle,
+  record,
+}: {
+  contactText: string;
+  onStartOver: () => void;
+  pageTitle: string;
+  record: Hh69DoneRecord;
+}) {
+  const [saving, setSaving] = useState<Saving>("idle");
+  const [picture, setPicture] = useState<{ blob: Blob; url: string } | null>(null);
+  const drawing = useRef<Promise<Blob> | null>(null);
+  const fileName = `booking-${record.ref}.png`;
+
+  useEffect(() => {
+    let live = true;
+    let url: string | null = null;
+    const job = bookingPicture({ contactText, pageTitle, record });
+    drawing.current = job;
+    job
+      .then((blob) => {
+        if (!live) return;
+        url = URL.createObjectURL(blob);
+        setPicture({ blob, url });
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [contactText, pageTitle, record]);
+
+  async function save() {
+    setSaving("working");
+    try {
+      const blob = picture?.blob ?? (await (drawing.current ?? bookingPicture({ contactText, pageTitle, record })));
+      const url = picture?.url ?? URL.createObjectURL(blob);
+      if (!picture) setPicture({ blob, url });
+      const file = new File([blob], fileName, { type: "image/png" });
+      const phone = window.matchMedia?.("(pointer: coarse)").matches;
+      if (phone && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: `การจอง ${record.ref}` });
+          setSaving("shown");
+          return;
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") {
+            setSaving("idle");
+            return;
+          }
+          // Share not allowed here: download instead.
+        }
+      }
+      download(url, fileName);
+      setSaving("shown");
+    } catch {
+      setSaving("failed");
+    }
+  }
 
   return (
     <div className="grid gap-5">
@@ -131,25 +201,30 @@ export function Hh69Done({ onStartOver, pageTitle, record }: { onStartOver: () =
       </p>
 
       <p className="rounded-lg bg-warning-bg px-4 py-3 text-base text-warning">
-        บันทึกภาพหน้าจอนี้ หรือจดเลขที่การจอง <span className="font-semibold">{record.ref}</span> ไว้ ใช้แจ้งชมรมเมื่อต้องการสอบถามหรือยกเลิก
+        บันทึกรูปการจองนี้ หรือจดเลขที่การจอง <span className="font-semibold">{record.ref}</span> ไว้ ใช้แจ้งชมรมเมื่อต้องการสอบถามหรือยกเลิก
       </p>
 
       <div className="grid gap-2 sm:grid-cols-2">
-        <button
-          className={buttonClass("primary", "lg")}
-          onClick={async () => setCopied((await copyText(hh69DoneText(record, pageTitle))) ? "ok" : "failed")}
-          type="button"
-        >
-          <Copy className="size-4" aria-hidden="true" />
-          คัดลอกรายละเอียด
+        <button className={buttonClass("primary", "lg")} disabled={saving === "working"} onClick={save} type="button">
+          <ImageDown className="size-4" aria-hidden="true" />
+          {saving === "working" ? "กำลังสร้างรูป…" : "บันทึกรูปการจอง"}
         </button>
         <button className={buttonClass("secondary", "lg")} onClick={onStartOver} type="button">
           สมัครให้ผู้อื่นเพิ่มเติม
         </button>
       </div>
-      <p aria-live="polite" className={`-mt-2 min-h-6 text-center text-sm font-medium ${copied === "failed" ? "text-danger" : "text-success"}`}>
-        {copied === "ok" ? "คัดลอกแล้ว วางในแชตหรือโน้ตได้เลย" : copied === "failed" ? "คัดลอกไม่สำเร็จ กรุณาบันทึกภาพหน้าจอแทน" : ""}
+      <p aria-live="polite" className={`-mt-2 min-h-6 text-center text-sm font-medium ${saving === "failed" ? "text-danger" : "text-success"}`}>
+        {saving === "shown"
+          ? "ถ้ายังไม่พบรูปในเครื่อง กดค้าง (หรือคลิกขวา) ที่รูปด้านล่างแล้วเลือกบันทึกรูปภาพ"
+          : saving === "failed"
+            ? "สร้างรูปไม่สำเร็จ กรุณาบันทึกภาพหน้าจอแทน"
+            : ""}
       </p>
+      {saving === "shown" && picture ? (
+        // A blob: URL drawn in this browser; next/image has nothing to optimise here.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img alt={hh69DoneText(record, pageTitle)} className="mx-auto w-full max-w-sm rounded-lg border border-line shadow-card" src={picture.url} />
+      ) : null}
     </div>
   );
 }

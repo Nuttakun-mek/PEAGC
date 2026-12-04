@@ -29,7 +29,7 @@ import {
   isHh69Id,
   parseHh69AdminTab,
 } from "@/lib/hh69/admin";
-import { hh69SortBookings } from "@/lib/hh69/admin-csv";
+import { hh69SortBookings } from "@/lib/hh69/admin-export";
 import { hh69CountBookings, hh69LoadBookingRoundIds, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds } from "@/lib/hh69/admin-data";
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
@@ -252,7 +252,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
               <h2 className={hh69SectionTitle}>ลบข้อมูลส่วนบุคคลของโครงการนี้</h2>
               <p className="mt-1 text-sm text-ink-muted">
                 เมื่อจบโครงการแล้ว ลบชื่อ นามสกุล ชื่อเล่น รหัสพนักงาน หมายเลขสมาชิก เบอร์โทร และ LINE ID ของผู้สมัครทุกคนใน &quot;{project.title}&quot;
-                เหลือเลขที่การจอง เวลาจอง และจำนวนที่นั่งไว้ดูสถิติ กู้คืนไม่ได้ ควร Export CSV ที่แท็บผู้สมัครเก็บไว้ก่อนถ้ายังต้องใช้
+                เหลือเลขที่การจอง เวลาจอง และจำนวนที่นั่งไว้ดูสถิติ กู้คืนไม่ได้ ควร Export Excel ที่แท็บผู้สมัครเก็บไว้ก่อนถ้ายังต้องใช้
               </p>
             </div>
             <dl className="grid grid-cols-2 gap-3 sm:w-fit sm:grid-cols-[repeat(2,12rem)]">

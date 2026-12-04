@@ -482,7 +482,7 @@ export function Hh69Wizard({
 
           {step === 5 && done ? (
             <div className="mt-4">
-              <Hh69Done onStartOver={startOver} pageTitle={pageTitle} record={done} />
+              <Hh69Done contactText={contactText} onStartOver={startOver} pageTitle={pageTitle} record={done} />
             </div>
           ) : (
             <form

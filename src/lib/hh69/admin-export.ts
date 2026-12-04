@@ -1,34 +1,21 @@
 /**
- * CSV export of one cohort (Excel friendly): UTF-8 BOM so Thai shows in Excel, CRLF
- * line endings, RFC 4180 quoting, and every cell that starts with = + - @ (or a tab / CR) gets a
- * leading apostrophe so a typed name can never run as a spreadsheet formula.
+ * Rows of the Excel export of one project (admin-xlsx.ts writes the file): sheet "ผู้สมัคร" has
+ * every booking in booking order (cancelled too), sheet "กลุ่มเรียน" one row per class group.
  */
 
 import { hh69BangkokClock, hh69BangkokDate, hh69BangkokStamp } from "./admin";
-import { HH69_DEFAULT_SESSION_COUNT, type Hh69Schedule, hh69RoundSessions, hh69WeekdayName } from "./series";
+import { HH69_DEFAULT_SESSION_COUNT, type Hh69Schedule, hh69OrderRounds, hh69RoundSessions, hh69WeekdayName } from "./series";
 import type { Hh69Booking, Hh69Round } from "./types";
 
-export const HH69_CSV_BOM = "\uFEFF";
-
-export function hh69CsvCell(value: unknown) {
-  const text = value === null || value === undefined ? "" : String(value);
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-}
-
-export function hh69Csv(header: string[], rows: unknown[][]) {
-  return `${HH69_CSV_BOM}${[header, ...rows].map((cells) => cells.map(hh69CsvCell).join(",")).join("\r\n")}\r\n`;
-}
-
 /** Stored digits → "081-234-5678" (mobile) or "02-123-4567" (Bangkok landline); anything else as stored. */
-export function hh69CsvPhone(value: string | null | undefined) {
+export function hh69ExportPhone(value: string | null | undefined) {
   const digits = (value ?? "").replace(/\D/g, "");
   if (/^0\d{9}$/.test(digits)) return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6)}`;
   if (/^0\d{8}$/.test(digits)) return `${digits.slice(0, 2)}-${digits.slice(2, 5)}-${digits.slice(5)}`;
   return value ?? "";
 }
 
-export const hh69CsvHeader = [
+export const hh69ExportHeader = [
   "ลำดับการจอง",
   "เลขที่การจอง",
   "เวลาจอง",
@@ -56,7 +43,7 @@ export const hh69CsvHeader = [
 
 const DEFAULT_SCHEDULE: Hh69Schedule = { session_count: HH69_DEFAULT_SESSION_COUNT, skip_dates: [] };
 
-type CsvBooking = Pick<
+type ExportBooking = Pick<
   Hh69Booking,
   | "anonymized_at"
   | "cancel_reason"
@@ -92,9 +79,9 @@ export function hh69BookingStatusLabel(row: Pick<Hh69Booking, "anonymized_at" | 
  * Rows of the export, in booking order. Personal fields of anonymised rows are left blank.
  * "เรียนครั้งแรก" is the group's first session; the weekday and every session date are at the end.
  */
-export function hh69BookingCsvRows(
+export function hh69BookingRows(
   rounds: Pick<Hh69Round, "coach" | "ends_at" | "id" | "location" | "starts_at">[],
-  bookings: CsvBooking[],
+  bookings: ExportBooking[],
   schedule: Hh69Schedule = DEFAULT_SCHEDULE,
 ) {
   const roundById = new Map(rounds.map((round) => [round.id, round]));
@@ -116,7 +103,7 @@ export function hh69BookingCsvRows(
       hidden ? "" : (row.nickname ?? ""),
       hidden ? "" : row.emp_id,
       hidden ? "" : (row.member_no ?? ""),
-      hidden ? "" : hh69CsvPhone(row.phone),
+      hidden ? "" : hh69ExportPhone(row.phone),
       hidden ? "" : (row.line_id ?? ""),
       hh69BookingStatusLabel(row),
       hh69BangkokStamp(row.cancelled_at),
@@ -130,22 +117,58 @@ export function hh69BookingCsvRows(
   });
 }
 
-export function hh69BookingsCsv(rounds: Parameters<typeof hh69BookingCsvRows>[0], bookings: CsvBooking[], schedule?: Hh69Schedule) {
-  return hh69Csv(hh69CsvHeader, hh69BookingCsvRows(rounds, bookings, schedule));
+export const hh69GroupHeader = [
+  "เรียนทุก",
+  "เวลาเรียน",
+  "เรียนครั้งแรก",
+  "เรียนครั้งสุดท้าย",
+  "จำนวนครั้ง",
+  "ผู้สอน",
+  "สถานที่",
+  "ที่นั่ง",
+  "สมัครแล้ว",
+  "ว่าง",
+  "สถานะ",
+  "วันที่เรียนทุกครั้ง",
+];
+
+/** One row per class group, Monday first then by time: seats and every session date. */
+export function hh69GroupRows(
+  rounds: Pick<Hh69Round, "booked" | "capacity" | "coach" | "ends_at" | "id" | "is_open" | "location" | "starts_at">[],
+  schedule: Hh69Schedule = DEFAULT_SCHEDULE,
+) {
+  return hh69OrderRounds(rounds).map((round) => {
+    const sessions = hh69RoundSessions(round, schedule);
+    const status = !round.is_open ? "ปิดรับ" : round.booked >= round.capacity ? "เต็ม" : "เปิดรับ";
+    return [
+      hh69WeekdayName(round.starts_at),
+      `${hh69BangkokClock(round.starts_at)}-${hh69BangkokClock(round.ends_at)}`,
+      sessions[0]?.date ?? hh69BangkokDate(round.starts_at),
+      sessions.at(-1)?.date ?? "",
+      sessions.length,
+      round.coach,
+      round.location,
+      round.capacity,
+      round.booked,
+      Math.max(0, round.capacity - round.booked),
+      status,
+      sessions.map((session) => session.date).join(", "),
+    ];
+  });
 }
 
 /**
- * File names for a cohort export: the cohort title (unsafe filename characters removed) + the
- * Bangkok date, e.g. "รุ่นที่ 1 ธันวาคม 2569-2026-12-03.csv", and an ASCII fallback ("enroll-2026-12-03.csv").
+ * File names for a project export: the project title (unsafe filename characters removed) + the
+ * Bangkok date, e.g. "โครงการกอล์ฟคนละครึ่ง-2026-12-03.xlsx", and an ASCII fallback ("enroll-2026-12-03.xlsx").
  */
-export function hh69CsvFilename(title: string, now: number) {
+export function hh69ExportFilename(title: string, now: number, extension = "xlsx") {
   const date = hh69BangkokDate(new Date(now).toISOString());
   const safe = title
     .replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, 80);
-  return { ascii: `enroll-${date}.csv`, utf8: `${safe || "enroll"}-${date}.csv` };
+  return { ascii: `enroll-${date}.${extension}`, utf8: `${safe || "enroll"}-${date}.${extension}` };
 }
 
 /** Content-Disposition with the ASCII fallback and the UTF-8 (Thai) name that current browsers use. */

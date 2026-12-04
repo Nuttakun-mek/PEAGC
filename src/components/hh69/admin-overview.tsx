@@ -22,7 +22,7 @@ import { hh69OrderRounds } from "@/lib/hh69/series";
 import type { Hh69Booking, Hh69Cohort, Hh69Round } from "@/lib/hh69/types";
 import { appIcons } from "@/lib/icons";
 
-/** Rows drawn in the table at most; the CSV always has everything. */
+/** Rows drawn in the table at most; the Excel export always has everything. */
 export const HH69_TABLE_LIMIT = 1000;
 
 const tableColumns =
@@ -223,7 +223,7 @@ export function Hh69AdminBookings(props: Hh69BookingsProps) {
             </div>
             <a className={buttonClass("secondary", "md")} download href={props.exportHref}>
               <DownloadIcon className="size-4" aria-hidden="true" />
-              Export CSV
+              Export Excel
             </a>
           </div>
           <form action={props.formAction} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem_auto_auto] md:items-end" method="get">
@@ -255,7 +255,7 @@ export function Hh69AdminBookings(props: Hh69BookingsProps) {
           </form>
           <p className="text-sm text-ink-muted" role="status">
             {filtered ? `พบ ${shown.length} รายการ` : `${shown.length} รายการ`}
-            {shown.length > visible.length ? ` · แสดง ${visible.length} รายการแรก ดูทั้งหมดใน Export CSV` : ""}
+            {shown.length > visible.length ? ` · แสดง ${visible.length} รายการแรก ดูทั้งหมดใน Export Excel` : ""}
             {filtered ? (
               <>
                 {" · "}
