@@ -1,6 +1,6 @@
 import { hh69ErrorMessage, type Hh69Step } from "./errors";
 import { hh69WeekdayName } from "./series";
-import type { Hh69Availability, Hh69AvailabilityRound, Hh69Cohort, Hh69ErrorCode } from "./types";
+import type { Hh69Availability, Hh69AvailabilityRound, Hh69Cohort, Hh69ErrorCode, Hh69Settings } from "./types";
 import type { Hh69Field } from "./validation";
 
 /**
@@ -12,6 +12,7 @@ import type { Hh69Field } from "./validation";
 export type Hh69PublicCohort = Pick<
   Hh69Cohort,
   | "close_at"
+  | "contact_text"
   | "id"
   | "max_per_person"
   | "member_lookup_label"
@@ -19,6 +20,7 @@ export type Hh69PublicCohort = Pick<
   | "mode"
   | "must_scroll"
   | "open_at"
+  | "page_title"
   | "require_line_id"
   | "require_member_no"
   | "require_nickname"
@@ -32,7 +34,18 @@ export type Hh69PublicCohort = Pick<
 >;
 
 export const HH69_PUBLIC_COHORT_COLUMNS =
-  "id, slug, title, mode, open_at, close_at, max_per_person, session_count, skip_dates, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster";
+  "id, slug, title, page_title, contact_text, mode, open_at, close_at, max_per_person, session_count, skip_dates, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster";
+
+/** Title and contact line of a project's page: its own, or the shared text for a blank title. */
+export function hh69ProjectSettings(
+  cohort: Partial<Pick<Hh69PublicCohort, "contact_text" | "page_title">>,
+  fallback: Hh69Settings,
+): Hh69Settings {
+  return {
+    contact_text: typeof cohort.contact_text === "string" ? cohort.contact_text : fallback.contact_text,
+    page_title: cohort.page_title?.trim() || fallback.page_title,
+  };
+}
 
 /** Polling period of the availability numbers (plus 0–500 ms jitter so 500 phones do not tick together). */
 export const HH69_POLL_MS = 3000;

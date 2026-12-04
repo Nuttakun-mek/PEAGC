@@ -53,7 +53,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 
 /**
  * /enroll/<slug> — public sign-up for one cohort (no login, first come first served). Each cohort
- * names its own link on the admin รุ่น tab (e.g. half-half-70). The page loads the cohort once;
+ * names its own link on its admin "ตั้งค่าโครงการ" tab (e.g. half-half-70). The page loads the cohort once;
  * after that the wizard keeps the seat numbers fresh from /api/half-half-69/availability. /enroll is
  * excluded from proxy.ts (no session refresh).
  */

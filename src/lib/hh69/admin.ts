@@ -3,8 +3,12 @@
  * the form inputs, KPIs, booking filters and the Thai status texts. No server-only imports, so
  * vitest and client components can use them.
  *
- * Words on screen: รุ่น = a course (cohort) of N weekly sessions; กลุ่มเรียน = a class group (a
- * round in the code) that meets on one weekday and time every week; ครั้ง = one session.
+ * Words on screen: โครงการ = a project (cohort in the code): one course of N weekly sessions with its
+ * own link, page text, terms and sign-up window; กลุ่มเรียน = a class group (a round in the code)
+ * that meets on one weekday and time every week; ครั้ง = one session.
+ *
+ * Pages: /admin/enroll lists the projects, /admin/enroll/new creates one, and
+ * /admin/enroll/<cohort id>?tab=… is one project with its own tabs.
  */
 
 import type { StatusTone } from "@/lib/status";
@@ -14,17 +18,20 @@ import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69RegMode, t
 
 // ---------- tabs and links ----------
 
+/** Tabs of one project. */
 export const hh69AdminTabs = [
   { key: "overview", label: "ภาพรวม" },
-  { key: "cohort", label: "รุ่น" },
   { key: "rounds", label: "กลุ่มเรียน" },
-  { key: "settings", label: "ตั้งค่า" },
-  { key: "pdpa", label: "PDPA" },
+  { key: "bookings", label: "ผู้สมัคร" },
+  { key: "settings", label: "ตั้งค่าโครงการ" },
+  { key: "pdpa", label: "ข้อมูลส่วนบุคคล" },
 ] as const;
 
 export type Hh69AdminTab = (typeof hh69AdminTabs)[number]["key"];
 
+/** Tab of a project page; "cohort" is the old name of the settings tab (links from before projects). */
 export function parseHh69AdminTab(value: string | null | undefined): Hh69AdminTab {
+  if (value === "cohort") return "settings";
   return hh69AdminTabs.some((tab) => tab.key === value) ? (value as Hh69AdminTab) : "overview";
 }
 
@@ -36,12 +43,13 @@ export function isHh69Id(value: unknown): value is string {
 
 export type Hh69AdminQuery = {
   bypass?: boolean;
-  /** Booking whose "ยกเลิก" reason form is open on the overview. */
+  /** Booking whose "ยกเลิก" reason form is open on the ผู้สมัคร tab. */
   cancel?: string | null;
   cancelled?: boolean;
+  /** Project (cohort id): its page /admin/enroll/<id>. Without it, the project list. */
   cohort?: string | null;
   hash?: string;
-  /** "1" opens the empty "new cohort" form on the รุ่น tab. */
+  /** The "สร้างโครงการ" page /admin/enroll/new. */
   newCohort?: boolean;
   q?: string;
   round?: string | null;
@@ -49,12 +57,11 @@ export type Hh69AdminQuery = {
   tab?: Hh69AdminTab;
 };
 
-/** Link inside /admin/enroll keeping the chosen cohort, filters and the bypass preview. */
+/** Path of the project list, the new-project page or one project, with its tab and filters. */
 export function hh69AdminHref(query: Hh69AdminQuery = {}) {
   const params = new URLSearchParams();
-  if (query.tab && query.tab !== "overview") params.set("tab", query.tab);
-  if (query.cohort) params.set("c", query.cohort);
-  if (query.newCohort) params.set("new", "1");
+  const path = query.cohort ? `${HH69_ADMIN_PATH}/${query.cohort}` : query.newCohort ? `${HH69_ADMIN_PATH}/new` : HH69_ADMIN_PATH;
+  if (query.cohort && query.tab && query.tab !== "overview") params.set("tab", query.tab);
   if (query.q) params.set("q", query.q);
   if (query.round) params.set("round", query.round);
   if (query.cancelled) params.set("cancelled", "1");
@@ -62,7 +69,7 @@ export function hh69AdminHref(query: Hh69AdminQuery = {}) {
   if (query.bypass) params.set("bypass", "admin");
   if (query.status) params.set("status", query.status);
   const search = params.toString();
-  return `${HH69_ADMIN_PATH}${search ? `?${search}` : ""}${query.hash ? `#${query.hash}` : ""}`;
+  return `${path}${search ? `?${search}` : ""}${query.hash ? `#${query.hash}` : ""}`;
 }
 
 /** Public sign-up link of one cohort: https://…/enroll/<slug>. */
@@ -95,13 +102,13 @@ export function hh69SlugProblem(slug: string) {
   return null;
 }
 
-/** Hidden "returnTo" of an admin form, only ever a path inside /admin/enroll. */
+/** HH69_ADMIN_PATH, optionally one segment (a project id or "new"), then an optional query / hash without backslashes. */
+const RETURN_PATH = /^\/admin\/enroll(\/[A-Za-z0-9-]{1,40})?([?#][^\\]*)?$/;
+
+/** Hidden "returnTo" of an admin form: only the list, /new or one project page (with query / hash). */
 export function hh69SafeReturnTo(value: FormDataEntryValue | string | null | undefined) {
   const text = typeof value === "string" ? value : "";
-  if (text === HH69_ADMIN_PATH || text.startsWith(`${HH69_ADMIN_PATH}?`) || text.startsWith(`${HH69_ADMIN_PATH}#`)) {
-    return text;
-  }
-  return HH69_ADMIN_PATH;
+  return RETURN_PATH.test(text) ? text : HH69_ADMIN_PATH;
 }
 
 /** Sets (replaces) `status` on an admin path, keeping its other params and hash. */
@@ -318,6 +325,23 @@ export function hh69CapacityMessage(booked: number) {
   return `มีผู้สมัครแล้ว ${booked} คน ตั้งต่ำกว่านี้ไม่ได้`;
 }
 
+/** Class groups and seats of one project, for its card on the project list. */
+export type Hh69ProjectTotals = { booked: number; capacity: number; openRounds: number; rounds: number };
+
+/** Sums the groups of every project (rounds.booked counts confirmed seats only). */
+export function hh69ProjectTotals(rounds: Pick<Hh69Round, "booked" | "capacity" | "cohort_id" | "is_open">[]) {
+  const totals = new Map<string, Hh69ProjectTotals>();
+  for (const round of rounds) {
+    const item = totals.get(round.cohort_id) ?? { booked: 0, capacity: 0, openRounds: 0, rounds: 0 };
+    item.booked += round.booked;
+    item.capacity += round.capacity;
+    item.openRounds += round.is_open ? 1 : 0;
+    item.rounds += 1;
+    totals.set(round.cohort_id, item);
+  }
+  return totals;
+}
+
 /** Status key for a capacity below the seats taken, or null when it fits. */
 export function hh69CapacityStatus(capacity: number, booked: number) {
   return capacity < booked ? `capacity-below:${booked}` : null;
@@ -399,27 +423,31 @@ export function hh69NormalizeTerms(value: string) {
 
 const statusMessages: Record<string, string> = {
   "anonymize-failed": "ลบข้อมูลส่วนบุคคลไม่สำเร็จ",
-  "anonymize-mismatch": "ชื่อรุ่นที่พิมพ์ไม่ตรง ยังไม่ได้ลบข้อมูล",
+  "anonymize-mismatch": "ชื่อโครงการที่พิมพ์ไม่ตรง ยังไม่ได้ลบข้อมูล",
   "booking-cancelled": "ยกเลิกการจองแล้ว ที่นั่งว่างกลับมาให้คนอื่นจองได้",
   "booking-not-found": "ไม่พบการจองนี้ หรือถูกยกเลิกไปแล้ว",
   "bypass-readonly": "โหมดทดลองบันทึกจริงไม่ได้",
   "cancel-failed": "ยกเลิกการจองไม่สำเร็จ",
   "cancel-reason-missing": "กรุณาระบุเหตุผลที่ยกเลิก",
-  "cohort-created": "สร้างรุ่นแล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง แล้วเปิด \"เผยแพร่\" ที่แท็บรุ่นเมื่อพร้อมรับสมัคร",
-  "cohort-created-published": "สร้างรุ่นและเผยแพร่แล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง",
+  "cohort-created": "สร้างโครงการแล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง แล้วเปิด \"เผยแพร่\" ที่แท็บตั้งค่าโครงการเมื่อพร้อมรับสมัคร",
+  "cohort-created-published": "สร้างโครงการและเผยแพร่แล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง",
+  "cohort-delete-failed": "ลบโครงการไม่สำเร็จ",
+  "cohort-deleted": "ลบโครงการแล้ว",
+  "cohort-has-bookings": "ลบโครงการนี้ไม่ได้ เพราะมีประวัติการสมัครอยู่ (รวมที่ยกเลิกแล้ว) ให้ปิดรับสมัครหรือเลิกเผยแพร่แทน",
   "cohort-max-invalid": "จำนวนกลุ่มเรียนที่สมัครได้ต่อคนต้องเป็น 1–5",
   "cohort-mode-invalid": "เลือกวิธีเปิดรับสมัครให้ถูกต้อง",
-  "cohort-not-found": "ไม่พบรุ่นนี้",
-  "cohort-save-failed": "บันทึกรุ่นไม่สำเร็จ",
-  "cohort-saved": "บันทึกรุ่นแล้ว",
+  "cohort-not-found": "ไม่พบโครงการนี้",
+  "cohort-page-title-missing": "กรุณากรอกชื่อหน้าสมัคร",
+  "cohort-save-failed": "บันทึกโครงการไม่สำเร็จ",
+  "cohort-saved": "บันทึกโครงการแล้ว",
   "cohort-sessions-invalid": `จำนวนครั้งที่เรียนต้องเป็น 1–${HH69_MAX_SESSION_COUNT} ครั้ง`,
   "cohort-skip-invalid": "วันงดเรียนไม่ถูกต้อง เลือกจากปฏิทินใหม่",
   "cohort-skip-too-many": `ใส่วันงดเรียนได้ไม่เกิน ${HH69_MAX_SKIP_DATES} วัน`,
   "cohort-slug-invalid": `ชื่อลิงก์ใช้ได้เฉพาะ a–z ตัวเล็ก 0–9 และขีด (-) ยาว ${HH69_SLUG_MIN}–${HH69_SLUG_MAX} ตัว เช่น half-half-70`,
-  "cohort-slug-missing": "กรุณาตั้งชื่อลิงก์ของรุ่น เช่น half-half-70",
-  "cohort-slug-taken": "ชื่อลิงก์นี้มีรุ่นอื่นใช้แล้ว ตั้งชื่อใหม่",
+  "cohort-slug-missing": "กรุณาตั้งชื่อลิงก์ของโครงการ เช่น half-half-70",
+  "cohort-slug-taken": "ชื่อลิงก์นี้มีโครงการอื่นใช้แล้ว ตั้งชื่อใหม่",
   "cohort-time-invalid": "วันเวลาเปิด/ปิดรับไม่ถูกต้อง",
-  "cohort-title-missing": "กรุณากรอกชื่อรุ่น",
+  "cohort-title-missing": "กรุณากรอกชื่อโครงการ",
   "cohort-url-invalid": "ลิงก์ค้นหาหมายเลขสมาชิกต้องขึ้นต้นด้วย https://",
   "cohort-window-invalid": "เวลาปิดรับต้องอยู่หลังเวลาเปิดรับ",
   forbidden: "บัญชีนี้ไม่มีสิทธิ์จัดการรับสมัครเรียน",
@@ -435,9 +463,6 @@ const statusMessages: Record<string, string> = {
   "round-save-failed": "บันทึกกลุ่มเรียนไม่สำเร็จ",
   "round-saved": "บันทึกกลุ่มเรียนแล้ว",
   "round-time-invalid": "เวลาเลิกต้องอยู่หลังเวลาเริ่ม",
-  "settings-missing": "กรุณากรอกชื่อหน้าและข้อความติดต่อ",
-  "settings-save-failed": "บันทึกการตั้งค่าไม่สำเร็จ",
-  "settings-saved": "บันทึกการตั้งค่าแล้ว",
   "text-corrupted": "ข้อความภาษาไทยเสียหาย (แสดงเป็น ???) กรุณาพิมพ์ใหม่ก่อนบันทึก",
 };
 
@@ -445,13 +470,13 @@ const successKeys = new Set([
   "booking-cancelled",
   "cohort-created",
   "cohort-created-published",
+  "cohort-deleted",
   "cohort-saved",
   "round-closed",
   "round-created",
   "round-deleted",
   "round-opened",
   "round-saved",
-  "settings-saved",
   "anonymized",
   "cohort-saved-terms",
 ]);
@@ -468,9 +493,9 @@ export function hh69AdminStatusText(status: string, shared: Record<string, strin
     case "capacity-below":
       return Number.isInteger(count) ? hh69CapacityMessage(count) : null;
     case "anonymized":
-      return Number.isInteger(count) ? `ลบข้อมูลส่วนบุคคลของรุ่นนี้แล้ว ${count} รายการ (เหลือเลขที่การจองและจำนวนที่นั่งไว้)` : null;
+      return Number.isInteger(count) ? `ลบข้อมูลส่วนบุคคลของโครงการนี้แล้ว ${count} รายการ (เหลือเลขที่การจองและจำนวนที่นั่งไว้)` : null;
     case "cohort-saved-terms":
-      return Number.isInteger(count) ? `บันทึกรุ่นแล้ว ข้อกำหนดเป็นฉบับที่ ${count} คนที่กำลังกรอกอยู่ต้องกดรับทราบใหม่` : null;
+      return Number.isInteger(count) ? `บันทึกโครงการแล้ว ข้อกำหนดเป็นฉบับที่ ${count} คนที่กำลังกรอกอยู่ต้องกดรับทราบใหม่` : null;
     default:
       return null;
   }

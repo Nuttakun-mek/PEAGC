@@ -144,7 +144,7 @@ export function Hh69Done({ onStartOver, pageTitle, record }: { onStartOver: () =
           คัดลอกรายละเอียด
         </button>
         <button className={buttonClass("secondary", "lg")} onClick={onStartOver} type="button">
-          สมัครให้อีกคน
+          สมัครให้ผู้อื่นเพิ่มเติม
         </button>
       </div>
       <p aria-live="polite" className={`-mt-2 min-h-6 text-center text-sm font-medium ${copied === "failed" ? "text-danger" : "text-success"}`}>

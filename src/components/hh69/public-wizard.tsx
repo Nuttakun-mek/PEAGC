@@ -450,7 +450,7 @@ export function Hh69Wizard({
         {previousDone && !done && step < 5 ? (
           <div className="mb-3 flex flex-col gap-2 rounded-lg border border-success/30 bg-success-bg px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-sm font-medium text-success">
-              เครื่องนี้สมัครรุ่นนี้ไปแล้ว เลขที่ <span className="font-semibold tabular-nums">{previousDone.ref}</span>
+              เครื่องนี้สมัครโครงการนี้ไปแล้ว เลขที่ <span className="font-semibold tabular-nums">{previousDone.ref}</span>
             </p>
             <button
               className={`${buttonClass("secondary", "md")} min-h-11`}

@@ -33,7 +33,7 @@ export function Hh69AdminAnonymizeForm({
       <input name="returnTo" type="hidden" value={returnTo} />
       <label className="block">
         <span className={fieldLabel}>
-          ขั้นที่ 1 พิมพ์ชื่อรุ่น <span className="font-semibold text-ink">{title}</span> ให้ตรงทุกตัวอักษร
+          ขั้นที่ 1 พิมพ์ชื่อโครงการ <span className="font-semibold text-ink">{title}</span> ให้ตรงทุกตัวอักษร
         </span>
         <input
           autoComplete="off"
@@ -44,7 +44,7 @@ export function Hh69AdminAnonymizeForm({
           spellCheck={false}
           value={typed}
         />
-        <span className={fieldHint}>{matches ? "ชื่อรุ่นตรงแล้ว กดปุ่มด้านล่างเพื่อไปขั้นที่ 2" : "ปุ่มลบจะกดได้เมื่อชื่อรุ่นตรง"}</span>
+        <span className={fieldHint}>{matches ? "ชื่อโครงการตรงแล้ว กดปุ่มด้านล่างเพื่อไปขั้นที่ 2" : "ปุ่มลบจะกดได้เมื่อชื่อโครงการตรง"}</span>
       </label>
       <div>
         <ConfirmSubmitButton
@@ -58,10 +58,10 @@ export function Hh69AdminAnonymizeForm({
           }
           disabled={disabled || !matches}
           message={`ขั้นที่ 2 ยืนยันลบข้อมูลส่วนบุคคลของ "${title}" กู้คืนไม่ได้`}
-          title="ลบข้อมูลส่วนบุคคลของรุ่นนี้"
+          title="ลบข้อมูลส่วนบุคคลของโครงการนี้"
         >
           <Trash2 className="size-4" aria-hidden="true" />
-          ลบข้อมูลส่วนบุคคลของรุ่นนี้
+          ลบข้อมูลส่วนบุคคลของโครงการนี้
         </ConfirmSubmitButton>
       </div>
     </form>

@@ -17,7 +17,8 @@ export function hh69CohortPath(slug: string) {
 export type Hh69RegMode = "auto" | "open" | "closed";
 
 /**
- * hh69.cohorts row (รุ่น = one course: a registration window and session_count weekly sessions).
+ * hh69.cohorts row (โครงการ = one project: one course of session_count weekly sessions, its own link,
+ * page text, terms and registration window).
  * Its rounds are class groups (กลุ่มเรียน) that each meet once a week, session_count times.
  */
 export type Hh69Cohort = {
@@ -44,6 +45,10 @@ export type Hh69Cohort = {
   session_count: number;
   /** Bangkok dates "YYYY-MM-DD" with no class; a group meeting that day finishes a week later. */
   skip_dates: string[];
+  /** Heading of the project's sign-up page (e.g. the club's name). */
+  page_title: string;
+  /** Contact line at the foot of the project's sign-up page; blank hides it. */
+  contact_text: string;
   created_at: string;
   updated_at: string;
 };
@@ -86,7 +91,7 @@ export type Hh69Booking = {
   anonymized_at: string | null;
 };
 
-/** hh69.settings singleton. */
+/** hh69.settings singleton: text of the pages that have no project (no project open, unknown link). */
 export type Hh69Settings = { page_title: string; contact_text: string };
 
 /** Public payload of hh69.get_availability(): counts only, plus database time. */

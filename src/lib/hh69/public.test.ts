@@ -7,6 +7,7 @@ import {
   hh69DiffAvailability,
   hh69FormatConfirmedAt,
   hh69LostRoundsMessage,
+  hh69ProjectSettings,
   hh69ResolveBookingError,
   hh69RoundLabel,
   hh69RoundStatus,
@@ -147,5 +148,21 @@ describe("public sample (bypass preview)", () => {
     expect(first.rounds.map((r) => r.starts_at)).toEqual(later.rounds.map((r) => r.starts_at));
     expect(hh69DiffAvailability(first, later, []).changed.length).toBeGreaterThan(0);
     expect(later.rounds.every((r) => r.booked <= r.capacity)).toBe(true);
+  });
+});
+
+describe("project page text", () => {
+  const shared = { contact_text: "ติดต่อชมรม", page_title: "สมัครเรียนกอล์ฟ" };
+
+  it("uses the project's own title and contact line", () => {
+    expect(hh69ProjectSettings({ contact_text: "โทร 1234", page_title: "โครงการกอล์ฟคนละครึ่ง" }, shared)).toEqual({
+      contact_text: "โทร 1234",
+      page_title: "โครงการกอล์ฟคนละครึ่ง",
+    });
+  });
+
+  it("keeps a blank contact line blank and falls back for a blank or missing title", () => {
+    expect(hh69ProjectSettings({ contact_text: "", page_title: "  " }, shared)).toEqual({ contact_text: "", page_title: "สมัครเรียนกอล์ฟ" });
+    expect(hh69ProjectSettings({}, shared)).toEqual(shared);
   });
 });

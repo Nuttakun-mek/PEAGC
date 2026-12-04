@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
     return text("ไม่มีสิทธิ์เข้าถึง", 403);
   }
   if (!isHh69Id(cohortId)) {
-    return text("ไม่พบรุ่นนี้", 404);
+    return text("ไม่พบโครงการนี้", 404);
   }
 
   const db = await hh69Session();
@@ -62,7 +62,7 @@ export async function GET(request: NextRequest) {
     return text(hh69SchemaMissing(error) ? "ฐานข้อมูลรับสมัครเรียนยังไม่พร้อม" : "ดึงข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง", 500);
   }
   if (!cohort.data) {
-    return text("ไม่พบรุ่นนี้", 404);
+    return text("ไม่พบโครงการนี้", 404);
   }
 
   return csv(hh69BookingsCsv(rounds.data, bookings.data, hh69Schedule(cohort.data)), cohort.data.title);

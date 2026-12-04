@@ -165,9 +165,9 @@ export function Hh69AdminRounds({
       <p className={`${card} flex items-start gap-3 text-sm text-ink`}>
         <CalendarDays aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-brand-600" />
         <span>
-          รุ่นนี้เรียน <strong className="tabular-nums">{schedule.session_count}</strong> ครั้ง สัปดาห์ละครั้ง · <strong>กลุ่มเรียน</strong> 1 กลุ่ม =
+          โครงการนี้เรียน <strong className="tabular-nums">{schedule.session_count}</strong> ครั้ง สัปดาห์ละครั้ง · <strong>กลุ่มเรียน</strong> 1 กลุ่ม =
           วันและเวลาที่มาเรียนทุกสัปดาห์ เช่น &quot;ทุกวันจันทร์ 17:00–18:30 น.&quot; ผู้สมัครเลือกกลุ่ม แล้วได้ที่นั่งครบทั้ง {schedule.session_count} ครั้ง
-          {schedule.skip_dates.length ? ` · มีวันงดเรียน ${schedule.skip_dates.length} วัน (ตั้งที่แท็บรุ่น)` : ""}
+          {schedule.skip_dates.length ? ` · มีวันงดเรียน ${schedule.skip_dates.length} วัน (ตั้งที่แท็บตั้งค่าโครงการ)` : ""}
         </span>
       </p>
 
@@ -269,7 +269,7 @@ export function Hh69AdminRounds({
             })}
           </ul>
         ) : (
-          <p className="px-5 py-6 text-sm text-ink-muted">รุ่นนี้ยังไม่มีกลุ่มเรียน เพิ่มกลุ่มแรกได้ด้านล่าง</p>
+          <p className="px-5 py-6 text-sm text-ink-muted">โครงการนี้ยังไม่มีกลุ่มเรียน เพิ่มกลุ่มแรกได้ด้านล่าง</p>
         )}
       </section>
 

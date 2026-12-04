@@ -1,10 +1,9 @@
 import Link from "next/link";
-import { BadgeX, ExternalLink } from "lucide-react";
+import { BadgeX, CircleCheck, CircleDashed } from "lucide-react";
 
 import { hh69CancelBooking } from "@/app/admin/enroll/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { Hh69AdminAutoRefresh } from "@/components/hh69/admin-auto-refresh";
-import { Hh69AdminCopyLink } from "@/components/hh69/admin-copy-link";
 import { Hh69SeatBar, hh69RoundState } from "@/components/hh69/admin-rounds";
 import { Hh69Required, hh69SectionTitle } from "@/components/hh69/admin-ui";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -18,10 +17,9 @@ import {
   hh69BangkokClock,
   hh69ModeLabels,
   hh69AdminRoundLabel,
-  hh69ScheduleLabel,
 } from "@/lib/hh69/admin";
-import { hh69OrderRounds, hh69Schedule } from "@/lib/hh69/series";
-import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69Round } from "@/lib/hh69/types";
+import { hh69OrderRounds } from "@/lib/hh69/series";
+import type { Hh69Booking, Hh69Cohort, Hh69Round } from "@/lib/hh69/types";
 import { appIcons } from "@/lib/icons";
 
 /** Rows drawn in the table at most; the CSV always has everything. */
@@ -41,7 +39,8 @@ function Kpi({ hint, label, value }: { hint?: string; label: string; value: Reac
   );
 }
 
-function windowText(cohort: Hh69Cohort) {
+/** Registration window in words: the mode, or "open … to close …" for the automatic one. */
+export function hh69WindowText(cohort: Hh69Cohort) {
   if (cohort.mode !== "auto") return hh69ModeLabels[cohort.mode];
   const open = cohort.open_at ? formatThaiDateTime(cohort.open_at) : "เปิดทันทีเมื่อเผยแพร่";
   const close = cohort.close_at ? formatThaiDateTime(cohort.close_at) : "ไม่กำหนดเวลาปิด";
@@ -49,80 +48,61 @@ function windowText(cohort: Hh69Cohort) {
 }
 
 export type Hh69OverviewProps = {
-  /** Every booking of the cohort in booking order (cancelled too). */
+  /** Every booking of the project in booking order (cancelled too). */
   bookings: Hh69Booking[];
-  bookingsFailed: boolean;
-  /** Booking chosen with "ยกเลิก" (?cancel=), its reason form opens under the row. */
-  cancelId: string | null;
-  /** Same cohort without search / round / cancelled filters. */
-  clearFilterHref: string;
+  bookingsHref: string;
   cohort: Hh69Cohort;
-  disabled: boolean;
-  editHref: string;
-  exportHref: string;
-  filter: Hh69BookingFilter;
-  /** Same page with the filters but no cancel / status, for links and returnTo. */
-  hrefFor: (extra: { cancel?: string | null }) => string;
   kpis: Hh69Kpis;
   phase: Hh69AdminCohortPhase;
-  publicUrl: string;
   rounds: Hh69Round[];
-  /** Shown filtered rows. */
-  shown: Hh69Booking[];
-  bypass: boolean;
+  roundsHref: string;
+  settingsHref: string;
   updatedLabel: string;
 };
 
+function Step({ children, done, href, label }: { children: React.ReactNode; done: boolean; href: string; label: string }) {
+  const Icon = done ? CircleCheck : CircleDashed;
+  return (
+    <li className="flex items-start gap-3">
+      <Icon aria-hidden="true" className={`mt-0.5 size-5 shrink-0 ${done ? "text-success" : "text-ink-subtle"}`} />
+      <span className="min-w-0 text-sm">
+        <Link className="font-semibold text-ink underline-offset-4 hover:text-brand-600 hover:underline" href={href}>
+          {label}
+        </Link>
+        <span className="sr-only">{done ? " (เสร็จแล้ว)" : " (ยังไม่ได้ทำ)"}</span>
+        <span className="block text-ink-muted">{children}</span>
+      </span>
+    </li>
+  );
+}
+
+/** ภาพรวม tab: what is left before sign-up opens, seat numbers, each group and the latest sign-ups. */
 export function Hh69AdminOverview(props: Hh69OverviewProps) {
-  const { bookings, cohort, filter, kpis, shown } = props;
-  const schedule = hh69Schedule(cohort);
+  const { bookings, cohort, kpis } = props;
   const rounds = hh69OrderRounds(props.rounds);
-  const DownloadIcon = appIcons.download;
-  const EditIcon = appIcons.edit;
-  const SearchIcon = appIcons.search;
   const roundById = new Map(rounds.map((round) => [round.id, round]));
-  const order = new Map(bookings.map((row, index) => [row.id, index + 1]));
   const latest = bookings.filter((row) => !row.cancelled_at).slice(-5).reverse();
-  const returnTo = props.hrefFor({});
-  const visible = shown.slice(0, HH69_TABLE_LIMIT);
-  const filtered = Boolean(filter.q || filter.roundId || filter.showCancelled);
+  const openRounds = rounds.filter((round) => round.is_open).length;
+  const ready = cohort.is_published && openRounds > 0 && cohort.mode !== "closed";
 
   return (
     <div className="mt-6 grid gap-5">
-      <section className={`${card} grid gap-4`}>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-2">
-              <span className="text-h2 font-semibold text-ink">{cohort.title}</span>
-              <StatusBadge tone={props.phase.tone}>{props.phase.label}</StatusBadge>
-            </p>
-            <p className="mt-1 text-sm text-ink-muted">
-              {hh69ScheduleLabel(schedule)} · สมัครได้คนละ {cohort.max_per_person} กลุ่ม · {windowText(cohort)} · ข้อกำหนดฉบับที่ {cohort.terms_version}
-            </p>
-          </div>
-          <div className="flex shrink-0 flex-wrap gap-2">
-            <a className={buttonClass("secondary", "md")} download href={props.exportHref}>
-              <DownloadIcon className="size-4" aria-hidden="true" />
-              Export CSV
-            </a>
-            <Link className={buttonClass("ghost", "md")} href={props.editHref}>
-              <EditIcon className="size-4" aria-hidden="true" />
-              แก้ไขรุ่น
-            </Link>
-          </div>
-        </div>
-        <div>
-          <p className={fieldLabel}>ลิงก์สมัครของรุ่นนี้</p>
-          <div className="mt-1.5 grid gap-2">
-            <Hh69AdminCopyLink title={cohort.title} url={props.publicUrl} />
-            <a className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href={props.publicUrl} rel="noreferrer" target="_blank">
-              เปิดหน้าสมัคร
-              <ExternalLink className="size-4" aria-hidden="true" />
-            </a>
-          </div>
-          {!cohort.is_published ? <p className="mt-2 text-sm font-medium text-warning">ยังไม่เผยแพร่ คนทั่วไปเปิดลิงก์นี้แล้วจะไม่พบรุ่นนี้</p> : null}
-        </div>
-      </section>
+      {!ready ? (
+        <section className={`${card} grid gap-3`}>
+          <h2 className={hh69SectionTitle}>ก่อนเปิดรับสมัคร</h2>
+          <ol className="grid gap-3 sm:grid-cols-3">
+            <Step done={openRounds > 0} href={props.roundsHref} label="1. เพิ่มกลุ่มเรียน">
+              {rounds.length ? `มี ${rounds.length} กลุ่ม · เปิดรับ ${openRounds} กลุ่ม` : "ยังไม่มีกลุ่มเรียน"}
+            </Step>
+            <Step done={cohort.mode !== "closed"} href={props.settingsHref} label="2. ตั้งช่วงเปิดรับสมัคร">
+              {hh69WindowText(cohort)}
+            </Step>
+            <Step done={cohort.is_published} href={props.settingsHref} label="3. เผยแพร่">
+              {cohort.is_published ? "เผยแพร่แล้ว คนที่มีลิงก์เห็นหน้าสมัคร" : "ยังไม่เผยแพร่ เปิดได้ที่ตั้งค่าโครงการ"}
+            </Step>
+          </ol>
+        </section>
+      ) : null}
 
       <Hh69AdminAutoRefresh seconds={10} updatedLabel={props.updatedLabel} />
 
@@ -156,12 +136,17 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
               })}
             </ul>
           ) : (
-            <p className="mt-2 text-sm text-ink-muted">ยังไม่มีกลุ่มเรียนในรุ่นนี้ เพิ่มได้ที่แท็บ &quot;กลุ่มเรียน&quot;</p>
+            <p className="mt-2 text-sm text-ink-muted">ยังไม่มีกลุ่มเรียนในโครงการนี้ เพิ่มได้ที่แท็บ &quot;กลุ่มเรียน&quot;</p>
           )}
         </section>
 
         <section className={card}>
-          <h2 className={hh69SectionTitle}>สมัครล่าสุด</h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className={hh69SectionTitle}>สมัครล่าสุด</h2>
+            <Link className="text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href={props.bookingsHref}>
+              ดูผู้สมัครทั้งหมด
+            </Link>
+          </div>
           {latest.length ? (
             <ol className="mt-3 grid gap-3">
               {latest.map((row) => {
@@ -185,16 +170,64 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
         </section>
       </div>
 
+    </div>
+  );
+}
+
+export type Hh69BookingsProps = {
+  /** Every booking of the project in booking order (cancelled too). */
+  bookings: Hh69Booking[];
+  bookingsFailed: boolean;
+  bypass: boolean;
+  /** Booking chosen with "ยกเลิก" (?cancel=), its reason form opens under the row. */
+  cancelId: string | null;
+  /** Same tab without search / round / cancelled filters. */
+  clearFilterHref: string;
+  cohort: Hh69Cohort;
+  disabled: boolean;
+  exportHref: string;
+  filter: Hh69BookingFilter;
+  /** Path of the project page; the search form submits to it. */
+  formAction: string;
+  /** Same tab with the filters but no cancel / status, for links and returnTo. */
+  hrefFor: (extra: { cancel?: string | null }) => string;
+  rounds: Hh69Round[];
+  /** Shown filtered rows. */
+  shown: Hh69Booking[];
+  updatedLabel: string;
+};
+
+/** ผู้สมัคร tab: every sign-up of the project with search, CSV export and cancelling. */
+export function Hh69AdminBookings(props: Hh69BookingsProps) {
+  const { bookings, filter, shown } = props;
+  const rounds = hh69OrderRounds(props.rounds);
+  const DownloadIcon = appIcons.download;
+  const SearchIcon = appIcons.search;
+  const roundById = new Map(rounds.map((round) => [round.id, round]));
+  const order = new Map(bookings.map((row, index) => [row.id, index + 1]));
+  const returnTo = props.hrefFor({});
+  const visible = shown.slice(0, HH69_TABLE_LIMIT);
+  const filtered = Boolean(filter.q || filter.roundId || filter.showCancelled);
+
+  return (
+    <div className="mt-6 grid gap-5">
+      <Hh69AdminAutoRefresh seconds={10} updatedLabel={props.updatedLabel} />
       <section className="rounded-xl border border-line bg-white shadow-card" id="bookings">
         <div className="grid gap-3 border-b border-line px-5 py-4">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className={hh69SectionTitle}>
-              รายชื่อผู้สมัคร <span className="tabular-nums">{bookings.filter((row) => !row.cancelled_at).length}</span> รายการ
-            </h2>
-            <p className="text-sm text-ink-muted">เรียงตามลำดับการสมัคร (ใครยืนยันก่อนอยู่บน)</p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className={hh69SectionTitle}>
+                รายชื่อผู้สมัคร <span className="tabular-nums">{bookings.filter((row) => !row.cancelled_at).length}</span> รายการ
+              </h2>
+              <p className="text-sm text-ink-muted">เรียงตามลำดับการสมัคร (ใครยืนยันก่อนอยู่บน)</p>
+            </div>
+            <a className={buttonClass("secondary", "md")} download href={props.exportHref}>
+              <DownloadIcon className="size-4" aria-hidden="true" />
+              Export CSV
+            </a>
           </div>
-          <form action={HH69_ADMIN_PATH} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem_auto_auto] md:items-end" method="get">
-            <input name="c" type="hidden" value={cohort.id} />
+          <form action={props.formAction} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem_auto_auto] md:items-end" method="get">
+            <input name="tab" type="hidden" value="bookings" />
             {props.bypass ? <input name="bypass" type="hidden" value="admin" /> : null}
             <label className="block">
               <span className={fieldLabel}>ค้นหา</span>
@@ -360,7 +393,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
             </ul>
           </>
         ) : (
-          <p className="px-5 py-6 text-sm text-ink-muted">{filtered ? "ไม่พบรายการที่ตรงกับตัวกรอง" : "ยังไม่มีคนสมัครในรุ่นนี้"}</p>
+          <p className="px-5 py-6 text-sm text-ink-muted">{filtered ? "ไม่พบรายการที่ตรงกับตัวกรอง" : "ยังไม่มีคนสมัครในโครงการนี้"}</p>
         )}
       </section>
     </div>

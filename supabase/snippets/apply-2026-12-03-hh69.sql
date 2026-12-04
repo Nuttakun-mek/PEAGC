@@ -1,8 +1,8 @@
 -- One-shot apply for the sign-up feature (schema hh69): migrations 20261203090000, 20261203100000,
--- 20261203110000 and 20261203120000, in order, in ONE transaction. Paste into Supabase Dashboard ->
+-- 20261203110000, 20261203120000 and 20261204090000, in order, in ONE transaction. Paste into Supabase Dashboard ->
 -- SQL Editor -> Run. If anything fails, nothing is applied.
 -- It fits any state: 090000 runs only if hh69.cohorts does not exist yet, 110000 only if
--- hh69.cohorts.slug does not exist yet; 100000 and 120000 are safe to run again. Running the whole
+-- hh69.cohorts.slug does not exist yet; 100000, 120000 and 20261204090000 are safe to run again. Running the whole
 -- file twice changes nothing. Each version is recorded in supabase_migrations.schema_migrations so a
 -- later `supabase db push` does not run them again.
 -- New project: afterwards add `hh69` to Settings -> API -> Exposed schemas -> Save.
@@ -646,5 +646,42 @@ create policy rounds_read        on hh69.rounds for select to authenticated
   using (exists (select 1 from hh69.cohorts c where c.id = rounds.cohort_id and (c.is_published or hh69.is_admin())));
 
 insert into supabase_migrations.schema_migrations (version, name) values ('20261203120000', 'hh69_anon_read') on conflict (version) do nothing;
+
+-- ====================================================================
+-- 20261204090000_hh69_project_page
+-- ====================================================================
+-- =====================================================================
+-- รับสมัครเรียน: page title and contact text belong to each project (cohort)
+--
+-- Staff set everything of a project in one place. The title and contact line on the public page
+-- were one shared setting (hh69.settings) and are now columns of each cohort, copied from that
+-- setting for the projects that exist when the columns are added (only then, so running this again
+-- never overwrites a project's own text). hh69.settings stays as the text of the pages that have no
+-- project ("ยังไม่เปิดรับสมัคร", unknown link). Additive: older code keeps working.
+-- =====================================================================
+
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'hh69' and table_name = 'cohorts' and column_name = 'page_title'
+  ) then
+    return;
+  end if;
+
+  alter table hh69.cohorts
+    add column page_title text not null default 'สมัครเรียนกอล์ฟ ชมรมกอล์ฟการไฟฟ้าส่วนภูมิภาค'
+      check (length(btrim(page_title)) between 1 and 200),
+    add column contact_text text not null default 'สอบถามเพิ่มเติม ติดต่อเลขานุการชมรมกอล์ฟ'
+      check (length(contact_text) <= 1000);
+
+  update hh69.cohorts c
+     set page_title = s.page_title,
+         contact_text = s.contact_text
+    from hh69.settings s
+   where s.id;
+end $$;
+
+insert into supabase_migrations.schema_migrations (version, name) values ('20261204090000', 'hh69_project_page') on conflict (version) do nothing;
 
 commit;

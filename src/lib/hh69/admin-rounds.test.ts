@@ -10,12 +10,14 @@ import {
   hh69NormalizeSlug,
   hh69NormalizeTerms,
   hh69ParseTerms,
+  hh69ProjectTotals,
   hh69PublicUrl,
   hh69SafeReturnTo,
   hh69ScheduleLabel,
   hh69SchemaMissing,
   hh69SlugProblem,
   hh69WithStatus,
+  parseHh69AdminTab,
 } from "./admin";
 
 describe("class groups in the admin", () => {
@@ -54,7 +56,7 @@ describe("link names (slug)", () => {
     expect(hh69SlugProblem("ab")).toBe("cohort-slug-invalid");
     expect(hh69SlugProblem("รุ่น-70")).toBe("cohort-slug-invalid");
     expect(hh69SlugProblem("a".repeat(61))).toBe("cohort-slug-invalid");
-    expect(hh69AdminStatusText("cohort-slug-taken")).toContain("มีรุ่นอื่นใช้แล้ว");
+    expect(hh69AdminStatusText("cohort-slug-taken")).toContain("มีโครงการอื่นใช้แล้ว");
   });
 
   it("builds the public link from the link name", () => {
@@ -82,16 +84,50 @@ describe("capacity below the seats taken", () => {
 });
 
 describe("admin links", () => {
-  it("keeps tab, cohort and bypass", () => {
-    expect(hh69AdminHref({ bypass: true, cohort: "abc", tab: "rounds" })).toBe("/admin/enroll?tab=rounds&c=abc&bypass=admin");
-    expect(hh69AdminHref({ tab: "overview" })).toBe("/admin/enroll");
+  const id = "6a1f0c2e-3b4d-4e5f-8a9b-0c1d2e3f4a5b";
+
+  it("opens the project list, the new-project page or one project with its tab", () => {
+    expect(hh69AdminHref()).toBe("/admin/enroll");
+    expect(hh69AdminHref({ bypass: true, status: "cohort-deleted" })).toBe("/admin/enroll?bypass=admin&status=cohort-deleted");
+    expect(hh69AdminHref({ bypass: true, newCohort: true })).toBe("/admin/enroll/new?bypass=admin");
+    expect(hh69AdminHref({ bypass: true, cohort: id, tab: "rounds" })).toBe(`/admin/enroll/${id}?tab=rounds&bypass=admin`);
+    expect(hh69AdminHref({ cohort: id, tab: "overview" })).toBe(`/admin/enroll/${id}`);
+    expect(hh69AdminHref({ cohort: id, q: "สม", tab: "bookings" })).toBe(`/admin/enroll/${id}?tab=bookings&q=${encodeURIComponent("สม")}`);
+    // A tab means nothing on the list.
+    expect(hh69AdminHref({ tab: "rounds" })).toBe("/admin/enroll");
   });
 
-  it("only returns inside the admin page and replaces the status", () => {
+  it("reads tabs, with the old รุ่น tab as the project settings", () => {
+    expect(parseHh69AdminTab("bookings")).toBe("bookings");
+    expect(parseHh69AdminTab("cohort")).toBe("settings");
+    expect(parseHh69AdminTab("nope")).toBe("overview");
+    expect(parseHh69AdminTab(undefined)).toBe("overview");
+  });
+
+  it("only returns to the list, /new or a project page, and replaces the status", () => {
     expect(hh69SafeReturnTo("https://evil.example/admin/enroll")).toBe("/admin/enroll");
     expect(hh69SafeReturnTo("/admin/enroll-evil")).toBe("/admin/enroll");
-    expect(hh69SafeReturnTo("/admin/enroll?tab=rounds&c=1")).toBe("/admin/enroll?tab=rounds&c=1");
-    expect(hh69WithStatus("/admin/enroll?tab=rounds&status=old#round-1", "round-saved")).toBe("/admin/enroll?tab=rounds&status=round-saved#round-1");
+    expect(hh69SafeReturnTo("/admin/enroll//evil.example")).toBe("/admin/enroll");
+    expect(hh69SafeReturnTo("/admin/enroll/\\evil.example")).toBe("/admin/enroll");
+    expect(hh69SafeReturnTo("/admin/enroll/a/b")).toBe("/admin/enroll");
+    expect(hh69SafeReturnTo(null)).toBe("/admin/enroll");
+    expect(hh69SafeReturnTo("/admin/enroll?status=x")).toBe("/admin/enroll?status=x");
+    expect(hh69SafeReturnTo("/admin/enroll/new")).toBe("/admin/enroll/new");
+    expect(hh69SafeReturnTo(`/admin/enroll/${id}?tab=rounds#round-1`)).toBe(`/admin/enroll/${id}?tab=rounds#round-1`);
+    expect(hh69WithStatus(`/admin/enroll/${id}?tab=rounds&status=old#round-1`, "round-saved")).toBe(`/admin/enroll/${id}?tab=rounds&status=round-saved#round-1`);
+  });
+});
+
+describe("project totals", () => {
+  it("sums groups and seats per project", () => {
+    const totals = hh69ProjectTotals([
+      { booked: 3, capacity: 6, cohort_id: "a", is_open: true },
+      { booked: 6, capacity: 6, cohort_id: "a", is_open: false },
+      { booked: 0, capacity: 8, cohort_id: "b", is_open: true },
+    ]);
+    expect(totals.get("a")).toEqual({ booked: 9, capacity: 12, openRounds: 1, rounds: 2 });
+    expect(totals.get("b")).toEqual({ booked: 0, capacity: 8, openRounds: 1, rounds: 1 });
+    expect(totals.get("c")).toBeUndefined();
   });
 });
 

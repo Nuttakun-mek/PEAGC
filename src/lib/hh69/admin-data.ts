@@ -14,7 +14,7 @@ import type { Hh69Booking, Hh69Cohort, Hh69Round, Hh69Settings } from "./types";
 export type Hh69Db = Awaited<ReturnType<typeof hh69Session>>;
 
 export const HH69_COHORT_COLUMNS =
-  "id, club_id, slug, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_published, session_count, skip_dates, created_at, updated_at";
+  "id, club_id, slug, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_published, session_count, skip_dates, page_title, contact_text, created_at, updated_at";
 export const HH69_ROUND_COLUMNS = "id, cohort_id, starts_at, ends_at, coach, location, capacity, booked, is_open";
 export const HH69_BOOKING_COLUMNS =
   "id, ref, cohort_id, round_id, emp_id, first_name, last_name, nickname, member_no, phone, line_id, terms_version, consented_at, created_at, cancelled_at, cancelled_by, cancel_reason, anonymized_at";
@@ -70,6 +70,16 @@ export async function hh69LoadBookingRoundIds(db: Hh69Db, cohortId: string): Pro
   return { data: counts, error };
 }
 
+/** Group and seat counts of the listed projects, from one read of their groups. */
+export async function hh69LoadProjectRounds(db: Hh69Db, cohortIds: string[]): Promise<Loaded<Pick<Hh69Round, "booked" | "capacity" | "cohort_id" | "is_open">[]>> {
+  if (!cohortIds.length) return { data: [], error: null };
+  const { data, error } = await fetchAllRows<Pick<Hh69Round, "booked" | "capacity" | "cohort_id" | "is_open">>((from, to) =>
+    db.from("rounds").select("id, cohort_id, capacity, booked, is_open").in("cohort_id", cohortIds).order("id").range(from, to),
+  );
+  return { data: data ?? [], error };
+}
+
+/** Text of the pages without a project; a new project starts from it when there is no other project. */
 export async function hh69LoadSettings(db: Hh69Db): Promise<Loaded<Hh69Settings | null>> {
   const { data, error } = await db.from("settings").select("page_title, contact_text").eq("id", true).maybeSingle();
   return { data: (data ?? null) as Hh69Settings | null, error };

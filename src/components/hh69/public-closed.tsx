@@ -9,10 +9,10 @@ import { Hh69PublicHeader } from "./public-header";
 export type Hh69ClosedReason = "none" | "missing" | "closed" | "failed";
 
 const copy: Record<Hh69ClosedReason, { body: string; title: string }> = {
-  closed: { body: "รุ่นนี้ปิดรับสมัครแล้ว", title: "ปิดรับสมัครแล้ว" },
+  closed: { body: "โครงการนี้ปิดรับสมัครแล้ว", title: "ปิดรับสมัครแล้ว" },
   failed: { body: "โหลดข้อมูลการสมัครไม่สำเร็จ ลองโหลดหน้านี้ใหม่อีกครั้งในอีกสักครู่", title: "โหลดข้อมูลไม่สำเร็จ" },
-  missing: { body: "ลิงก์นี้อาจพิมพ์ผิด หรือรุ่นนี้ยังไม่เปิดให้สมัคร ตรวจลิงก์จากประกาศของชมรมอีกครั้ง", title: "ไม่พบหน้าสมัครนี้" },
-  none: { body: "ตอนนี้ยังไม่มีรุ่นที่เปิดรับสมัครเรียนกอล์ฟ ติดตามประกาศรุ่นถัดไปจากชมรม", title: "ยังไม่เปิดรับสมัคร" },
+  missing: { body: "ลิงก์นี้อาจพิมพ์ผิด หรือโครงการนี้ยังไม่เปิดให้สมัคร ตรวจลิงก์จากประกาศของชมรมอีกครั้ง", title: "ไม่พบหน้าสมัครนี้" },
+  none: { body: "ตอนนี้ยังไม่มีโครงการที่เปิดรับสมัครเรียนกอล์ฟ ติดตามประกาศโครงการถัดไปจากชมรม", title: "ยังไม่เปิดรับสมัคร" },
 };
 
 /** Friendly page when there is no cohort to sign up for (or it closed), with the club's contact text. */
@@ -51,7 +51,7 @@ export function Hh69ClosedPage({
             ) : null}
             {showCurrentLink ? (
               <Link className={buttonClass("secondary", "lg")} href={HH69_PATH}>
-                ดูรุ่นที่เปิดรับตอนนี้
+                ดูโครงการที่เปิดรับตอนนี้
               </Link>
             ) : null}
           </div>

@@ -5,7 +5,7 @@ import { cache } from "react";
 import { hasSupabasePublicConfig, isAuthBypassEnabled } from "@/lib/supabase/env";
 
 import { hh69Public } from "./db";
-import { HH69_PUBLIC_COHORT_COLUMNS, hh69CohortPhase, type Hh69Phase, type Hh69PublicCohort } from "./public";
+import { HH69_PUBLIC_COHORT_COLUMNS, hh69CohortPhase, type Hh69Phase, type Hh69PublicCohort, hh69ProjectSettings } from "./public";
 import { hh69PreviewVariant, hh69PublicSampleAvailability, hh69PublicSampleCohort, hh69PublicSampleSettings } from "./sample";
 import type { Hh69Availability, Hh69Settings } from "./types";
 
@@ -27,7 +27,7 @@ const defaultSettings: Hh69Settings = {
   page_title: "สมัครเรียนกอล์ฟ ชมรมกอล์ฟการไฟฟ้าส่วนภูมิภาค",
 };
 
-/** Page title and contact text (shared by every cohort). */
+/** Text of the pages that have no project: no project open, unknown link. */
 export const hh69LoadPublicSettings = cache(async (): Promise<Hh69Settings> => {
   if (!hasSupabasePublicConfig()) return defaultSettings;
   try {
@@ -74,13 +74,14 @@ export const hh69LoadPublicPage = cache(async (slugParam: string, bypass?: strin
     }
     const cohort = (data as Hh69PublicCohort | null) ?? null;
     if (!cohort) return empty;
+    const own = { ...empty, settings: hh69ProjectSettings(cohort, settings) };
 
     const { data: availability, error: availabilityError } = await db.rpc("get_availability", { p_cohort_id: cohort.id });
     if (availabilityError) {
       console.error("[hh69] get_availability failed:", availabilityError.code, availabilityError.message);
-      return { ...empty, cohort, loadFailed: true };
+      return { ...own, cohort, loadFailed: true };
     }
-    if (!availability) return empty;
+    if (!availability) return own;
 
     const snapshot = availability as Hh69Availability;
     return {
@@ -89,7 +90,7 @@ export const hh69LoadPublicPage = cache(async (slugParam: string, bypass?: strin
       loadFailed: false,
       phase: hh69CohortPhase(cohort, Date.parse(snapshot.server_now) || now),
       preview: false,
-      settings,
+      settings: hh69ProjectSettings(cohort, settings),
     };
   } catch (error) {
     console.error("[hh69] public page failed:", error instanceof Error ? error.message : error);

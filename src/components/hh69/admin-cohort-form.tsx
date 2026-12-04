@@ -3,11 +3,11 @@ import { Hh69SessionCountField, Hh69SlugField } from "@/components/hh69/admin-co
 import { Hh69AdminTermsEditor } from "@/components/hh69/admin-terms-editor";
 import { Hh69Required, hh69CheckRow, hh69CheckboxClass } from "@/components/hh69/admin-ui";
 import { Hh69RegistrationWindow, Hh69SkipDatesField } from "@/components/hh69/admin-when";
-import { buttonPrimary, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
+import { buttonPrimary, fieldHint, fieldInput, fieldInputClass, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { appIcons } from "@/lib/icons";
 import { hh69ModeLabels, hh69ToDatetimeLocal } from "@/lib/hh69/admin";
 import { HH69_MAX_SKIP_DATES, hh69Schedule } from "@/lib/hh69/series";
-import type { Hh69Cohort, Hh69RegMode } from "@/lib/hh69/types";
+import type { Hh69Cohort, Hh69RegMode, Hh69Settings } from "@/lib/hh69/types";
 
 const fieldset = "grid gap-4 rounded-lg border border-line p-4";
 const legend = "px-1 text-sm font-semibold text-ink";
@@ -19,11 +19,24 @@ const modeHints: Record<Hh69RegMode, string> = {
 };
 
 /**
- * Create (cohort = null) or edit one รุ่น: its name and link, how many sessions the course runs,
- * the no-class days, the registration window, the terms and the applicant fields. club_id is set
- * by the server from the staff member's club.
+ * Create (cohort = null) or edit one โครงการ: its name and link, how many sessions the course runs,
+ * the no-class days, the registration window, the terms, the applicant fields and the text of its
+ * sign-up page. Everything here belongs to this project only. club_id is set by the server from the
+ * staff member's club. `pageDefaults` fills the page text of a new project (from the latest one).
  */
-export function Hh69AdminCohortForm({ cohort, disabled, origin, returnTo }: { cohort: Hh69Cohort | null; disabled: boolean; origin: string; returnTo: string }) {
+export function Hh69AdminCohortForm({
+  cohort,
+  disabled,
+  origin,
+  pageDefaults,
+  returnTo,
+}: {
+  cohort: Hh69Cohort | null;
+  disabled: boolean;
+  origin: string;
+  pageDefaults?: Hh69Settings;
+  returnTo: string;
+}) {
   const SaveIcon = appIcons.save;
   const mode = cohort?.mode ?? "auto";
   const schedule = hh69Schedule(cohort);
@@ -34,14 +47,14 @@ export function Hh69AdminCohortForm({ cohort, disabled, origin, returnTo }: { co
       <input name="returnTo" type="hidden" value={returnTo} />
 
       <fieldset className={fieldset}>
-        <legend className={legend}>รุ่นและลิงก์สมัคร</legend>
+        <legend className={legend}>โครงการและลิงก์สมัคร</legend>
         <div className="grid gap-4 lg:grid-cols-2">
           <label className="block">
             <span className={fieldLabel}>
-              ชื่อรุ่น
+              ชื่อโครงการ
               <Hh69Required />
             </span>
-            <input className={fieldInput} defaultValue={cohort?.title ?? ""} disabled={disabled} maxLength={200} name="title" placeholder="เช่น คอร์สกอล์ฟ รุ่นที่ 1 ปี 2570" required />
+            <input className={fieldInput} defaultValue={cohort?.title ?? ""} disabled={disabled} maxLength={200} name="title" placeholder="เช่น โครงการกอล์ฟคนละครึ่ง ปี 2570" required />
             <span className={fieldHint}>แสดงบนหน้าสมัคร</span>
           </label>
           <Hh69SlugField defaultValue={cohort?.slug ?? ""} disabled={disabled} origin={origin} />
@@ -154,17 +167,36 @@ export function Hh69AdminCohortForm({ cohort, disabled, origin, returnTo }: { co
         </div>
       </fieldset>
 
+      <fieldset className={fieldset}>
+        <legend className={legend}>ข้อความบนหน้าสมัคร</legend>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <label className="block">
+            <span className={fieldLabel}>
+              ชื่อหน้า
+              <Hh69Required />
+            </span>
+            <input className={fieldInput} defaultValue={cohort?.page_title ?? pageDefaults?.page_title ?? ""} disabled={disabled} maxLength={200} name="pageTitle" required />
+            <span className={fieldHint}>หัวข้อใหญ่บนสุดของหน้าสมัคร และชื่อที่ขึ้นตอนแชร์ลิงก์ใน LINE</span>
+          </label>
+          <label className="block">
+            <span className={fieldLabel}>ข้อความติดต่อ</span>
+            <textarea className={fieldTextarea} defaultValue={cohort?.contact_text ?? pageDefaults?.contact_text ?? ""} disabled={disabled} maxLength={1000} name="contactText" rows={3} />
+            <span className={fieldHint}>แสดงท้ายหน้าสมัคร เช่น ชื่อและเบอร์โทรผู้ประสานงาน · เว้นว่างได้</span>
+          </label>
+        </div>
+      </fieldset>
+
       <label className={hh69CheckRow}>
         <input className={hh69CheckboxClass} defaultChecked={cohort?.is_published ?? false} disabled={disabled} name="isPublished" type="checkbox" />
         <span>
           <span className="block">เผยแพร่</span>
-          <span className="block text-xs font-normal text-ink-subtle">เปิดแล้วคนที่มีลิงก์จะเห็นรุ่นนี้ การรับสมัครเป็นไปตามช่วงเปิดรับด้านบน</span>
+          <span className="block text-xs font-normal text-ink-subtle">เปิดแล้วคนที่มีลิงก์จะเห็นโครงการนี้ การรับสมัครเป็นไปตามช่วงเปิดรับด้านบน</span>
         </span>
       </label>
 
       <button className={`${buttonPrimary} w-full sm:w-fit`} disabled={disabled} type="submit">
         <SaveIcon className="size-4" aria-hidden="true" />
-        {cohort ? "บันทึกรุ่น" : "สร้างรุ่น"}
+        {cohort ? "บันทึกโครงการ" : "สร้างโครงการ"}
       </button>
     </form>
   );

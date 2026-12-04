@@ -252,7 +252,7 @@ export function Hh69RoundsStep({
           ))}
         </div>
       ) : (
-        <p className="mt-4 text-base text-ink-muted">รุ่นนี้ยังไม่มีกลุ่มเรียน</p>
+        <p className="mt-4 text-base text-ink-muted">โครงการนี้ยังไม่มีกลุ่มเรียน</p>
       )}
     </div>
   );

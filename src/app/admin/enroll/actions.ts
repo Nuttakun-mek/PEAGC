@@ -65,7 +65,7 @@ function failure(base: string, error: DbError) {
   return failureStatus(base, error);
 }
 
-// ---------- cohorts (รุ่น) ----------
+// ---------- projects (โครงการ = hh69.cohorts) ----------
 
 const modes: Hh69RegMode[] = ["auto", "open", "closed"];
 
@@ -83,6 +83,8 @@ function cohortFromForm(formData: FormData): { payload: CohortPayload } | { stat
   const slug = hh69NormalizeSlug(getString(formData, "slug"));
   const sessionCount = getInt(formData, "sessionCount");
   const skipDates = hh69ParseSkipDates(formData.getAll("skipDates").map((value) => String(value)));
+  const pageTitle = getString(formData, "pageTitle").slice(0, 200);
+  const contactText = getString(formData, "contactText").replace(/\r\n?/g, "\n").slice(0, 1000);
 
   if (!title) return { status: "cohort-title-missing" };
   const slugProblem = hh69SlugProblem(slug);
@@ -102,12 +104,14 @@ function cohortFromForm(formData: FormData): { payload: CohortPayload } | { stat
     }
     if (!valid) return { status: "cohort-url-invalid" };
   }
-  if (anyCorruptedText([title, termsMd, lookupLabel])) return { status: "text-corrupted" };
+  if (!pageTitle) return { status: "cohort-page-title-missing" };
+  if (anyCorruptedText([title, termsMd, lookupLabel, pageTitle, contactText])) return { status: "text-corrupted" };
 
   const requireRoster = getBoolean(formData, "requireRoster");
   return {
     payload: {
       close_at: closeAt,
+      contact_text: contactText,
       is_published: getBoolean(formData, "isPublished"),
       max_per_person: maxPerPerson,
       member_lookup_label: lookupLabel,
@@ -115,6 +119,7 @@ function cohortFromForm(formData: FormData): { payload: CohortPayload } | { stat
       mode,
       must_scroll: getBoolean(formData, "mustScroll"),
       open_at: openAt,
+      page_title: pageTitle,
       require_line_id: getBoolean(formData, "requireLineId"),
       // The roster check compares the member number, so it has to be asked for.
       require_member_no: requireRoster || getBoolean(formData, "requireMemberNo"),
@@ -189,6 +194,41 @@ export async function hh69SaveCohort(formData: FormData) {
     metadata: { source: "admin.enroll", terms_version: after.terms_version },
   });
   finish(formData, after.terms_version > before.data.terms_version ? `cohort-saved-terms:${after.terms_version}` : "cohort-saved");
+}
+
+/**
+ * Deletes a project nobody ever signed up for (its class groups go with it). A project with any
+ * booking, cancelled ones included, stays: its records are cleared with the PDPA tab instead.
+ */
+export async function hh69DeleteCohort(formData: FormData) {
+  const { audit, clubId, db, userId } = await requireHh69Admin();
+  const cohortId = getString(formData, "cohortId");
+  if (!isHh69Id(cohortId)) finish(formData, "cohort-not-found");
+  const before = await hh69LoadCohort(db, cohortId);
+  if (before.error) finish(formData, failure("cohort-delete-failed", before.error));
+  if (!before.data) finish(formData, "cohort-not-found");
+
+  const { count, error: countError } = await db.from("bookings").select("id", { count: "exact", head: true }).eq("cohort_id", cohortId);
+  if (countError) finish(formData, failure("cohort-delete-failed", countError));
+  if (count) finish(formData, "cohort-has-bookings");
+
+  const { data, error } = await db.from("cohorts").delete().eq("id", cohortId).select("id");
+  if (error?.code === "23503") finish(formData, "cohort-has-bookings");
+  if (error) {
+    logDbError("hh69.cohorts.delete", error);
+    finish(formData, failure("cohort-delete-failed", error));
+  }
+  if (!data?.length) finish(formData, "permission-denied");
+  await recordAudit(audit, {
+    action: "hh69_cohort.deleted",
+    actorUserId: userId,
+    before: before.data,
+    clubId,
+    entityId: cohortId,
+    entityType: "hh69.cohorts",
+    metadata: { source: "admin.enroll" },
+  });
+  redirect(hh69AdminHref({ status: "cohort-deleted" }));
 }
 
 // ---------- class groups (กลุ่มเรียน = hh69.rounds) ----------
@@ -363,39 +403,6 @@ export async function hh69CancelBooking(formData: FormData) {
     metadata: { cohort_id: booking.cohort_id, ref: booking.ref, source: "admin.enroll" },
   });
   finish(formData, "booking-cancelled");
-}
-
-// ---------- page settings ----------
-
-export async function hh69SaveSettings(formData: FormData) {
-  const { audit, clubId, db, userId } = await requireHh69Admin();
-  const pageTitle = getString(formData, "pageTitle").slice(0, 200);
-  const contactText = getString(formData, "contactText").replace(/\r\n?/g, "\n").slice(0, 1000);
-  if (!pageTitle || !contactText) finish(formData, "settings-missing");
-  if (anyCorruptedText([pageTitle, contactText])) finish(formData, "text-corrupted");
-
-  const { data: before } = await db.from("settings").select("page_title, contact_text").eq("id", true).maybeSingle();
-  const { data, error } = await db
-    .from("settings")
-    .update({ contact_text: contactText, page_title: pageTitle, updated_at: new Date().toISOString(), updated_by: userId })
-    .eq("id", true)
-    .select("page_title, contact_text")
-    .maybeSingle();
-  if (error || !data) {
-    logDbError("hh69.settings.update", error);
-    finish(formData, error ? failure("settings-save-failed", error) : "permission-denied");
-  }
-  await recordAudit(audit, {
-    action: "hh69_settings.updated",
-    actorUserId: userId,
-    after: data,
-    before,
-    clubId,
-    entityId: "hh69.settings",
-    entityType: "hh69.settings",
-    metadata: { source: "admin.enroll" },
-  });
-  finish(formData, "settings-saved");
 }
 
 // ---------- PDPA ----------

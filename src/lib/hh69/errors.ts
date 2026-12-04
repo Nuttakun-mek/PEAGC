@@ -25,7 +25,7 @@ export function hh69ErrorMessage(code: Hh69ErrorCode, detail?: string): { messag
     case "INVALID":
       return { message: `ข้อมูล${hh69FieldLabels[detail ?? ""] ?? ""}ไม่ถูกต้อง`, step: 1 };
     case "NOT_FOUND":
-      return { message: "ไม่พบรุ่นที่เปิดรับ", step: "home" };
+      return { message: "ไม่พบโครงการที่เปิดรับ", step: "home" };
     case "CLOSED":
       return { message: "ยืนยันไม่ได้ เพราะขณะนี้ไม่ได้เปิดรับสมัคร", step: 4 };
     case "TERMS_CHANGED":

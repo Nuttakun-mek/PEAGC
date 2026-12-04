@@ -47,7 +47,9 @@ export function hh69PublicSampleCohort(variant: Hh69PreviewVariant, nowMs: numbe
   const minute = 60_000;
   return {
     close_at: new Date(nowMs + 3 * 86_400_000).toISOString(),
+    contact_text: hh69PublicSampleSettings.contact_text,
     id: HH69_PUBLIC_SAMPLE_COHORT_ID,
+    page_title: hh69PublicSampleSettings.page_title,
     session_count: 10,
     skip_dates: [],
     slug: "sample",
