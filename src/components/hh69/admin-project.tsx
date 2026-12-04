@@ -3,6 +3,7 @@ import { ArrowLeft, ChevronRight, ExternalLink } from "lucide-react";
 import type { ComponentProps } from "react";
 
 import { Hh69AdminCopyLink } from "@/components/hh69/admin-copy-link";
+import { Hh69AdminDuplicateButton } from "@/components/hh69/admin-duplicate";
 import { hh69WindowText } from "@/components/hh69/admin-overview";
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -10,6 +11,7 @@ import { card, fieldLabel } from "@/components/ui/styles";
 import {
   type Hh69AdminCohortPhase,
   type Hh69AdminTab,
+  type Hh69CopyKind,
   type Hh69ProjectTotals,
   hh69AdminStatusText,
   hh69AdminStatusTone,
@@ -25,17 +27,28 @@ import { dbFailureMessages } from "@/lib/supabase/errors";
  * project cards of the list (/admin/enroll). Everything under a project's tabs belongs to it only.
  */
 
-/** Back link, name, status, what the course is and its public link: shown above every tab. */
+/** "ทดสอบ" next to a test project's name. */
+export function Hh69TestBadge({ cohort }: { cohort: Pick<Hh69Cohort, "is_test"> }) {
+  return cohort.is_test ? <StatusBadge tone="info">โครงการทดสอบ</StatusBadge> : null;
+}
+
+/** Back link, name, status, what the course is, its public link and "ทำสำเนา": shown above every tab. */
 export function Hh69AdminProjectHeader({
   cohort,
+  copySuggestions,
+  disabled,
   listHref,
   phase,
   publicUrl,
+  returnTo,
 }: {
   cohort: Hh69Cohort;
+  copySuggestions: Record<Hh69CopyKind, { slug: string; title: string }>;
+  disabled: boolean;
   listHref: string;
   phase: Hh69AdminCohortPhase;
   publicUrl: string;
+  returnTo: string;
 }) {
   return (
     <section className="mt-2">
@@ -44,14 +57,18 @@ export function Hh69AdminProjectHeader({
         โครงการทั้งหมด
       </Link>
       <div className={`${card} mt-1 grid gap-4`}>
-        <div className="min-w-0">
-          <h1 className="flex flex-wrap items-center gap-2">
-            <span className="text-h2 font-semibold text-ink">{cohort.title}</span>
-            <StatusBadge tone={phase.tone}>{phase.label}</StatusBadge>
-          </h1>
-          <p className="mt-1 text-sm text-ink-muted">
-            {hh69ScheduleLabel(hh69Schedule(cohort))} · สมัครได้คนละ {cohort.max_per_person} กลุ่ม · {hh69WindowText(cohort)}
-          </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="flex flex-wrap items-center gap-2">
+              <span className="text-h2 font-semibold text-ink">{cohort.title}</span>
+              <StatusBadge tone={phase.tone}>{phase.label}</StatusBadge>
+              <Hh69TestBadge cohort={cohort} />
+            </h1>
+            <p className="mt-1 text-sm text-ink-muted">
+              {hh69ScheduleLabel(hh69Schedule(cohort))} · สมัครได้คนละ {cohort.max_per_person} กลุ่ม · {hh69WindowText(cohort)}
+            </p>
+          </div>
+          <Hh69AdminDuplicateButton cohortId={cohort.id} cohortTitle={cohort.title} disabled={disabled} returnTo={returnTo} suggestions={copySuggestions} />
         </div>
         <div>
           <p className={fieldLabel}>ลิงก์สมัครของโครงการนี้</p>
@@ -65,6 +82,11 @@ export function Hh69AdminProjectHeader({
             </a>
           </div>
           {!cohort.is_published ? <p className="mt-2 text-sm font-medium text-warning">ยังไม่เผยแพร่ คนทั่วไปเปิดลิงก์นี้แล้วจะไม่พบโครงการนี้</p> : null}
+          {cohort.is_test ? (
+            <p className="mt-2 text-sm text-ink-muted">
+              โครงการทดสอบ: ลองสมัครผ่านลิงก์นี้ได้เหมือนจริง การสมัครไม่ปนกับโครงการอื่น ลิงก์หลัก /enroll ไม่พาคนมาที่นี่ และหน้าสมัครมีป้ายบอกว่าเป็นการทดสอบ
+            </p>
+          ) : null}
         </div>
       </div>
     </section>
@@ -119,7 +141,10 @@ export function Hh69AdminProjectCard({
             <span className="block text-h3 font-semibold text-ink group-hover:text-brand-600">{cohort.title}</span>
             <span className="mt-0.5 block truncate text-sm text-ink-muted">{hh69CohortPath(cohort.slug)}</span>
           </span>
-          <StatusBadge tone={phase.tone}>{phase.label}</StatusBadge>
+          <span className="flex shrink-0 flex-col items-end gap-1">
+            <StatusBadge tone={phase.tone}>{phase.label}</StatusBadge>
+            <Hh69TestBadge cohort={cohort} />
+          </span>
         </span>
         <span className="grid gap-1 text-sm text-ink-muted">
           <span>{hh69ScheduleLabel(hh69Schedule(cohort))}</span>
@@ -177,7 +202,7 @@ export function Hh69AdminNotices({
       ) : null}
       {schemaMissing ? (
         <StatusBanner className="mt-5" title="ฐานข้อมูลรับสมัครเรียนยังไม่พร้อม" tone="error">
-          ต้องรัน migration ของ schema hh69 ให้ครบ (ถึง 20261204090000 — วางไฟล์ supabase/snippets/apply-2026-12-03-hh69.sql ใน Supabase → SQL Editor
+          ต้องรัน migration ของ schema hh69 ให้ครบ (ถึง 20261204120000 — วางไฟล์ supabase/snippets/apply-2026-12-03-hh69.sql ใน Supabase → SQL Editor
           ได้ในครั้งเดียว) และเพิ่ม schema hh69 ใน Settings → API → Exposed schemas ก่อน จึงจะสร้างโครงการและรับสมัครได้
         </StatusBanner>
       ) : null}

@@ -41,6 +41,12 @@ export type Hh69Cohort = {
   require_line_id: boolean;
   require_roster: boolean;
   is_published: boolean;
+  /**
+   * โครงการทดสอบ: made to try the sign-up for real (usually a copy). Its own link works when
+   * published, but /enroll never opens it, its page says it is a test, and it can be deleted
+   * together with its bookings.
+   */
+  is_test: boolean;
   /** Sessions (ครั้ง) of the course: every class group meets this many times, once a week. */
   session_count: number;
   /** Bangkok dates "YYYY-MM-DD" with no class; a group meeting that day finishes a week later. */

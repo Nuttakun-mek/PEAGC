@@ -45,7 +45,7 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
       type: "website",
       url,
     },
-    robots: page.preview || !cohort ? { follow: false, index: false } : undefined,
+    robots: page.preview || !cohort || cohort.is_test ? { follow: false, index: false } : undefined,
     title: { absolute: title },
     twitter: { card: "summary_large_image", description, title },
   };

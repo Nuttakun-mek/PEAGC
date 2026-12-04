@@ -21,6 +21,7 @@ import {
   hh69AdminCohortPhase,
   hh69AdminHref,
   hh69BangkokClock,
+  hh69CopySuggestion,
   hh69FilterBookings,
   hh69Kpis,
   hh69Now,
@@ -30,7 +31,7 @@ import {
   parseHh69AdminTab,
 } from "@/lib/hh69/admin";
 import { hh69SortBookings } from "@/lib/hh69/admin-export";
-import { hh69CountBookings, hh69LoadBookingRoundIds, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds } from "@/lib/hh69/admin-data";
+import { hh69CountBookings, hh69LoadBookingRoundIds, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
 import { hh69Schedule } from "@/lib/hh69/series";
@@ -76,10 +77,13 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   let counts = { remaining: 0, total: 0 };
   let countsFailed = false;
   let bookingsFailed = false;
+  /** Link names in use, so "ทำสำเนา" can offer a free one (a taken one is still refused on save). */
+  let slugs: string[] = [];
   const issues: Issue[] = [];
 
   if (bypass) {
     cohort = hh69SampleCohorts.find((item) => item.id === cohortId) ?? null;
+    slugs = hh69SampleCohorts.map((item) => item.slug);
     if (cohort) {
       const sample = hh69AdminSample(cohort.id);
       rounds = sample.rounds;
@@ -96,12 +100,14 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
     cohort = loaded.data && (!access.clubId || !loaded.data.club_id || loaded.data.club_id === access.clubId) ? loaded.data : null;
     if (cohort) {
       const id = cohort.id;
-      const [roundResult, bookingResult, roundIdResult, countResult] = await Promise.all([
+      const [roundResult, bookingResult, roundIdResult, countResult, slugResult] = await Promise.all([
         tab === "overview" || tab === "rounds" || tab === "bookings" ? hh69LoadRounds(db, id) : null,
         tab === "overview" || tab === "bookings" ? hh69LoadBookings(db, id) : null,
         tab === "rounds" ? hh69LoadBookingRoundIds(db, id) : null,
         tab === "settings" || tab === "pdpa" ? hh69CountBookings(db, id) : null,
+        hh69LoadSlugs(db),
       ]);
+      slugs = slugResult.data;
       if (roundResult) {
         rounds = roundResult.data;
         issues.push({ error: roundResult.error, label: "กลุ่มเรียน" });
@@ -160,7 +166,15 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   return (
     <main className="px-4 py-6 text-ink sm:px-6 lg:px-8">
       <div className="mx-auto w-full max-w-7xl">
-        <Hh69AdminProjectHeader cohort={project} listHref={listHref} phase={phase} publicUrl={hh69PublicUrl(origin, project.slug)} />
+        <Hh69AdminProjectHeader
+          cohort={project}
+          copySuggestions={{ copy: hh69CopySuggestion(project, slugs, "copy"), test: hh69CopySuggestion(project, slugs, "test") }}
+          disabled={bypass}
+          listHref={listHref}
+          phase={phase}
+          publicUrl={hh69PublicUrl(origin, project.slug)}
+          returnTo={returnTo}
+        />
         <Hh69AdminNotices bypass={bypass} loadError={loadError} schemaMissing={schemaMissing} status={status} />
         <Hh69AdminProjectTabs hrefFor={(key) => href(key)} tab={tab} />
 
@@ -211,8 +225,37 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             </section>
 
             <section className="mt-6 grid gap-3 rounded-xl border border-danger/30 bg-white p-5 shadow-card">
-              <h2 className={hh69SectionTitle}>ลบโครงการ</h2>
-              {countsFailed ? (
+              <h2 className={hh69SectionTitle}>{project.is_test ? "ลบโครงการทดสอบ" : "ลบโครงการ"}</h2>
+              {project.is_test ? (
+                <form action={hh69DeleteCohort} className="grid gap-3 sm:flex sm:items-center sm:justify-between">
+                  <input name="cohortId" type="hidden" value={project.id} />
+                  <input name="returnTo" type="hidden" value={returnTo} />
+                  <p className="text-sm text-ink-muted">
+                    {countsFailed
+                      ? "ทดสอบเสร็จแล้วลบได้ทั้งโครงการ พร้อมกลุ่มเรียนและการสมัครทดสอบทั้งหมด กู้คืนไม่ได้"
+                      : counts.total
+                        ? `ทดสอบเสร็จแล้วลบได้ทั้งโครงการ พร้อมกลุ่มเรียนและการสมัครทดสอบ ${counts.total} รายการ (รวมที่ยกเลิกแล้ว) กู้คืนไม่ได้`
+                        : "ทดสอบเสร็จแล้วลบได้ทั้งโครงการ พร้อมกลุ่มเรียนทั้งหมด (ยังไม่มีการสมัคร) กู้คืนไม่ได้"}
+                  </p>
+                  <ConfirmSubmitButton
+                    className={buttonClass("danger", "md")}
+                    confirmLabel="ลบโครงการทดสอบ"
+                    details={
+                      <p>
+                        {project.title}
+                        <br />
+                        {`ลิงก์ /enroll/${project.slug} จะใช้ไม่ได้ กลุ่มเรียนและการสมัครทุกรายการของโครงการนี้จะถูกลบ`}
+                      </p>
+                    }
+                    disabled={bypass}
+                    message="ลบโครงการทดสอบนี้พร้อมการสมัครทดสอบทั้งหมด"
+                    title="ลบโครงการทดสอบ"
+                  >
+                    <Trash2 aria-hidden="true" className="size-4" />
+                    ลบโครงการทดสอบ
+                  </ConfirmSubmitButton>
+                </form>
+              ) : countsFailed ? (
                 <p className="text-sm text-ink-muted">ตรวจจำนวนการสมัครไม่สำเร็จ ลองโหลดหน้าใหม่</p>
               ) : counts.total ? (
                 <p className="text-sm text-ink-muted">

@@ -358,6 +358,7 @@ export function Hh69Wizard({
         name: `${check.value.first_name} ${check.value.last_name}${check.value.nickname ? ` (${check.value.nickname})` : ""}`,
         preview,
         ref: result.ref,
+        test: cohort.is_test,
       };
       record.items.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
       if (!preview) {
@@ -445,6 +446,11 @@ export function Hh69Wizard({
         {preview ? (
           <p className="mb-3 rounded-lg border border-warning/30 bg-warning-bg px-4 py-2.5 text-sm font-medium text-warning">
             โหมดตัวอย่าง ข้อมูลทั้งหมดสมมุติ กดยืนยันแล้วไม่ได้สมัครจริง
+          </p>
+        ) : null}
+        {cohort.is_test ? (
+          <p className="mb-3 rounded-lg border border-warning/30 bg-warning-bg px-4 py-2.5 text-sm font-medium text-warning">
+            โครงการทดสอบ ใช้ลองระบบเท่านั้น ไม่ใช่การสมัครเรียนจริง ถ้าต้องการสมัครจริง ใช้ลิงก์จากประกาศของชมรม
           </p>
         ) : null}
         {previousDone && !done && step < 5 ? (

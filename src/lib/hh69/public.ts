@@ -14,6 +14,7 @@ export type Hh69PublicCohort = Pick<
   | "close_at"
   | "contact_text"
   | "id"
+  | "is_test"
   | "max_per_person"
   | "member_lookup_label"
   | "member_lookup_url"
@@ -34,7 +35,7 @@ export type Hh69PublicCohort = Pick<
 >;
 
 export const HH69_PUBLIC_COHORT_COLUMNS =
-  "id, slug, title, page_title, contact_text, mode, open_at, close_at, max_per_person, session_count, skip_dates, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster";
+  "id, slug, title, page_title, contact_text, mode, open_at, close_at, max_per_person, session_count, skip_dates, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_test";
 
 /** Title and contact line of a project's page: its own, or the shared text for a blank title. */
 export function hh69ProjectSettings(

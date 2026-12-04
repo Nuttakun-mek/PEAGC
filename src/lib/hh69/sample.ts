@@ -11,10 +11,11 @@ import type { Hh69Availability, Hh69AvailabilityRound, Hh69Settings } from "./ty
 
 export const HH69_PUBLIC_SAMPLE_COHORT_ID = "3c9d2b7e-5f1a-4d6c-9b2e-7a8f0e1d2c3b";
 
-export type Hh69PreviewVariant = "before" | "closed" | "open";
+/** ?preview= of the bypass sample: opens soon, closed, open now, or open now as a test project. */
+export type Hh69PreviewVariant = "before" | "closed" | "open" | "test";
 
 export function hh69PreviewVariant(value: string | undefined): Hh69PreviewVariant {
-  return value === "before" || value === "closed" ? value : "open";
+  return value === "before" || value === "closed" || value === "test" ? value : "open";
 }
 
 export const hh69PublicSampleSettings: Hh69Settings = {
@@ -49,6 +50,7 @@ export function hh69PublicSampleCohort(variant: Hh69PreviewVariant, nowMs: numbe
     close_at: new Date(nowMs + 3 * 86_400_000).toISOString(),
     contact_text: hh69PublicSampleSettings.contact_text,
     id: HH69_PUBLIC_SAMPLE_COHORT_ID,
+    is_test: variant === "test",
     page_title: hh69PublicSampleSettings.page_title,
     session_count: 10,
     skip_dates: [],

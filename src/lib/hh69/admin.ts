@@ -102,6 +102,33 @@ export function hh69SlugProblem(slug: string) {
   return null;
 }
 
+// ---------- ทำสำเนาโครงการ ----------
+
+/** What a copy is for: a test project (tried through its own link) or a new project such as next year's. */
+export type Hh69CopyKind = "copy" | "test";
+
+const COPY_SLUG_TAIL = /-(?:copy|test)(?:-\d+)?$/;
+const COPY_TITLE_TAIL = / \((?:ทดสอบ|สำเนา)\)$/;
+const HH69_TITLE_MAX = 200;
+
+/**
+ * Name and link name offered for a copy of `cohort`: "<name> (ทดสอบ)" and "<link>-test" (or
+ * "(สำเนา)" / "-copy"), numbered "-test-2", "-test-3"… until the link name is free. A copy of a copy
+ * does not pile up suffixes.
+ */
+export function hh69CopySuggestion(cohort: Pick<Hh69Cohort, "slug" | "title">, takenSlugs: Iterable<string>, kind: Hh69CopyKind) {
+  const taken = new Set(takenSlugs);
+  const base = cohort.slug.replace(COPY_SLUG_TAIL, "") || cohort.slug;
+  let slug = "";
+  for (let n = 1; !slug || taken.has(slug); n += 1) {
+    const tail = n === 1 ? `-${kind}` : `-${kind}-${n}`;
+    slug = `${base.slice(0, HH69_SLUG_MAX - tail.length).replace(/-+$/, "")}${tail}`;
+  }
+  const label = kind === "test" ? "ทดสอบ" : "สำเนา";
+  const name = cohort.title.replace(COPY_TITLE_TAIL, "").trim();
+  return { slug, title: `${name.slice(0, HH69_TITLE_MAX - label.length - 3).trim()} (${label})` };
+}
+
 /** HH69_ADMIN_PATH, optionally one segment (a project id or "new"), then an optional query / hash without backslashes. */
 const RETURN_PATH = /^\/admin\/enroll(\/[A-Za-z0-9-]{1,40})?([?#][^\\]*)?$/;
 
@@ -433,6 +460,10 @@ const statusMessages: Record<string, string> = {
   "cohort-created-published": "สร้างโครงการและเผยแพร่แล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง",
   "cohort-delete-failed": "ลบโครงการไม่สำเร็จ",
   "cohort-deleted": "ลบโครงการแล้ว",
+  "cohort-duplicate-failed": "ทำสำเนาโครงการไม่สำเร็จ",
+  "cohort-duplicated": "ทำสำเนาโครงการแล้ว ยังไม่เผยแพร่ ตรวจช่วงเปิดรับและกลุ่มเรียน แล้วเปิด \"เผยแพร่\" ที่แท็บตั้งค่าโครงการเมื่อพร้อม",
+  "cohort-duplicated-test":
+    "สร้างโครงการทดสอบแล้ว และเผยแพร่ไว้ให้ลองสมัครผ่านลิงก์ของโครงการนี้ได้ทันที ลิงก์หลัก /enroll จะไม่พาคนมาที่นี่ ทดสอบเสร็จแล้วลบได้ทั้งโครงการพร้อมการสมัครทดสอบที่แท็บตั้งค่าโครงการ",
   "cohort-has-bookings": "ลบโครงการนี้ไม่ได้ เพราะมีประวัติการสมัครอยู่ (รวมที่ยกเลิกแล้ว) ให้ปิดรับสมัครหรือเลิกเผยแพร่แทน",
   "cohort-max-invalid": "จำนวนกลุ่มเรียนที่สมัครได้ต่อคนต้องเป็น 1–5",
   "cohort-mode-invalid": "เลือกวิธีเปิดรับสมัครให้ถูกต้อง",
@@ -471,6 +502,9 @@ const successKeys = new Set([
   "cohort-created",
   "cohort-created-published",
   "cohort-deleted",
+  "cohort-deleted-test",
+  "cohort-duplicated",
+  "cohort-duplicated-test",
   "cohort-saved",
   "round-closed",
   "round-created",
@@ -494,6 +528,8 @@ export function hh69AdminStatusText(status: string, shared: Record<string, strin
       return Number.isInteger(count) ? hh69CapacityMessage(count) : null;
     case "anonymized":
       return Number.isInteger(count) ? `ลบข้อมูลส่วนบุคคลของโครงการนี้แล้ว ${count} รายการ (เหลือเลขที่การจองและจำนวนที่นั่งไว้)` : null;
+    case "cohort-deleted-test":
+      return Number.isInteger(count) ? `ลบโครงการทดสอบแล้ว พร้อมการสมัครทดสอบ ${count} รายการ` : null;
     case "cohort-saved-terms":
       return Number.isInteger(count) ? `บันทึกโครงการแล้ว ข้อกำหนดเป็นฉบับที่ ${count} คนที่กำลังกรอกอยู่ต้องกดรับทราบใหม่` : null;
     default:

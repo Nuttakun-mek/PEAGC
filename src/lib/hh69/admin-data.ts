@@ -14,7 +14,7 @@ import type { Hh69Booking, Hh69Cohort, Hh69Round, Hh69Settings } from "./types";
 export type Hh69Db = Awaited<ReturnType<typeof hh69Session>>;
 
 export const HH69_COHORT_COLUMNS =
-  "id, club_id, slug, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_published, session_count, skip_dates, page_title, contact_text, created_at, updated_at";
+  "id, club_id, slug, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_published, is_test, session_count, skip_dates, page_title, contact_text, created_at, updated_at";
 export const HH69_ROUND_COLUMNS = "id, cohort_id, starts_at, ends_at, coach, location, capacity, booked, is_open";
 export const HH69_BOOKING_COLUMNS =
   "id, ref, cohort_id, round_id, emp_id, first_name, last_name, nickname, member_no, phone, line_id, terms_version, consented_at, created_at, cancelled_at, cancelled_by, cancel_reason, anonymized_at";
@@ -27,6 +27,12 @@ export async function hh69LoadCohorts(db: Hh69Db, clubId: string | null): Promis
   if (clubId) query = query.or(`club_id.eq.${clubId},club_id.is.null`);
   const { data, error } = await query.order("created_at", { ascending: false }).order("id").limit(200);
   return { data: (data ?? []) as Hh69Cohort[], error };
+}
+
+/** Every link name in use, all clubs included (a link name is unique across the table): for suggesting a free one. */
+export async function hh69LoadSlugs(db: Hh69Db): Promise<Loaded<string[]>> {
+  const { data, error } = await db.from("cohorts").select("slug").limit(1000);
+  return { data: ((data ?? []) as { slug: string }[]).map((row) => row.slug), error };
 }
 
 export async function hh69LoadCohort(db: Hh69Db, cohortId: string): Promise<Loaded<Hh69Cohort | null>> {

@@ -113,6 +113,7 @@ function cohortFromForm(formData: FormData): { payload: CohortPayload } | { stat
       close_at: closeAt,
       contact_text: contactText,
       is_published: getBoolean(formData, "isPublished"),
+      is_test: getBoolean(formData, "isTest"),
       max_per_person: maxPerPerson,
       member_lookup_label: lookupLabel,
       member_lookup_url: lookupUrl || null,
@@ -197,8 +198,53 @@ export async function hh69SaveCohort(formData: FormData) {
 }
 
 /**
+ * ทำสำเนาโครงการ: a new project with every setting of this one under a new name and link name and,
+ * if ticked, its class groups with every seat free. Bookings are never copied. A test copy is
+ * published at once so it can be tried through its own link (/enroll never opens a test project);
+ * a plain copy, e.g. next year's course, starts unpublished.
+ */
+export async function hh69DuplicateCohort(formData: FormData) {
+  const { audit, clubId, db, userId } = await requireHh69Admin();
+  const cohortId = getString(formData, "cohortId");
+  const title = getString(formData, "title").slice(0, 200);
+  const slug = hh69NormalizeSlug(getString(formData, "slug"));
+  const isTest = getString(formData, "kind") !== "copy";
+  const copyRounds = getBoolean(formData, "copyRounds");
+  if (!isHh69Id(cohortId)) finish(formData, "cohort-not-found");
+  if (!title) finish(formData, "cohort-title-missing");
+  const slugProblem = hh69SlugProblem(slug);
+  if (slugProblem) finish(formData, slugProblem);
+  if (anyCorruptedText([title])) finish(formData, "text-corrupted");
+
+  const { data, error } = await db.rpc("duplicate_cohort", {
+    p_cohort_id: cohortId,
+    p_copy_rounds: copyRounds,
+    p_is_test: isTest,
+    p_publish: isTest,
+    p_slug: slug,
+    p_title: title,
+  });
+  if (error || typeof data !== "string" || !isHh69Id(data)) {
+    logDbError("hh69.duplicate_cohort", error);
+    finish(formData, error?.code === "P0001" && error.message === "NOT_FOUND" ? "cohort-not-found" : failure("cohort-duplicate-failed", error));
+  }
+  const created = await hh69LoadCohort(db, data);
+  await recordAudit(audit, {
+    action: "hh69_cohort.duplicated",
+    actorUserId: userId,
+    after: created.data ?? { id: data, is_test: isTest, slug, title },
+    clubId,
+    entityId: data,
+    entityType: "hh69.cohorts",
+    metadata: { copy_rounds: copyRounds, from_cohort_id: cohortId, source: "admin.enroll" },
+  });
+  redirect(hh69AdminHref({ cohort: data, status: isTest ? "cohort-duplicated-test" : "cohort-duplicated", tab: "overview" }));
+}
+
+/**
  * Deletes a project nobody ever signed up for (its class groups go with it). A project with any
  * booking, cancelled ones included, stays: its records are cleared with the PDPA tab instead.
+ * A test project (is_test) goes with its bookings too (hh69.delete_test_cohort).
  */
 export async function hh69DeleteCohort(formData: FormData) {
   const { audit, clubId, db, userId } = await requireHh69Admin();
@@ -207,6 +253,27 @@ export async function hh69DeleteCohort(formData: FormData) {
   const before = await hh69LoadCohort(db, cohortId);
   if (before.error) finish(formData, failure("cohort-delete-failed", before.error));
   if (!before.data) finish(formData, "cohort-not-found");
+
+  if (before.data.is_test) {
+    const { data: removed, error: testError } = await db.rpc("delete_test_cohort", { p_cohort_id: cohortId });
+    if (testError) {
+      logDbError("hh69.delete_test_cohort", testError);
+      // NOT_TEST: someone unticked "โครงการทดสอบ" meanwhile, so the usual rule applies.
+      finish(formData, testError.code === "P0001" && testError.message === "NOT_TEST" ? "cohort-has-bookings" : failure("cohort-delete-failed", testError));
+    }
+    const count = typeof removed === "number" ? removed : Number(removed ?? 0);
+    // No names in the audit log (they would outlive the deletion): only how many bookings went.
+    await recordAudit(audit, {
+      action: "hh69_cohort.deleted",
+      actorUserId: userId,
+      before: before.data,
+      clubId,
+      entityId: cohortId,
+      entityType: "hh69.cohorts",
+      metadata: { deleted_bookings: count, is_test: true, source: "admin.enroll" },
+    });
+    redirect(hh69AdminHref({ status: `cohort-deleted-test:${count}` }));
+  }
 
   const { count, error: countError } = await db.from("bookings").select("id", { count: "exact", head: true }).eq("cohort_id", cohortId);
   if (countError) finish(formData, failure("cohort-delete-failed", countError));

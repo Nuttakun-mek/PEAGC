@@ -101,7 +101,8 @@ export const hh69LoadPublicPage = cache(async (slugParam: string, bypass?: strin
 /**
  * Link name of the cohort that /enroll (and the old /half-half-69 link) should open: the one asked
  * for with ?c=<id> when it is published, else the newest published cohort that is open now, else
- * the newest one that opens later. null when there is none (or the read failed).
+ * the newest one that opens later. Test projects (is_test) are never picked: people reach them only
+ * by their own link. null when there is none (or the read failed).
  */
 export async function hh69FindCurrentSlug(cohortId?: string | null): Promise<string | null> {
   if (!hasSupabasePublicConfig()) return null;
@@ -116,6 +117,7 @@ export async function hh69FindCurrentSlug(cohortId?: string | null): Promise<str
       .from("cohorts")
       .select("slug, mode, open_at, close_at")
       .eq("is_published", true)
+      .eq("is_test", false)
       .neq("mode", "closed")
       .order("created_at", { ascending: false })
       .limit(20);

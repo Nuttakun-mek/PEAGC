@@ -26,7 +26,7 @@ export type Hh69DoneImageItem = {
 export type Hh69DoneImageInput = {
   contactText: string;
   pageTitle: string;
-  record: { cohortTitle: string; confirmedAt: string; items: Hh69DoneImageItem[]; name: string; preview: boolean; ref: string };
+  record: { cohortTitle: string; confirmedAt: string; items: Hh69DoneImageItem[]; name: string; preview: boolean; ref: string; test?: boolean };
 };
 
 type Canvas = { getContext(kind: "2d"): CanvasRenderingContext2D | null; height: number; width: number };
@@ -178,6 +178,7 @@ export function hh69PaintDoneImage(canvas: Canvas, input: Hh69DoneImageInput, { 
   y += 96 + 20;
   text("สมัครสำเร็จ", { align: "center", color: COLOR.success, lead: 1.4, size: 52, weight: 600 });
   if (record.preview) text("ตัวอย่างเท่านั้น ยังไม่ได้บันทึกการสมัครจริง", { align: "center", color: COLOR.warning, size: 30, weight: 500 });
+  if (record.test) text("โครงการทดสอบ ไม่ใช่การสมัครเรียนจริง", { align: "center", color: COLOR.warning, size: 30, weight: 500 });
   y += 12;
   text("เลขที่การจอง", { align: "center", color: COLOR.muted, size: 30, weight: 500 });
   text(record.ref, { align: "center", color: COLOR.brand, lead: 1.25, size: 104, weight: 600 });

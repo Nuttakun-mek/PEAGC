@@ -29,6 +29,8 @@ export type Hh69DoneRecord = {
   name: string;
   preview: boolean;
   ref: string;
+  /** Booked on a test project (absent in records saved before test projects). */
+  test?: boolean;
 };
 
 function weeklyDates(item: Hh69DoneItem) {
@@ -44,6 +46,7 @@ export function hh69DoneText(record: Hh69DoneRecord, pageTitle: string) {
   return [
     pageTitle,
     record.cohortTitle,
+    ...(record.test ? ["โครงการทดสอบ ไม่ใช่การสมัครเรียนจริง"] : []),
     `เลขที่การจอง ${record.ref}`,
     `ผู้สมัคร ${record.name}`,
     ...record.items.map((item, index) => {
@@ -163,6 +166,7 @@ export function Hh69Done({
         <p className="text-display font-semibold tracking-wide tabular-nums text-brand-600">{record.ref}</p>
         <p className="mt-1 text-base text-ink">{record.name}</p>
         {record.preview ? <p className="mt-2 text-sm font-medium text-warning">ตัวอย่างเท่านั้น ยังไม่ได้บันทึกการสมัครจริง</p> : null}
+        {record.test ? <p className="mt-2 text-sm font-medium text-warning">โครงการทดสอบ ไม่ใช่การสมัครเรียนจริง</p> : null}
       </div>
 
       <ul className="grid gap-2">

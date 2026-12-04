@@ -194,6 +194,16 @@ export function Hh69AdminCohortForm({
         </span>
       </label>
 
+      <label className={hh69CheckRow}>
+        <input className={hh69CheckboxClass} defaultChecked={cohort?.is_test ?? false} disabled={disabled} name="isTest" type="checkbox" />
+        <span>
+          <span className="block">โครงการทดสอบ</span>
+          <span className="block text-xs font-normal text-ink-subtle">
+            ใช้ลองสมัครเสมือนจริงผ่านลิงก์ของโครงการนี้ ลิงก์หลัก /enroll จะไม่พาคนมาที่นี่ หน้าสมัครมีป้ายบอกว่าเป็นการทดสอบ และลบได้ทั้งโครงการพร้อมการสมัครทดสอบ
+          </span>
+        </span>
+      </label>
+
       <button className={`${buttonPrimary} w-full sm:w-fit`} disabled={disabled} type="submit">
         <SaveIcon className="size-4" aria-hidden="true" />
         {cohort ? "บันทึกโครงการ" : "สร้างโครงการ"}
