@@ -15,7 +15,7 @@ export type Hh69Db = Awaited<ReturnType<typeof hh69Session>>;
 
 export const HH69_COHORT_COLUMNS =
   "id, club_id, slug, title, mode, open_at, close_at, max_per_person, terms_md, terms_version, must_scroll, member_lookup_url, member_lookup_label, require_nickname, require_member_no, require_line_id, require_roster, is_published, is_test, session_count, skip_dates, page_title, contact_text, created_at, updated_at";
-export const HH69_ROUND_COLUMNS = "id, cohort_id, starts_at, ends_at, coach, location, capacity, booked, is_open";
+export const HH69_ROUND_COLUMNS = "id, cohort_id, starts_at, ends_at, weekdays, coach, location, capacity, booked, is_open";
 export const HH69_BOOKING_COLUMNS =
   "id, ref, cohort_id, round_id, emp_id, first_name, last_name, nickname, member_no, phone, line_id, terms_version, consented_at, created_at, cancelled_at, cancelled_by, cancel_reason, anonymized_at";
 

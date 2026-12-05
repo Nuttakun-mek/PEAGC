@@ -4,7 +4,17 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { formatThaiDateTime, formatThaiDateTimeLong } from "@/lib/display";
 import { hh69FormatCountdown } from "@/lib/hh69/clock";
 import { type Hh69Phase, type Hh69RoundStatus, hh69RoundTime, hh69SeatsLeft } from "@/lib/hh69/public";
-import { type Hh69Schedule, hh69BangkokWeekday, hh69OrderRounds, hh69RoundSessions, hh69RoundSkipped, hh69SessionDate, hh69WeekdayName } from "@/lib/hh69/series";
+import {
+  type Hh69Schedule,
+  hh69OrderRounds,
+  hh69PerWeekLabel,
+  hh69RoundEvery,
+  hh69RoundSessions,
+  hh69RoundSkipped,
+  hh69RoundWeekdays,
+  hh69RoundsPerWeek,
+  hh69SessionDate,
+} from "@/lib/hh69/series";
 import type { Hh69AvailabilityRound } from "@/lib/hh69/types";
 import { hh69DateChip } from "@/lib/hh69/when";
 
@@ -131,8 +141,9 @@ function RoundCard({
 }
 
 /**
- * Step 3 เลือกกลุ่มเรียน: what the course is (N sessions, once a week), countdown before opening, the
- * class groups by weekday with their first and last dates and seats, contact text after closing.
+ * Step 3 เลือกกลุ่มเรียน: what the course is (N sessions, once or twice a week), countdown before
+ * opening, the class groups by their weekdays with their first and last dates and seats, contact
+ * text after closing.
  */
 export function Hh69RoundsStep({
   closeAt,
@@ -165,13 +176,15 @@ export function Hh69RoundsStep({
   shakeClass: (domId: string) => string;
   statusOf: (round: Hh69AvailabilityRound) => Hh69RoundStatus;
 }) {
-  const days: { key: number; rounds: Hh69AvailabilityRound[]; title: string }[] = [];
+  // One section per set of days: "ทุกวันจันทร์", "ทุกวันจันทร์และวันพฤหัสบดี", ...
+  const days: { key: string; rounds: Hh69AvailabilityRound[]; title: string }[] = [];
   for (const round of hh69OrderRounds(rounds)) {
-    const key = hh69BangkokWeekday(round.starts_at);
+    const key = hh69RoundWeekdays(round).join(",");
     const last = days[days.length - 1];
     if (last && last.key === key) last.rounds.push(round);
-    else days.push({ key, rounds: [round], title: `ทุก${hh69WeekdayName(round.starts_at)}` });
+    else days.push({ key, rounds: [round], title: hh69RoundEvery(round) });
   }
+  const perWeek = hh69RoundsPerWeek(rounds);
   const headInvalid = invalidIds.includes(HH69_ROUNDS_HEAD_ID);
   const ended = phase === "after" || phase === "closed";
 
@@ -180,7 +193,7 @@ export function Hh69RoundsStep({
       <div className="rounded-xl border border-brand-600/20 bg-brand-50 px-4 py-3">
         <p className="flex items-center gap-2 text-base font-semibold text-brand-700">
           <Repeat aria-hidden="true" className="size-5 shrink-0" />
-          คอร์สนี้เรียน <span className="tabular-nums">{schedule.session_count}</span> ครั้ง สัปดาห์ละครั้ง
+          คอร์สนี้เรียน <span className="tabular-nums">{schedule.session_count}</span> ครั้ง{perWeek ? ` ${hh69PerWeekLabel(perWeek)}` : ""}
         </p>
         <p className="mt-1 text-sm text-ink">
           เลือก<strong>กลุ่มเรียน</strong> {maxPerPerson > 1 ? `ได้สูงสุด ${maxPerPerson} กลุ่ม` : "1 กลุ่ม"} = วันและเวลาที่คุณจะมาเรียนทุกสัปดาห์จนครบ{" "}

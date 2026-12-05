@@ -20,7 +20,7 @@ import {
 } from "@/lib/hh69/admin";
 import { HH69_COHORT_COLUMNS, HH69_ROUND_COLUMNS, hh69LoadCohort } from "@/lib/hh69/admin-data";
 import { hh69Session } from "@/lib/hh69/db";
-import { HH69_MAX_SESSION_COUNT, hh69ParseSkipDates } from "@/lib/hh69/series";
+import { HH69_MAX_SESSION_COUNT, hh69ParseSkipDates, hh69RoundWeekdays } from "@/lib/hh69/series";
 import { HH69_ADMIN_PATH, type Hh69Cohort, type Hh69RegMode, type Hh69Round } from "@/lib/hh69/types";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { failureStatus, logDbError } from "@/lib/supabase/errors";
@@ -300,7 +300,7 @@ export async function hh69DeleteCohort(formData: FormData) {
 
 // ---------- class groups (กลุ่มเรียน = hh69.rounds) ----------
 
-type RoundFields = Pick<Hh69Round, "capacity" | "coach" | "ends_at" | "is_open" | "location" | "starts_at">;
+type RoundFields = Omit<Hh69RoundInsert, "cohort_id">;
 
 function roundFromForm(formData: FormData): { fields: RoundFields } | { status: string } {
   const date = getString(formData, "date");
@@ -315,7 +315,9 @@ function roundFromForm(formData: FormData): { fields: RoundFields } | { status: 
   if (!startsAt || !endsAt || Date.parse(endsAt) <= Date.parse(startsAt)) return { status: "round-time-invalid" };
   if (capacity < HH69_MIN_CAPACITY || capacity > HH69_MAX_CAPACITY) return { status: "round-capacity-invalid" };
   if (anyCorruptedText([coach, location])) return { status: "text-corrupted" };
-  return { fields: { capacity, coach, ends_at: endsAt, is_open: getBoolean(formData, "isOpen"), location, starts_at: startsAt } };
+  // The days ticked on the form (0 = Sunday) plus always the first session's own weekday.
+  const weekdays = hh69RoundWeekdays({ starts_at: startsAt, weekdays: formData.getAll("weekdays").map((value) => Number(value)) });
+  return { fields: { capacity, coach, ends_at: endsAt, is_open: getBoolean(formData, "isOpen"), location, starts_at: startsAt, weekdays } };
 }
 
 async function loadRound(db: Awaited<ReturnType<typeof hh69Session>>, roundId: string) {

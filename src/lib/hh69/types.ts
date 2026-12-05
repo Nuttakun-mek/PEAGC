@@ -61,13 +61,19 @@ export type Hh69Cohort = {
 
 /**
  * hh69.rounds row = one class group (กลุ่มเรียน): starts_at / ends_at are its first session; it meets
- * every week at that weekday and time. `booked` is maintained only by the database functions.
+ * at that time every week on its weekdays. `booked` is maintained only by the database functions.
  */
 export type Hh69Round = {
   id: string;
   cohort_id: string;
   starts_at: string;
   ends_at: string;
+  /**
+   * Every weekday the group meets (0 = Sunday, Bangkok), e.g. [1, 4] = Monday and Thursday; empty =
+   * only the weekday of starts_at. Read it through hh69RoundWeekdays(). Missing before migration
+   * 20261205090000.
+   */
+  weekdays?: number[];
   coach: string;
   location: string;
   capacity: number;
@@ -101,7 +107,7 @@ export type Hh69Booking = {
 export type Hh69Settings = { page_title: string; contact_text: string };
 
 /** Public payload of hh69.get_availability(): counts only, plus database time. */
-export type Hh69AvailabilityRound = Pick<Hh69Round, "booked" | "capacity" | "coach" | "ends_at" | "id" | "is_open" | "location" | "starts_at">;
+export type Hh69AvailabilityRound = Pick<Hh69Round, "booked" | "capacity" | "coach" | "ends_at" | "id" | "is_open" | "location" | "starts_at" | "weekdays">;
 export type Hh69Availability = {
   server_now: string;
   cohort: {

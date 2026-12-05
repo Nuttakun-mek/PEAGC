@@ -1,5 +1,5 @@
 import { hh69ErrorMessage, type Hh69Step } from "./errors";
-import { hh69WeekdayName } from "./series";
+import { hh69RoundEvery } from "./series";
 import type { Hh69Availability, Hh69AvailabilityRound, Hh69Cohort, Hh69ErrorCode, Hh69Settings } from "./types";
 import type { Hh69Field } from "./validation";
 
@@ -90,9 +90,9 @@ export function hh69RoundTime(round: Pick<Hh69AvailabilityRound, "ends_at" | "st
 }
 
 /** The name used in messages about one class group: "กลุ่มทุกวันจันทร์ · 17:30–19:00 น. (โค้ชเอก)". */
-export function hh69RoundLabel(round: Pick<Hh69AvailabilityRound, "coach" | "ends_at" | "starts_at">) {
+export function hh69RoundLabel(round: Pick<Hh69AvailabilityRound, "coach" | "ends_at" | "starts_at" | "weekdays">) {
   const coach = round.coach.trim();
-  return `กลุ่มทุก${hh69WeekdayName(round.starts_at)} · ${hh69RoundTime(round)}${coach ? ` (${coach})` : ""}`;
+  return `กลุ่ม${hh69RoundEvery(round)} · ${hh69RoundTime(round)}${coach ? ` (${coach})` : ""}`;
 }
 
 /** Bangkok calendar day of a round, "2026-12-20", for grouping the list by day. */

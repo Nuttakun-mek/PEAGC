@@ -206,8 +206,20 @@ export function Hh69CalendarLegend({ items }: { items: { kind: "selected" | "ses
 }
 
 /** Read-only calendar of one class group's sessions (numbered), opening on its first month. */
-export function Hh69SessionsCalendar({ endsAt, sessionCount, skipDates, startsAt }: { endsAt: string; sessionCount: number; skipDates: string[]; startsAt: string }) {
-  const sessions = hh69SeriesSessions({ ends_at: endsAt, starts_at: startsAt }, sessionCount, skipDates);
+export function Hh69SessionsCalendar({
+  endsAt,
+  sessionCount,
+  skipDates,
+  startsAt,
+  weekdays,
+}: {
+  endsAt: string;
+  sessionCount: number;
+  skipDates: string[];
+  startsAt: string;
+  weekdays?: number[];
+}) {
+  const sessions = hh69SeriesSessions({ ends_at: endsAt, starts_at: startsAt, weekdays }, sessionCount, skipDates);
   const today = hh69TodayInBangkok();
   const [month, setMonth] = useState(() => hh69MonthOf(sessions[0]?.date ?? today));
   const marks: Record<string, Hh69DayMark> = Object.fromEntries([

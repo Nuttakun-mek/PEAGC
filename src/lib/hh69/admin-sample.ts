@@ -78,13 +78,16 @@ export const hh69SampleCohorts: Hh69Cohort[] = [
   },
 ];
 
-/** Class groups: the first session of each (Sat, Sun, Wed and Thu; the Thu one meets the 31 Dec holiday). */
-const roundSpecs: Array<{ capacity: number; coach: string; day: string; end: string; id: string; isOpen?: boolean; start: string }> = [
+/**
+ * Class groups: the first session of each (Sat, Sun, Mon + Thu twice a week, and Thu; the Thursday
+ * ones meet the 31 Dec holiday).
+ */
+const roundSpecs: Array<{ capacity: number; coach: string; day: string; end: string; id: string; isOpen?: boolean; start: string; weekdays?: number[] }> = [
   { capacity: 5, coach: "โปรสมชาย", day: "2026-12-12", end: "10:00", id: "a1000000-0000-4000-8000-000000000001", start: "08:00" },
   { capacity: 6, coach: "โปรสมชาย", day: "2026-12-12", end: "12:00", id: "a1000000-0000-4000-8000-000000000002", start: "10:00" },
   { capacity: 8, coach: "โปรวิภา", day: "2026-12-13", end: "10:00", id: "a1000000-0000-4000-8000-000000000003", start: "08:00" },
   { capacity: 8, coach: "โปรวิภา", day: "2026-12-13", end: "12:00", id: "a1000000-0000-4000-8000-000000000004", start: "10:00" },
-  { capacity: 6, coach: "โปรสมชาย", day: "2026-12-16", end: "19:00", id: "a1000000-0000-4000-8000-000000000005", start: "17:00" },
+  { capacity: 6, coach: "โปรสมชาย", day: "2026-12-14", end: "19:00", id: "a1000000-0000-4000-8000-000000000005", start: "17:00", weekdays: [1, 4] },
   { capacity: 6, coach: "โปรวิภา", day: "2026-12-17", end: "19:00", id: "a1000000-0000-4000-8000-000000000006", isOpen: false, start: "17:00" },
 ];
 
@@ -153,6 +156,7 @@ function buildSample() {
     is_open: spec.isOpen ?? true,
     location: "สนามไดรฟ์ชมรมกอล์ฟ กฟภ. (งามวงศ์วาน)",
     starts_at: `${spec.day}T${spec.start}:00+07:00`,
+    weekdays: spec.weekdays ?? [],
   }));
 
   return { bookings, rounds };

@@ -1,5 +1,5 @@
 import type { Hh69PublicCohort } from "./public";
-import { hh69BangkokDate } from "./series";
+import { hh69BangkokDate, hh69BangkokWeekday } from "./series";
 import type { Hh69Availability, Hh69AvailabilityRound, Hh69Settings } from "./types";
 
 /**
@@ -72,7 +72,8 @@ export function hh69PublicSampleCohort(variant: Hh69PreviewVariant, nowMs: numbe
   };
 }
 
-type SampleRound = Omit<Hh69AvailabilityRound, "ends_at" | "starts_at"> & { day: number; end: string; start: string };
+/** `twice`: the group also meets 3 days after its weekday (e.g. Monday and Thursday). */
+type SampleRound = Omit<Hh69AvailabilityRound, "ends_at" | "starts_at" | "weekdays"> & { day: number; end: string; start: string; twice?: boolean };
 
 const sampleRounds: SampleRound[] = [
   { booked: 7, capacity: 8, coach: "โค้ชเอก", day: 7, end: "08:00", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b21", is_open: true, location: "สนามไดรฟ์ กฟภ. งามวงศ์วาน", start: "06:30" },
@@ -81,6 +82,7 @@ const sampleRounds: SampleRound[] = [
   { booked: 0, capacity: 6, coach: "โค้ชบี", day: 8, end: "09:30", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b24", is_open: false, location: "สนามไดรฟ์ กฟภ. งามวงศ์วาน", start: "08:00" },
   { booked: 5, capacity: 12, coach: "โค้ชซี", day: 10, end: "18:30", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b25", is_open: true, location: "สนามกอล์ฟ กฟภ. ลำลูกกา", start: "17:00" },
   { booked: 11, capacity: 12, coach: "โค้ชซี", day: 10, end: "20:00", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b26", is_open: true, location: "สนามกอล์ฟ กฟภ. ลำลูกกา", start: "18:30" },
+  { booked: 4, capacity: 10, coach: "โค้ชเอก", day: 9, end: "19:00", id: "0b6f3a1c-2d4e-4f5a-8b6c-7d8e9f0a1b27", is_open: true, location: "สนามไดรฟ์ กฟภ. งามวงศ์วาน", start: "17:30", twice: true },
 ];
 
 /**
@@ -93,11 +95,11 @@ export function hh69PublicSampleAvailability(cohort: Hh69PublicCohort, nowMs: nu
   const isOpen = cohort.mode === "open" || (cohort.mode === "auto" && nowMs >= openAt && nowMs < closeAt);
   const anchor = Date.parse(cohort.open_at ?? new Date(nowMs).toISOString());
 
-  const rounds = sampleRounds.map(({ day, end, start, ...round }) => ({
-    ...round,
-    ends_at: bangkokAt(anchor, day, end),
-    starts_at: bangkokAt(anchor, day, start),
-  }));
+  const rounds = sampleRounds.map(({ day, end, start, twice, ...round }) => {
+    const startsAt = bangkokAt(anchor, day, start);
+    const weekday = hh69BangkokWeekday(startsAt);
+    return { ...round, ends_at: bangkokAt(anchor, day, end), starts_at: startsAt, weekdays: twice ? [weekday, (weekday + 3) % 7] : [weekday] };
+  });
   if (isOpen) {
     for (let step = 1; step <= Math.min(Math.floor(tick / 2), 500); step += 1) {
       const round = rounds[step % rounds.length];

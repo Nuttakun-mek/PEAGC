@@ -8,7 +8,7 @@
 import { formatThaiDateLong } from "@/lib/display";
 
 import { hh69FormatConfirmedAt, hh69RoundTime } from "./public";
-import { hh69SessionDateList, hh69WeekdayName } from "./series";
+import { hh69RoundEvery, hh69SessionDateList } from "./series";
 import { HH69_NBSP, hh69WrapText } from "./wrap";
 
 /** One booked class group as step 5 keeps it. */
@@ -21,6 +21,8 @@ export type Hh69DoneImageItem = {
   starts_at: string;
   /** Bangkok date of every session (absent in records saved before weekly courses). */
   sessions?: string[];
+  /** Weekdays the group meets, 0 = Sunday (absent in records saved before groups had several days). */
+  weekdays?: number[];
 };
 
 export type Hh69DoneImageInput = {
@@ -194,7 +196,7 @@ export function hh69PaintDoneImage(canvas: Canvas, input: Hh69DoneImageInput, { 
     const dates = Array.isArray(item.sessions) && item.sessions.length ? item.sessions : null;
     y += 32;
     if (record.items.length > 1) text(`กลุ่มที่ ${index + 1}`, { color: COLOR.muted, size: 28, weight: 500, width, x });
-    text(dates ? `ทุก${hh69WeekdayName(item.starts_at)}` : formatThaiDateLong(item.starts_at), { size: 36, weight: 600, width, x });
+    text(dates ? hh69RoundEvery(item) : formatThaiDateLong(item.starts_at), { size: 36, weight: 600, width, x });
     text(hh69RoundTime(item), { lead: 1.35, size: 60, weight: 600, width, x });
     y += 6;
     if (dates) {

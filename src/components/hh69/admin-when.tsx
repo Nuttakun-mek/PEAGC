@@ -8,7 +8,18 @@ import { Hh69DatePicker, Hh69TimePicker, ValueInput } from "@/components/hh69/pi
 import { Hh69Required } from "@/components/hh69/admin-ui";
 import { fieldHint, fieldLabel } from "@/components/ui/styles";
 import { hh69MonthOf, hh69TodayInBangkok } from "@/lib/hh69/calendar";
-import { hh69IsDate, hh69RoundSessions, hh69RoundSkipped, hh69SessionDate, hh69WeekdayName } from "@/lib/hh69/series";
+import {
+  hh69BangkokWeekday,
+  hh69IsDate,
+  hh69PerWeekLabel,
+  hh69RoundEvery,
+  hh69RoundSessions,
+  hh69RoundSkipped,
+  hh69RoundWeekdays,
+  hh69SessionDate,
+  hh69WeekdayOrder,
+  hh69WeekdayShort,
+} from "@/lib/hh69/series";
 import {
   type Hh69Summary,
   hh69AddClock,
@@ -23,7 +34,7 @@ import {
 /**
  * The date and time parts of the sign-up admin forms, built on the calendar frame and the pickers:
  * the registration window, the no-class days, and when a class group meets (its first session
- * picked on a calendar that then shows every session of the course, numbered).
+ * picked on a calendar, the days of the week it meets, and every session of the course numbered).
  */
 
 const toneClass: Record<Hh69Summary["tone"] | "brand", string> = {
@@ -177,7 +188,7 @@ export function Hh69SkipDatesField({ defaultDates, disabled, max }: { defaultDat
           today={today}
         />
         <div className="min-w-0">
-          <p className="text-sm text-ink-muted">แตะวันที่ในปฏิทินเพื่อเพิ่ม แตะอีกครั้งเพื่อเอาออก กลุ่มที่ตรงกับวันงดเรียนจะเลื่อนไปเรียนสัปดาห์ถัดไป และจบช้าลงหนึ่งสัปดาห์</p>
+          <p className="text-sm text-ink-muted">แตะวันที่ในปฏิทินเพื่อเพิ่ม แตะอีกครั้งเพื่อเอาออก กลุ่มที่มีเรียนตรงกับวันงดเรียนจะงดวันนั้น แล้วเรียนต่อท้ายจนครบจำนวนครั้ง (จบช้าลง)</p>
           <p className="mt-3 text-sm font-semibold text-ink">
             วันงดเรียน <span className="tabular-nums">{dates.length}</span> วัน
           </p>
@@ -227,15 +238,22 @@ function groupFrom(date: string, start: string, end: string) {
   return { ends_at: `${date}T${to}:00+07:00`, starts_at: `${date}T${from}:00+07:00` };
 }
 
+/** Weekday (0 = Sunday) of a Bangkok date, or null. */
+function weekdayOf(date: string) {
+  return hh69IsDate(date) ? hh69BangkokWeekday(`${date}T12:00:00+07:00`) : null;
+}
+
 /**
- * When a class group meets (fields date, startTime, endTime): pick the first session on the
- * calendar, then the time; the calendar numbers every session of the course (1 … N, once a week,
- * no-class days crossed out) and the summary lists them.
+ * When a class group meets (fields date, startTime, endTime, weekdays): pick the first session on
+ * the calendar, the days of the week (the first session's day is always on; add more for twice a
+ * week, e.g. Monday and Thursday), then the time; the calendar numbers every session of the course
+ * (1 … N, no-class days crossed out) and the summary lists them.
  */
 export function Hh69GroupWhen({
   defaultDate,
   defaultEnd,
   defaultStart,
+  defaultWeekdays,
   disabled,
   sessionCount,
   skipDates,
@@ -243,6 +261,7 @@ export function Hh69GroupWhen({
   defaultDate: string;
   defaultEnd: string;
   defaultStart: string;
+  defaultWeekdays: readonly number[];
   disabled: boolean;
   sessionCount: number;
   skipDates: string[];
@@ -251,20 +270,25 @@ export function Hh69GroupWhen({
   const [date, setDate] = useState(defaultDate);
   const [start, setStart] = useState(defaultStart);
   const [end, setEnd] = useState(defaultEnd);
+  // Days ticked besides the first session's own day, which follows the date picked.
+  const [extraDays, setExtraDays] = useState(() => defaultWeekdays.filter((day) => day !== weekdayOf(defaultDate)));
   const [month, setMonth] = useState(() => hh69MonthOf(hh69IsDate(defaultDate) ? defaultDate : today));
 
   const startMin = hh69ClockMinutes(start);
   const endMin = hh69ClockMinutes(end);
   const backwards = startMin !== null && endMin !== null && endMin <= startMin;
-  const group = groupFrom(date, start, end);
+  const firstDay = weekdayOf(date);
+  const weekdays = hh69RoundWeekdays({ starts_at: hh69IsDate(date) ? `${date}T12:00:00+07:00` : "", weekdays: extraDays });
+  const base = groupFrom(date, start, end);
+  const group = base ? { ...base, weekdays } : null;
   const schedule = { session_count: sessionCount, skip_dates: skipDates };
   const sessions = group ? hh69RoundSessions(group, schedule) : [];
-  const sameWeekday = group ? hh69RoundSkipped(group, schedule) : [];
+  const skipped = group ? hh69RoundSkipped(group, schedule) : [];
   const marks: Record<string, Hh69DayMark> = Object.fromEntries([
     ...skipDates.map((skip) => [skip, { kind: "skip", label: "วันงดเรียน" }] as const),
     ...sessions.map((session) => [session.date, { kind: "session", label: `ครั้งที่ ${session.index}` }] as const),
   ]);
-  const weekday = hh69IsDate(date) ? hh69WeekdayName(`${date}T12:00:00+07:00`) : "";
+  const toggleDay = (day: number) => setExtraDays((current) => (current.includes(day) ? current.filter((item) => item !== day) : [...current, day]));
 
   return (
     <div className="grid gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
@@ -297,6 +321,41 @@ export function Hh69GroupWhen({
       </div>
 
       <div className="grid min-w-0 content-start gap-4">
+        <div className="min-w-0">
+          <p className={fieldLabel} id="hh69-group-days">
+            เรียนวันไหนบ้างในแต่ละสัปดาห์
+          </p>
+          <div aria-labelledby="hh69-group-days" className="mt-1.5 flex flex-wrap gap-1.5" role="group">
+            {hh69WeekdayOrder.map((day) => {
+              const first = day === firstDay;
+              const on = weekdays.includes(day);
+              return (
+                <button
+                  aria-pressed={on}
+                  className={`h-10 rounded-full border px-3 text-sm font-semibold transition disabled:cursor-not-allowed ${
+                    on ? "border-brand-600 bg-brand-600 text-white" : "border-line bg-white text-ink-muted hover:border-brand-600 hover:text-brand-600"
+                  } ${disabled ? "opacity-60" : ""}`}
+                  disabled={disabled || first}
+                  key={day}
+                  onClick={() => toggleDay(day)}
+                  title={first ? "วันของครั้งแรก" : undefined}
+                  type="button"
+                >
+                  {hh69WeekdayShort[day]}
+                </button>
+              );
+            })}
+          </div>
+          {weekdays.map((day) => (
+            <input key={day} name="weekdays" type="hidden" value={day} />
+          ))}
+          <span className={fieldHint}>
+            {firstDay === null
+              ? "แตะวันเรียนครั้งแรกในปฏิทินก่อน วันนั้นจะถูกเลือกให้เอง"
+              : "วันของครั้งแรกเลือกไว้ให้แล้ว เลือกวันเพิ่มถ้าเรียนมากกว่าสัปดาห์ละครั้ง เช่น จันทร์กับพฤหัสบดี (เวลาเดียวกันทุกวัน)"}
+          </span>
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="min-w-0">
             <span className={fieldLabel}>
@@ -356,12 +415,12 @@ export function Hh69GroupWhen({
           ) : !sessions.length ? (
             <p className="flex items-start gap-2 text-sm text-brand-700">
               <CalendarCheck2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-              แตะวันเรียนครั้งแรกในปฏิทิน ระบบจะนับให้ครบ {sessionCount} ครั้ง สัปดาห์ละครั้งในวันเดียวกัน
+              แตะวันเรียนครั้งแรกในปฏิทิน ระบบจะนับให้ครบ {sessionCount} ครั้ง ตามวันเรียนที่เลือก
             </p>
           ) : (
             <>
               <p className="text-lg font-semibold text-brand-700">
-                ทุก{weekday}
+                {group ? hh69RoundEvery(group) : ""}
                 {startMin !== null && endMin !== null ? (
                   <span className="tabular-nums">
                     {" "}
@@ -370,7 +429,7 @@ export function Hh69GroupWhen({
                 ) : null}
               </p>
               <p className="mt-0.5 text-sm text-ink">
-                เรียน <span className="font-semibold tabular-nums">{sessions.length}</span> ครั้ง
+                เรียน <span className="font-semibold tabular-nums">{sessions.length}</span> ครั้ง {hh69PerWeekLabel(weekdays.length)}
                 {startMin !== null && endMin !== null ? ` ครั้งละ ${hh69DurationLabel(endMin - startMin)}` : ""} · ครั้งแรก{" "}
                 <span className="font-medium">{hh69SessionDate(sessions[0].date, { year: true })}</span> · ครั้งสุดท้าย{" "}
                 <span className="font-medium">{hh69SessionDate(sessions[sessions.length - 1].date, { year: true })}</span>
@@ -385,9 +444,10 @@ export function Hh69GroupWhen({
                   </li>
                 ))}
               </ol>
-              {sameWeekday.length ? (
+              {skipped.length ? (
                 <p className="mt-2 text-xs text-danger">
-                  งดเรียน {sameWeekday.map((skip) => hh69SessionDate(skip, { year: true })).join(", ")} จึงจบช้าลง {sameWeekday.length} สัปดาห์
+                  งดเรียน {skipped.map((skip) => hh69SessionDate(skip, { year: true })).join(", ")}{" "}
+                  {weekdays.length > 1 ? `จึงเรียนต่อท้ายจนครบ ${sessionCount} ครั้ง` : `จึงจบช้าลง ${skipped.length} สัปดาห์`}
                 </p>
               ) : null}
             </>

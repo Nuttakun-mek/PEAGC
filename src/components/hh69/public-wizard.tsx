@@ -20,7 +20,7 @@ import {
   hh69ResolveBookingError,
   hh69RoundStatus,
 } from "@/lib/hh69/public";
-import { hh69RoundSessions, hh69Schedule } from "@/lib/hh69/series";
+import { hh69RoundSessions, hh69RoundWeekdays, hh69Schedule } from "@/lib/hh69/series";
 import type { Hh69Availability, Hh69AvailabilityRound, Hh69BookingResult } from "@/lib/hh69/types";
 import {
   HH69_EMPTY_DRAFT,
@@ -353,6 +353,7 @@ export function Hh69Wizard({
             roundId: item.roundId,
             sessions: round ? hh69RoundSessions(round, schedule).map((session) => session.date) : undefined,
             starts_at: round?.starts_at ?? result.confirmedAt,
+            weekdays: round ? hh69RoundWeekdays(round) : undefined,
           };
         }),
         name: `${check.value.first_name} ${check.value.last_name}${check.value.nickname ? ` (${check.value.nickname})` : ""}`,

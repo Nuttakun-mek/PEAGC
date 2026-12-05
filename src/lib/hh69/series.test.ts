@@ -5,8 +5,13 @@ import {
   hh69IsDate,
   hh69OrderRounds,
   hh69ParseSkipDates,
+  hh69PerWeekLabel,
+  hh69RoundDaysName,
+  hh69RoundEvery,
   hh69RoundSessions,
   hh69RoundSkipped,
+  hh69RoundWeekdays,
+  hh69RoundsPerWeek,
   hh69Schedule,
   hh69SeriesSessions,
   hh69SeriesSummary,
@@ -47,6 +52,70 @@ describe("hh69SeriesSessions", () => {
 
   it("returns nothing for a group with a broken time instead of looping", () => {
     expect(hh69SeriesSessions({ ends_at: "x", starts_at: "y" }, 8)).toEqual([]);
+  });
+});
+
+describe("groups meeting twice a week", () => {
+  // Monday 4 Jan 2027 16:30–17:30, every Monday and Thursday
+  const monThu = { ...monday, weekdays: [1, 4] };
+
+  it("runs 10 sessions on both days in 5 weeks, at the same time", () => {
+    const sessions = hh69RoundSessions(monThu, { session_count: 10, skip_dates: [] });
+    expect(sessions.map((s) => s.date)).toEqual([
+      "2027-01-04", "2027-01-07", "2027-01-11", "2027-01-14", "2027-01-18",
+      "2027-01-21", "2027-01-25", "2027-01-28", "2027-02-01", "2027-02-04",
+    ]);
+    expect(sessions[1].startsAt).toBe("2027-01-07T09:30:00.000Z");
+    expect(sessions[1].endsAt).toBe("2027-01-07T10:30:00.000Z");
+    expect(sessions.map((s) => s.index)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+
+  it("starts on the first session even when it is the later day of the week", () => {
+    // First session Thursday 7 Jan, then Monday 11 Jan
+    const thursday = { ends_at: "2027-01-07T10:30:00.000Z", starts_at: "2027-01-07T09:30:00.000Z", weekdays: [1, 4] };
+    expect(hh69SeriesSessions(thursday, 4).map((s) => s.date)).toEqual(["2027-01-07", "2027-01-11", "2027-01-14", "2027-01-18"]);
+  });
+
+  it("cancels a no-class day and meets once more at the end", () => {
+    const schedule = { session_count: 10, skip_dates: ["2027-01-14"] };
+    const sessions = hh69RoundSessions(monThu, schedule);
+    expect(sessions).toHaveLength(10);
+    expect(sessions.map((s) => s.date)).not.toContain("2027-01-14");
+    expect(sessions[9].date).toBe("2027-02-08");
+    expect(hh69RoundSkipped(monThu, schedule)).toEqual(["2027-01-14"]);
+  });
+
+  it("always counts the first session's own day, and ignores bad values", () => {
+    expect(hh69RoundWeekdays({ starts_at: monday.starts_at, weekdays: [] })).toEqual([1]);
+    expect(hh69RoundWeekdays({ starts_at: monday.starts_at })).toEqual([1]);
+    expect(hh69RoundWeekdays({ starts_at: monday.starts_at, weekdays: [4, 7, -1, 1.5, 4] })).toEqual([1, 4]);
+    // Monday first: Sunday sorts last
+    expect(hh69RoundWeekdays({ starts_at: monday.starts_at, weekdays: [0, 5] })).toEqual([1, 5, 0]);
+    // A group without weekdays still repeats weekly, exactly as before
+    expect(hh69SeriesSessions({ ...monday, weekdays: null }, 3).map((s) => s.date)).toEqual(["2027-01-04", "2027-01-11", "2027-01-18"]);
+  });
+
+  it("names the days", () => {
+    expect(hh69RoundEvery(monday)).toBe("ทุกวันจันทร์");
+    expect(hh69RoundEvery(monThu)).toBe("ทุกวันจันทร์และวันพฤหัสบดี");
+    expect(hh69RoundEvery({ ...tuesday, weekdays: [2, 5] })).toBe("ทุกวันอังคารและวันศุกร์");
+    expect(hh69RoundDaysName({ ...monday, weekdays: [1, 3, 5] })).toBe("วันจันทร์ วันพุธ และวันศุกร์");
+    expect(hh69RoundEvery({ ...monday, weekdays: [0, 1, 2, 3, 4, 5, 6] })).toBe("ทุกวัน");
+    expect(hh69PerWeekLabel(1)).toBe("สัปดาห์ละครั้ง");
+    expect(hh69PerWeekLabel(2)).toBe("สัปดาห์ละ 2 ครั้ง");
+    expect(hh69RoundsPerWeek([monThu, { ...tuesday, weekdays: [2, 5] }])).toBe(2);
+    expect(hh69RoundsPerWeek([monThu, monday])).toBeNull();
+    expect(hh69RoundsPerWeek([])).toBeNull();
+  });
+
+  it("lists Monday-only, then Monday and Thursday, then Tuesday groups", () => {
+    const rounds = [
+      { ...tuesday, id: "tue" },
+      { ...monThu, id: "mon-thu" },
+      { ...monday, id: "mon" },
+      { ...tuesday, id: "tue-fri", weekdays: [2, 5] },
+    ];
+    expect(hh69OrderRounds(rounds).map((r) => r.id)).toEqual(["mon", "mon-thu", "tue", "tue-fri"]);
   });
 });
 

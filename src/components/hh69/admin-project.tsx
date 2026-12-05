@@ -202,7 +202,7 @@ export function Hh69AdminNotices({
       ) : null}
       {schemaMissing ? (
         <StatusBanner className="mt-5" title="ฐานข้อมูลรับสมัครเรียนยังไม่พร้อม" tone="error">
-          ต้องรัน migration ของ schema hh69 ให้ครบ (ถึง 20261204120000 — วางไฟล์ supabase/snippets/apply-2026-12-03-hh69.sql ใน Supabase → SQL Editor
+          ต้องรัน migration ของ schema hh69 ให้ครบ (ถึง 20261205090000 — วางไฟล์ supabase/snippets/apply-2026-12-03-hh69.sql ใน Supabase → SQL Editor
           ได้ในครั้งเดียว) และเพิ่ม schema hh69 ใน Settings → API → Exposed schemas ก่อน จึงจะสร้างโครงการและรับสมัครได้
         </StatusBanner>
       ) : null}

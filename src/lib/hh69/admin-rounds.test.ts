@@ -25,8 +25,10 @@ describe("class groups in the admin", () => {
 
   it("names a group by weekday, time and first session", () => {
     expect(hh69AdminRoundLabel(round)).toBe("ทุกวันจันทร์ 16:30–17:30 น. (เริ่ม 4 ม.ค. 70)");
-    expect(hh69ScheduleLabel({ session_count: 10, skip_dates: ["2027-04-13"] })).toBe("เรียน 10 ครั้ง สัปดาห์ละครั้ง · งดเรียน 1 วัน");
-    expect(hh69ScheduleLabel({ session_count: 10, skip_dates: [] })).toBe("เรียน 10 ครั้ง สัปดาห์ละครั้ง");
+    expect(hh69AdminRoundLabel({ ...round, weekdays: [1, 4] })).toBe("ทุกวันจันทร์และวันพฤหัสบดี 16:30–17:30 น. (เริ่ม 4 ม.ค. 70)");
+    // How often is each group's own; the project line says only the number of sessions.
+    expect(hh69ScheduleLabel({ session_count: 10, skip_dates: ["2027-04-13"] })).toBe("เรียน 10 ครั้ง · งดเรียน 1 วัน");
+    expect(hh69ScheduleLabel({ session_count: 10, skip_dates: [] })).toBe("เรียน 10 ครั้ง");
   });
 
   it("speaks of groups, not rounds", () => {

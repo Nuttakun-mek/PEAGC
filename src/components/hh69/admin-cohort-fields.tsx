@@ -102,7 +102,8 @@ export function Hh69SessionCountField({ defaultValue, disabled }: { defaultValue
           {valid ? (
             <>
               ผู้สมัครเลือก <strong>กลุ่มเรียน</strong> 1 กลุ่ม แล้วมาเรียนวันและเวลาเดิมทุกสัปดาห์จนครบ{" "}
-              <strong className="tabular-nums">{count}</strong> ครั้ง (ประมาณ {count} สัปดาห์) ไม่ต้องจองทีละครั้ง
+              <strong className="tabular-nums">{count}</strong> ครั้ง ไม่ต้องจองทีละครั้ง (กลุ่มสัปดาห์ละครั้งใช้ประมาณ {count} สัปดาห์
+              {count > 1 ? ` กลุ่มสัปดาห์ละ 2 ครั้งประมาณ ${Math.ceil(count / 2)} สัปดาห์` : ""} ตั้งวันเรียนของแต่ละกลุ่มที่แท็บกลุ่มเรียน)
             </>
           ) : (
             `ใส่จำนวนครั้ง 1–${HH69_MAX_SESSION_COUNT}`

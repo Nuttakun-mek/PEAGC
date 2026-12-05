@@ -5,7 +5,7 @@ import { Hh69SessionsCalendar } from "@/components/hh69/calendar";
 import { formatPhone } from "@/lib/display";
 import { hh69FieldLabels, type Hh69Step } from "@/lib/hh69/errors";
 import { hh69RoundTime, hh69SeatsLeft } from "@/lib/hh69/public";
-import { type Hh69Schedule, hh69OrderRounds, hh69RoundSessions, hh69SeriesRange, hh69WeekdayName } from "@/lib/hh69/series";
+import { type Hh69Schedule, hh69OrderRounds, hh69RoundEvery, hh69RoundSessions, hh69SeriesRange } from "@/lib/hh69/series";
 import { hh69DateChip } from "@/lib/hh69/when";
 import type { Hh69Applicant, Hh69AvailabilityRound } from "@/lib/hh69/types";
 
@@ -64,7 +64,7 @@ export function Hh69ConfirmSummary({
             return (
               <li className="rounded-xl border border-brand-600/30 bg-brand-50 px-4 py-3" key={round.id}>
                 <p className="text-lg font-semibold text-ink">
-                  ทุก{hh69WeekdayName(round.starts_at)} · <span className="tabular-nums">{hh69RoundTime(round)}</span>
+                  {hh69RoundEvery(round)} · <span className="tabular-nums">{hh69RoundTime(round)}</span>
                 </p>
                 <p className="mt-0.5 flex items-center gap-1.5 text-sm text-ink-muted">
                   <UserCheck className="size-4 shrink-0" aria-hidden="true" />
@@ -95,7 +95,7 @@ export function Hh69ConfirmSummary({
                     ดูวันเรียนในปฏิทิน
                   </summary>
                   <div className="mt-1">
-                    <Hh69SessionsCalendar endsAt={round.ends_at} sessionCount={schedule.session_count} skipDates={schedule.skip_dates} startsAt={round.starts_at} />
+                    <Hh69SessionsCalendar endsAt={round.ends_at} sessionCount={schedule.session_count} skipDates={schedule.skip_dates} startsAt={round.starts_at} weekdays={round.weekdays} />
                   </div>
                 </details>
                 <p className="mt-1 text-sm font-medium tabular-nums text-ink-muted">ตอนนี้เหลือ {hh69SeatsLeft(round)} ที่</p>

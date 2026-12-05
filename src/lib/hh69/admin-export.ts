@@ -4,7 +4,7 @@
  */
 
 import { hh69BangkokClock, hh69BangkokDate, hh69BangkokStamp } from "./admin";
-import { HH69_DEFAULT_SESSION_COUNT, type Hh69Schedule, hh69OrderRounds, hh69RoundSessions, hh69WeekdayName } from "./series";
+import { HH69_DEFAULT_SESSION_COUNT, type Hh69Schedule, hh69OrderRounds, hh69RoundDaysName, hh69RoundSessions } from "./series";
 import type { Hh69Booking, Hh69Round } from "./types";
 
 /** Stored digits → "081-234-5678" (mobile) or "02-123-4567" (Bangkok landline); anything else as stored. */
@@ -80,7 +80,7 @@ export function hh69BookingStatusLabel(row: Pick<Hh69Booking, "anonymized_at" | 
  * "เรียนครั้งแรก" is the group's first session; the weekday and every session date are at the end.
  */
 export function hh69BookingRows(
-  rounds: Pick<Hh69Round, "coach" | "ends_at" | "id" | "location" | "starts_at">[],
+  rounds: Pick<Hh69Round, "coach" | "ends_at" | "id" | "location" | "starts_at" | "weekdays">[],
   bookings: ExportBooking[],
   schedule: Hh69Schedule = DEFAULT_SCHEDULE,
 ) {
@@ -110,7 +110,7 @@ export function hh69BookingRows(
       row.cancel_reason ?? "",
       row.terms_version,
       hh69BangkokStamp(row.consented_at),
-      round ? hh69WeekdayName(round.starts_at) : "",
+      round ? hh69RoundDaysName(round) : "",
       round ? sessions.length : "",
       sessions.map((session) => session.date).join(", "),
     ];
@@ -134,14 +134,14 @@ export const hh69GroupHeader = [
 
 /** One row per class group, Monday first then by time: seats and every session date. */
 export function hh69GroupRows(
-  rounds: Pick<Hh69Round, "booked" | "capacity" | "coach" | "ends_at" | "id" | "is_open" | "location" | "starts_at">[],
+  rounds: Pick<Hh69Round, "booked" | "capacity" | "coach" | "ends_at" | "id" | "is_open" | "location" | "starts_at" | "weekdays">[],
   schedule: Hh69Schedule = DEFAULT_SCHEDULE,
 ) {
   return hh69OrderRounds(rounds).map((round) => {
     const sessions = hh69RoundSessions(round, schedule);
     const status = !round.is_open ? "ปิดรับ" : round.booked >= round.capacity ? "เต็ม" : "เปิดรับ";
     return [
-      hh69WeekdayName(round.starts_at),
+      hh69RoundDaysName(round),
       `${hh69BangkokClock(round.starts_at)}-${hh69BangkokClock(round.ends_at)}`,
       sessions[0]?.date ?? hh69BangkokDate(round.starts_at),
       sessions.at(-1)?.date ?? "",

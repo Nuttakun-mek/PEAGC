@@ -13,7 +13,7 @@
 
 import type { StatusTone } from "@/lib/status";
 
-import { HH69_MAX_SESSION_COUNT, HH69_MAX_SKIP_DATES, type Hh69Schedule, hh69BangkokDate as seriesDate, hh69SessionDate, hh69WeekdayName } from "./series";
+import { HH69_MAX_SESSION_COUNT, HH69_MAX_SKIP_DATES, type Hh69Schedule, hh69BangkokDate as seriesDate, hh69RoundEvery, hh69SessionDate } from "./series";
 import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69RegMode, type Hh69Round, hh69CohortPath } from "./types";
 
 // ---------- tabs and links ----------
@@ -235,16 +235,19 @@ export function hh69AddDays(value: string, days: number) {
   return ms === null ? null : hh69ToBangkokIso(ms + days * DAY_MS);
 }
 
-/** A class group by its weekly slot: "ทุกวันจันทร์ 16:30–17:30 น. (เริ่ม 5 ม.ค. 70)". */
-export function hh69AdminRoundLabel(round: Pick<Hh69Round, "ends_at" | "starts_at">) {
+/** A class group by its weekly slot: "ทุกวันจันทร์และวันพฤหัสบดี 16:30–17:30 น. (เริ่ม 5 ม.ค. 70)". */
+export function hh69AdminRoundLabel(round: Pick<Hh69Round, "ends_at" | "starts_at" | "weekdays">) {
   const time = `${hh69BangkokClock(round.starts_at)}–${hh69BangkokClock(round.ends_at)} น.`;
-  return `ทุก${hh69WeekdayName(round.starts_at)} ${time} (เริ่ม ${hh69SessionDate(seriesDate(round.starts_at), { year: true })})`;
+  return `${hh69RoundEvery(round)} ${time} (เริ่ม ${hh69SessionDate(seriesDate(round.starts_at), { year: true })})`;
 }
 
-/** "เรียน 10 ครั้ง สัปดาห์ละครั้ง · งดเรียน 2 วัน", for the cohort summary line. */
+/**
+ * "เรียน 10 ครั้ง · งดเรียน 2 วัน", for the cohort summary line. How many times a week belongs to
+ * each class group (once, or twice such as Monday and Thursday), so it is not part of it.
+ */
 export function hh69ScheduleLabel(schedule: Hh69Schedule) {
   const skips = schedule.skip_dates.length ? ` · งดเรียน ${schedule.skip_dates.length} วัน` : "";
-  return `เรียน ${schedule.session_count} ครั้ง สัปดาห์ละครั้ง${skips}`;
+  return `เรียน ${schedule.session_count} ครั้ง${skips}`;
 }
 
 /** Milliseconds now; kept out of component bodies so render stays pure for the linter. */
@@ -342,7 +345,7 @@ export function hh69ApplicantName(row: Pick<Hh69Booking, "first_name" | "last_na
 
 // ---------- class groups (rounds) ----------
 
-export type Hh69RoundInsert = Pick<Hh69Round, "capacity" | "coach" | "cohort_id" | "ends_at" | "is_open" | "location" | "starts_at">;
+export type Hh69RoundInsert = Pick<Hh69Round, "capacity" | "coach" | "cohort_id" | "ends_at" | "is_open" | "location" | "starts_at"> & { weekdays: number[] };
 
 export const HH69_MIN_CAPACITY = 1;
 export const HH69_MAX_CAPACITY = 60;

@@ -9,7 +9,17 @@ import { Hh69SessionsCalendar } from "@/components/hh69/calendar";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonPrimary, card, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { HH69_MAX_CAPACITY, HH69_MIN_CAPACITY, hh69AdminRoundLabel, hh69BangkokClock, hh69BangkokDate, hh69SeatPercent } from "@/lib/hh69/admin";
-import { type Hh69Schedule, hh69OrderRounds, hh69RoundSessions, hh69RoundSkipped, hh69SeriesSummary, hh69SessionDate, hh69WeekdayName } from "@/lib/hh69/series";
+import {
+  type Hh69Schedule,
+  hh69OrderRounds,
+  hh69PerWeekLabel,
+  hh69RoundEvery,
+  hh69RoundSessions,
+  hh69RoundSkipped,
+  hh69RoundWeekdays,
+  hh69SeriesSummary,
+  hh69SessionDate,
+} from "@/lib/hh69/series";
 import type { Hh69Round } from "@/lib/hh69/types";
 import { appIcons } from "@/lib/icons";
 
@@ -113,6 +123,7 @@ function GroupForm({
         defaultDate={round ? hh69BangkokDate(round.starts_at) : ""}
         defaultEnd={round ? hh69BangkokClock(round.ends_at) : ""}
         defaultStart={round ? hh69BangkokClock(round.starts_at) : ""}
+        defaultWeekdays={round ? hh69RoundWeekdays(round) : []}
         disabled={disabled}
         sessionCount={schedule.session_count}
         skipDates={schedule.skip_dates}
@@ -165,8 +176,9 @@ export function Hh69AdminRounds({
       <p className={`${card} flex items-start gap-3 text-sm text-ink`}>
         <CalendarDays aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-brand-600" />
         <span>
-          โครงการนี้เรียน <strong className="tabular-nums">{schedule.session_count}</strong> ครั้ง สัปดาห์ละครั้ง · <strong>กลุ่มเรียน</strong> 1 กลุ่ม =
-          วันและเวลาที่มาเรียนทุกสัปดาห์ เช่น &quot;ทุกวันจันทร์ 17:00–18:30 น.&quot; ผู้สมัครเลือกกลุ่ม แล้วได้ที่นั่งครบทั้ง {schedule.session_count} ครั้ง
+          โครงการนี้เรียน <strong className="tabular-nums">{schedule.session_count}</strong> ครั้ง · <strong>กลุ่มเรียน</strong> 1 กลุ่ม = วันและเวลาที่มาเรียนทุกสัปดาห์
+          เช่น &quot;ทุกวันจันทร์ 17:00–18:30 น.&quot; (สัปดาห์ละครั้ง) หรือ &quot;ทุกวันจันทร์และวันพฤหัสบดี&quot; (สัปดาห์ละ 2 ครั้ง จบเร็วขึ้นครึ่งหนึ่ง)
+          ผู้สมัครเลือกกลุ่ม แล้วได้ที่นั่งครบทั้ง {schedule.session_count} ครั้ง
           {schedule.skip_dates.length ? ` · มีวันงดเรียน ${schedule.skip_dates.length} วัน (ตั้งที่แท็บตั้งค่าโครงการ)` : ""}
         </span>
       </p>
@@ -191,14 +203,16 @@ export function Hh69AdminRounds({
                     <div className="min-w-0">
                       <p className="flex flex-wrap items-center gap-2">
                         <span className="text-base font-semibold text-ink">
-                          ทุก{hh69WeekdayName(round.starts_at)} ·{" "}
+                          {hh69RoundEvery(round)} ·{" "}
                           <span className="tabular-nums">
                             {hh69BangkokClock(round.starts_at)}–{hh69BangkokClock(round.ends_at)} น.
                           </span>
                         </span>
                         <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
                       </p>
-                      <p className="mt-0.5 text-sm tabular-nums text-ink">{hh69SeriesSummary(sessions)}</p>
+                      <p className="mt-0.5 text-sm tabular-nums text-ink">
+                        {hh69PerWeekLabel(hh69RoundWeekdays(round).length)} · {hh69SeriesSummary(sessions)}
+                      </p>
                       {skipped.length ? (
                         <p className="text-xs text-danger">งดเรียน {skipped.map((date) => hh69SessionDate(date, { year: true })).join(", ")}</p>
                       ) : null}
@@ -224,7 +238,13 @@ export function Hh69AdminRounds({
                         ปฏิทินวันเรียน
                       </summary>
                       <div className="mt-3">
-                        <Hh69SessionsCalendar endsAt={round.ends_at} sessionCount={schedule.session_count} skipDates={schedule.skip_dates} startsAt={round.starts_at} />
+                        <Hh69SessionsCalendar
+                          endsAt={round.ends_at}
+                          sessionCount={schedule.session_count}
+                          skipDates={schedule.skip_dates}
+                          startsAt={round.starts_at}
+                          weekdays={round.weekdays}
+                        />
                       </div>
                     </details>
                     <details className="open:basis-full">

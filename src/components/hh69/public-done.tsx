@@ -7,7 +7,7 @@ import { buttonClass } from "@/components/ui/styles";
 import { formatThaiDateLong } from "@/lib/display";
 import { type Hh69DoneImageInput, hh69PaintDoneImage } from "@/lib/hh69/done-image";
 import { hh69FormatConfirmedAt, hh69RoundTime } from "@/lib/hh69/public";
-import { hh69SessionsText, hh69WeekdayName } from "@/lib/hh69/series";
+import { hh69RoundEvery, hh69SessionsText } from "@/lib/hh69/series";
 
 export type Hh69DoneItem = {
   capacity: number;
@@ -19,6 +19,8 @@ export type Hh69DoneItem = {
   starts_at: string;
   /** Bangkok date of every session of the group (absent in records saved before weekly courses). */
   sessions?: string[];
+  /** Weekdays the group meets, 0 = Sunday (absent in records saved before groups had several days). */
+  weekdays?: number[];
 };
 
 /** What step 5 shows, also kept in localStorage so a reload still shows the booking ref. */
@@ -37,9 +39,14 @@ function weeklyDates(item: Hh69DoneItem) {
   return Array.isArray(item.sessions) && item.sessions.length ? item.sessions.map((date) => ({ date })) : null;
 }
 
-/** "ทุกวันจันทร์ 16:30–17:30 น." for a class group ("จันทร์ 5 มกราคม 2570 16:30–17:30 น." for an old saved record). */
+/** "ทุกวันจันทร์และวันพฤหัสบดี" for a class group ("จันทร์ 5 มกราคม 2570" for an old saved record). */
+function itemDays(item: Hh69DoneItem) {
+  return weeklyDates(item) ? hh69RoundEvery(item) : formatThaiDateLong(item.starts_at);
+}
+
+/** "ทุกวันจันทร์ 16:30–17:30 น.". */
 function itemWhen(item: Hh69DoneItem) {
-  return `${weeklyDates(item) ? `ทุก${hh69WeekdayName(item.starts_at)}` : formatThaiDateLong(item.starts_at)} ${hh69RoundTime(item)}`;
+  return `${itemDays(item)} ${hh69RoundTime(item)}`;
 }
 
 export function hh69DoneText(record: Hh69DoneRecord, pageTitle: string) {
@@ -174,7 +181,7 @@ export function Hh69Done({
           const dates = weeklyDates(item);
           return (
             <li className="rounded-lg border border-line bg-white px-4 py-3" key={item.roundId}>
-              <p className="text-base font-semibold text-ink">{dates ? `ทุก${hh69WeekdayName(item.starts_at)}` : formatThaiDateLong(item.starts_at)}</p>
+              <p className="text-base font-semibold text-ink">{itemDays(item)}</p>
               <p className="text-h3 font-semibold tabular-nums text-ink">{hh69RoundTime(item)}</p>
               {dates ? (
                 <p className="flex items-start gap-1.5 text-sm text-ink">
