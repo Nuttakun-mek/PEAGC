@@ -62,6 +62,37 @@ npm run dev
 
 Open [http://localhost:3555](http://localhost:3555).
 
+## Tests
+
+| Command | What it checks | Where it runs | Writes data? |
+|---|---|---|---|
+| `npm test` | Unit tests (Vitest, `src/**/*.test.ts`) | Local | No |
+| `npm run test:smoke` | Live site: public pages, login redirects, the deployed commit, and admin pages behind login | Production (`SMOKE_BASE_URL`, default `https://peagc.vercel.app`) | No (signs in and opens pages only) |
+| `npm run test:e2e` | Sign-up → staff approval → member number PEAGC-0100 → link to the earlier hh69 lesson application → entitlement history (staff and member views) | Local Supabase only | Yes, local only |
+
+**Smoke test after each deploy.** `.github/workflows/smoke.yml` runs on every push to `main`. It
+waits until `/api/version` on production reports that commit (a branch push creates a separate
+preview deployment, so the Vercel commit status alone is not enough), then runs the smoke test.
+Admin pages need these repository secrets (GitHub → Settings → Secrets and variables → Actions):
+
+- `SMOKE_ADMIN_EMAIL`, `SMOKE_ADMIN_PASSWORD`: a dedicated test admin, used for nothing else.
+  Without them only the public checks run.
+- Optional repository variable `SMOKE_ENROLL_SLUG`: a published hh69 project, to check its sign-up page.
+
+**E2E flow (local only).** It refuses to run unless the Supabase API and the database are on
+this machine (`e2e/support/local-env.ts`), so it can never touch UAT or production.
+
+```bash
+npx supabase start                 # local stack (Docker)
+npx supabase migration up --local  # bring the local schema up to date
+npm run test:e2e                   # builds into .next-e2e with local keys, then runs the flow
+```
+
+The flow creates its own club ("E2E"), an admin, and an hh69 application, and removes them at the
+start of the next run. It needs a local database with no other active club. If Playwright's own
+Chromium cannot start on your machine, point `PW_CHROMIUM_EXECUTABLE` at a Chromium or headless
+shell binary.
+
 ## Project Files
 
 - `src/app/page.tsx` - PEAGC dashboard shell

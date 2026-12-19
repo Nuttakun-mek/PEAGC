@@ -1,0 +1,111 @@
+import { createClient } from "@supabase/supabase-js";
+import pg from "pg";
+
+import { localStack } from "./local-env";
+
+/** Everything the flow creates is tagged so it can be removed without touching other local data. */
+export const E2E = {
+  clubName: "ชมรมทดสอบ E2E",
+  clubShortName: "E2E",
+  cohortSlug: "e2e-half-half",
+  cohortTitle: "E2E โครงการกอล์ฟคนละครึ่ง",
+  emailDomain: "peagc.test",
+  sessionCount: 10,
+};
+
+export async function withDb<T>(fn: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: localStack().dbUrl });
+  await client.connect();
+  try {
+    return await fn(client);
+  } finally {
+    await client.end();
+  }
+}
+
+/**
+ * Removes what earlier runs created. lesson_entitlement_events is append-only, so its guard
+ * trigger is switched off for this delete only — allowed here because localStack() refused any
+ * database that is not on this machine.
+ */
+export async function cleanup(client: pg.Client) {
+  await client.query("begin");
+  try {
+    const club = (await client.query<{ id: string }>("select id from public.clubs where short_name = $1", [E2E.clubShortName])).rows[0]?.id;
+    const users = (await client.query<{ id: string }>("select id from auth.users where email like $1", [`e2e-%@${E2E.emailDomain}`])).rows.map((row) => row.id);
+    if (club) {
+      await client.query("alter table public.lesson_entitlement_events disable trigger lesson_entitlement_events_append_only");
+      await client.query("delete from public.lesson_entitlement_events where club_id = $1", [club]);
+      await client.query("alter table public.lesson_entitlement_events enable trigger lesson_entitlement_events_append_only");
+      await client.query("delete from public.audit_logs where club_id = $1", [club]);
+      await client.query("delete from public.members where club_id = $1", [club]);
+      await client.query("delete from public.member_code_reservations where club_id = $1", [club]);
+    }
+    await client.query("delete from hh69.bookings where cohort_id in (select id from hh69.cohorts where slug = $1)", [E2E.cohortSlug]);
+    await client.query("delete from hh69.rounds where cohort_id in (select id from hh69.cohorts where slug = $1)", [E2E.cohortSlug]);
+    await client.query("delete from hh69.cohorts where slug = $1", [E2E.cohortSlug]);
+    if (users.length) {
+      await client.query("delete from public.audit_logs where actor_user_id = any($1::uuid[])", [users]);
+      await client.query("delete from auth.users where id = any($1::uuid[])", [users]);
+    }
+    await client.query("commit");
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  }
+}
+
+export type Applicant = { email: string; employeeCode: string; firstName: string; lastName: string; nickname: string; password: string; phone: string };
+
+/** The test club, an admin, and one hh69 lesson application made before the applicant was a member. */
+export async function seed(client: pg.Client, applicant: Applicant) {
+  const others = await client.query<{ n: number }>(
+    "select count(*)::int as n from public.clubs where status = 'active' and archived_at is null and short_name <> $1",
+    [E2E.clubShortName],
+  );
+  if (others.rows[0].n > 0) {
+    throw new Error("The local database has other active clubs. The sign-up form joins the first active club, so this flow needs a dedicated local database.");
+  }
+
+  let clubId = (await client.query<{ id: string }>("select id from public.clubs where short_name = $1", [E2E.clubShortName])).rows[0]?.id;
+  if (!clubId) {
+    clubId = (await client.query<{ id: string }>("insert into public.clubs (name, short_name) values ($1, $2) returning id", [E2E.clubName, E2E.clubShortName])).rows[0].id;
+  }
+  await client.query(
+    "insert into public.member_types (club_id, name) select $1, 'สมาชิก' where not exists (select 1 from public.member_types where club_id = $1 and name = 'สมาชิก')",
+    [clubId],
+  );
+
+  const cohortId = (
+    await client.query<{ id: string }>(
+      "insert into hh69.cohorts (club_id, title, slug, session_count, is_published) values ($1, $2, $3, $4, true) returning id",
+      [clubId, E2E.cohortTitle, E2E.cohortSlug, E2E.sessionCount],
+    )
+  ).rows[0].id;
+  const roundId = (
+    await client.query<{ id: string }>(
+      "insert into hh69.rounds (cohort_id, starts_at, ends_at, coach, capacity) values ($1, now() + interval '7 days', now() + interval '7 days 1 hour', 'โค้ชทดสอบ', 2) returning id",
+      [cohortId],
+    )
+  ).rows[0].id;
+  // Written the way the hh69 form stores it: spaced phone, employee ID with a stray space.
+  await client.query(
+    "insert into hh69.bookings (ref, cohort_id, round_id, emp_id, first_name, last_name, nickname, phone, member_no, terms_version, consented_at) values ($1, $2, $3, $4, $5, $6, $7, $8, '55555', 1, now())",
+    [`E2E-${Date.now()}`, cohortId, roundId, ` ${applicant.employeeCode}`, applicant.firstName, applicant.lastName, applicant.nickname, applicant.phone.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3")],
+  );
+
+  return { clubId };
+}
+
+/** Admin login for the flow, created through the local Auth API. */
+export async function createAdmin(client: pg.Client, clubId: string) {
+  const stack = localStack();
+  const auth = createClient(stack.apiUrl, stack.secretKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const email = `e2e-admin-${Date.now()}@${E2E.emailDomain}`;
+  const password = `E2e-${Math.random().toString(36).slice(2)}-Admin!`;
+  const { data, error } = await auth.auth.admin.createUser({ email, email_confirm: true, password });
+  if (error || !data.user) throw new Error(`Could not create the E2E admin: ${error?.message}`);
+  await client.query("insert into public.profiles (id, display_name) values ($1, 'ผู้ดูแลทดสอบ E2E') on conflict (id) do nothing", [data.user.id]);
+  await client.query("insert into public.user_roles (club_id, user_id, role_key) values ($1, $2, 'club_admin')", [clubId, data.user.id]);
+  return { email, password };
+}

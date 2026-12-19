@@ -10,7 +10,9 @@
     "typecheck": "tsc --noEmit",
     "seed:e2e": "node scripts/seed-e2e-members.mjs",
     "verify:e2e": "node scripts/verify-e2e.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:smoke": "playwright test -c playwright.smoke.config.ts",
+    "test:e2e": "playwright test -c playwright.e2e.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.3.0",
@@ -28,13 +30,16 @@
     "zod": "4.4.3"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.2.10",
+    "pg": "^8.23.1",
     "supabase": "2.109.1",
     "tailwindcss": "^4",
     "typescript": "^5",

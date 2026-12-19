@@ -1,0 +1,60 @@
+name: Smoke test (production)
+
+# After every push to main: wait until peagc.vercel.app serves that commit (a branch push makes a
+# separate preview deployment, so the Vercel commit status alone is not enough), then open the
+# public and admin pages read-only. Admin pages need the repository secrets SMOKE_ADMIN_EMAIL and
+# SMOKE_ADMIN_PASSWORD (a dedicated test admin); without them only the public checks run.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: smoke-production
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SMOKE_BASE_URL: https://peagc.vercel.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      - name: Wait for production to serve this commit
+        if: github.event_name == 'push'
+        run: |
+          for attempt in $(seq 1 45); do
+            served=$(curl -fsS "$SMOKE_BASE_URL/api/version" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{process.stdout.write(JSON.parse(s).commit||"")}catch{}})' || true)
+            echo "attempt $attempt: production serves ${served:-unknown}, waiting for $GITHUB_SHA"
+            if [ "$served" = "$GITHUB_SHA" ]; then exit 0; fi
+            sleep 20
+          done
+          echo "Production did not serve $GITHUB_SHA within 15 minutes"
+          exit 1
+
+      - name: Smoke test
+        run: npm run test:smoke
+        env:
+          SMOKE_EXPECT_COMMIT: ${{ github.event_name == 'push' && github.sha || '' }}
+          SMOKE_ADMIN_EMAIL: ${{ secrets.SMOKE_ADMIN_EMAIL }}
+          SMOKE_ADMIN_PASSWORD: ${{ secrets.SMOKE_ADMIN_PASSWORD }}
+          SMOKE_ENROLL_SLUG: ${{ vars.SMOKE_ENROLL_SLUG }}
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: smoke-report
+          path: playwright-report
+          retention-days: 7

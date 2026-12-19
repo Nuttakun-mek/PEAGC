@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+
+import { watchPageErrors } from "./watch";
+
+/** Public pages and login redirects of the live site. Read-only. */
+
+const pages = [
+  { heading: "เข้าสู่ระบบ", path: "/login" },
+  { heading: "สมัครสมาชิก", path: "/login?mode=signup" },
+  { heading: "ลืมรหัสผ่าน", path: "/forgot-password" },
+  { heading: "ประกาศความเป็นส่วนตัว", path: "/privacy" },
+];
+
+for (const { heading, path } of pages) {
+  test(`${path} loads`, async ({ page }) => {
+    const errors = watchPageErrors(page);
+    const response = await page.goto(path);
+    expect(response?.status()).toBe(200);
+    await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
+    await expect(page.getByText("เกิดข้อผิดพลาดชั่วคราว")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const path of ["/member", "/profile", "/admin", "/admin/members"]) {
+  test(`${path} sends visitors to login`, async ({ page }) => {
+    await page.goto(path);
+    await expect(page).toHaveURL(/\/login(\?|$)/);
+  });
+}
+
+test("the deployment reports the expected commit", async ({ request }) => {
+  const expected = process.env.SMOKE_EXPECT_COMMIT;
+  test.skip(!expected, "SMOKE_EXPECT_COMMIT is set by the post-deploy workflow");
+  const response = await request.get("/api/version");
+  expect(response.ok()).toBe(true);
+  expect((await response.json()).commit).toBe(expected);
+});
+
+test("the lesson sign-up page loads", async ({ page }) => {
+  const slug = process.env.SMOKE_ENROLL_SLUG;
+  test.skip(!slug, "Set SMOKE_ENROLL_SLUG to a published hh69 project");
+  const errors = watchPageErrors(page);
+  const response = await page.goto(`/enroll/${slug}`);
+  expect(response?.status()).toBe(200);
+  expect(errors).toEqual([]);
+});

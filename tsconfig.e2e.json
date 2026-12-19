@@ -1,0 +1,6 @@
+{
+  "//": "Used only by the local E2E build (PEAGC_DIST_DIR=.next-e2e, see next.config.ts) so that build never rewrites tsconfig.json.",
+  "extends": "./tsconfig.json",
+  "include": ["next-env.d.ts", "src/**/*.ts", "src/**/*.tsx", ".next-e2e/types/**/*.ts", ".next-e2e/dev/types/**/*.ts"],
+  "exclude": ["node_modules", ".next", ".worktrees", "e2e", "playwright.*.config.ts"]
+}

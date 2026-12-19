@@ -10,3 +10,4 @@ tsconfig.tsbuildinfo
 supabase/.temp
 test-data-backup-*.json
 .private
+.next-e2e

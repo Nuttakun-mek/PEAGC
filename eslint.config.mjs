@@ -9,6 +9,9 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    // Local E2E build output and git worktrees of other branches.
+    ".next-e2e/**",
+    ".worktrees/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

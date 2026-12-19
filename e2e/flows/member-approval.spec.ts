@@ -1,0 +1,138 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { type Applicant, cleanup, createAdmin, E2E, seed, withDb } from "../support/local-db";
+
+/**
+ * Sign-up → staff approval → member number PEAGC-0100 → the hh69 lesson application made before
+ * membership is linked to the member → entitlement history for staff and for the member.
+ * Local database only (see e2e/support/local-env.ts).
+ */
+
+const stamp = String(Date.now()).slice(-8);
+const applicant: Applicant = {
+  email: `e2e-member-${stamp}@${E2E.emailDomain}`,
+  employeeCode: `E2E${stamp}`,
+  firstName: "ทดสอบ",
+  lastName: "ระบบอัตโนมัติ",
+  nickname: "เทส",
+  password: `Member-${stamp}-Pass`,
+  phone: `08${stamp}`,
+};
+
+let admin: { email: string; password: string };
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async ({ request }) => {
+  await withDb(async (db) => {
+    await cleanup(db);
+    const { clubId } = await seed(db, applicant);
+    admin = await createAdmin(db, clubId);
+  });
+  // The dev server compiles each route on its first visit (20 s and more here); do that up front
+  // so the flow's own navigations are not timed against compilation.
+  for (const path of ["/login", "/profile", "/member", "/member/lessons", "/admin", "/admin/members", "/admin/members/00000000-0000-0000-0000-000000000000"]) {
+    await request.get(path, { maxRedirects: 0, timeout: 180_000 }).catch(() => undefined);
+  }
+});
+
+async function signIn(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await page.locator('form input[name="email"]').fill(email);
+  await page.locator('form input[name="password"]').fill(password);
+  await page.getByRole("button", { exact: true, name: "เข้าสู่ระบบ" }).click();
+}
+
+async function memberRow() {
+  return withDb(async (db) => {
+    const { rows } = await db.query<{ id: string; member_code: string | null; status: string }>(
+      "select id, member_code, status from public.members where email = $1",
+      [applicant.email],
+    );
+    return rows[0];
+  });
+}
+
+test("applicant signs up and sends the membership application", async ({ page }) => {
+  page.on("console", (message) => {
+    if (/fast refresh|full reload|hydrat/i.test(message.text())) console.log(`[browser] ${message.text().slice(0, 200)}`);
+  });
+  await page.goto("/login?mode=signup");
+  await page.locator('form input[name="email"]').fill(applicant.email);
+  await page.locator('form input[name="password"]').fill(applicant.password);
+  await page.locator('form input[name="confirmPassword"]').fill(applicant.password);
+  await page.getByRole("button", { name: "สมัครสมาชิก" }).click();
+  await expect(page).toHaveURL(/\/profile/, { timeout: 90_000 });
+  // The first visit compiles the page in dev; type only once it has loaded and hydrated.
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByRole("heading", { level: 1, name: "สมัครสมาชิก" })).toBeVisible();
+
+  const fields: Array<[string, string]> = [
+    ["firstName", applicant.firstName],
+    ["lastName", applicant.lastName],
+    ["nickname", applicant.nickname],
+    ["phone", applicant.phone],
+    ["lineId", `line-${stamp}`],
+    ["employeeCode", applicant.employeeCode],
+  ];
+  for (const [name, value] of fields) await page.locator(`input[name="${name}"]`).fill(value);
+  await page.locator('input[name="pdpaConsent"]').check();
+  // Everything typed is still there when the form is sent.
+  for (const [name, value] of fields) await expect(page.locator(`input[name="${name}"]`)).toHaveValue(value);
+  // The status banner strips ?status= right after arrival, so wait for the navigation itself.
+  // Not in the association list, so the application waits for staff.
+  await Promise.all([
+    page.waitForURL(/\/member\?status=pending-review/, { timeout: 120_000 }),
+    page.getByRole("button", { name: "สมัครสมาชิก" }).click(),
+  ]);
+  const row = await memberRow();
+  expect(row.status).toBe("pending_verification");
+  expect(row.member_code).toBeNull();
+});
+
+test("staff approve: the member gets PEAGC-0100 and the lesson application is linked", async ({ page }) => {
+  const row = await memberRow();
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+
+  await page.goto(`/admin/members?member=${row.id}`);
+  await Promise.all([
+    page.waitForURL(/status=approved/, { timeout: 120_000 }),
+    page.locator(`#member-${row.id}`).getByRole("button", { name: "อนุมัติสมาชิก" }).click(),
+  ]);
+
+  const approved = await memberRow();
+  expect(approved.status).toBe("active");
+  expect(approved.member_code).toBe("PEAGC-0100");
+
+  const { links, events } = await withDb(async (db) => ({
+    events: (
+      await db.query<{ delta_sessions: number; event_type: string; member_code: string | null }>(
+        "select event_type, delta_sessions, member_code from public.lesson_entitlement_events where member_id = $1 order by id",
+        [row.id],
+      )
+    ).rows,
+    links: (await db.query<{ method: string; status: string }>("select status, method from public.lesson_applicant_links where member_id = $1", [row.id])).rows,
+  }));
+  expect(links).toEqual([{ method: "auto", status: "linked" }]);
+  expect(events).toEqual([
+    { delta_sessions: E2E.sessionCount, event_type: "granted", member_code: "PEAGC-0100" },
+    { delta_sessions: 0, event_type: "linked_member", member_code: "PEAGC-0100" },
+  ]);
+
+  await page.goto(`/admin/members/${row.id}`);
+  const panel = page.locator("#lesson-applications");
+  await expect(panel).toContainText(E2E.cohortTitle);
+  await expect(panel).toContainText("จับคู่อัตโนมัติ");
+  await expect(panel).toContainText(`+${E2E.sessionCount} คาบ`);
+});
+
+test("the member sees their entitlement history", async ({ page }) => {
+  await signIn(page, applicant.email, applicant.password);
+  await expect(page).toHaveURL(/\/member/);
+  await page.goto("/member/lessons");
+  const history = page.locator("#entitlements");
+  await expect(history).toContainText("ได้รับสิทธิ์เรียน");
+  await expect(history).toContainText(`+${E2E.sessionCount} คาบ`);
+  await expect(history).toContainText("ผูกกับเลขสมาชิก");
+});
