@@ -11,7 +11,7 @@ import {
 } from "@/app/admin/lessons/catalog-actions";
 import type { StaffName } from "@/app/admin/lessons/data";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
-import { CreatePanel } from "@/components/create-panel";
+import { CreateDrawer } from "@/components/create-drawer";
 import { Required, UnitInput, cardFlat, sectionTitle } from "@/components/lessons-admin-fields";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonDanger, buttonPrimary, fieldHint, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
@@ -27,11 +27,15 @@ import type { LessonCoach, LessonVenue } from "@/lib/lessons/types";
 type CoachesProps = {
   bypass: boolean;
   coaches: LessonCoach[];
+  /** the status shown on the page is an error (keeps a submitted add panel open) */
+  failed: boolean;
   hours: Map<string, { hours: number; rounds: number }>;
   monthLabel: string;
   staffNames: Map<string, StaffName>;
   v2: boolean;
   venues: LessonVenue[];
+  /** changes on every server render (see CreateDrawer) */
+  version: number;
 };
 
 function CoachForm({ coach, disabled }: { coach?: LessonCoach; disabled: boolean }) {
@@ -165,14 +169,15 @@ export function LessonsAdminCoaches(props: CoachesProps) {
 
   return (
     <>
-      <CreatePanel hint="ชื่อ ชื่อเล่น เบอร์โทร" title="เพิ่มผู้สอน">
-        <CoachForm disabled={props.bypass} />
-      </CreatePanel>
-
       <section className={`mt-6 scroll-mt-24 ${cardFlat}`} id="coaches">
-        <div className="border-b border-line px-5 py-4">
-          <h2 className={sectionTitle}>ผู้สอน {props.coaches.length} คน</h2>
-          <p className="mt-1 text-sm text-ink-muted">ชั่วโมงสอน{props.monthLabel}</p>
+        <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <h2 className={sectionTitle}>ผู้สอน {props.coaches.length} คน</h2>
+            <p className="mt-1 text-sm text-ink-muted">ชั่วโมงสอน{props.monthLabel}</p>
+          </div>
+          <CreateDrawer failed={props.failed} hint="ชื่อ ชื่อเล่น เบอร์โทร" label="เพิ่มผู้สอน" title="เพิ่มผู้สอน" version={props.version}>
+            <CoachForm disabled={props.bypass} />
+          </CreateDrawer>
         </div>
         {props.coaches.length ? (
           <div className="divide-y divide-line">
@@ -227,17 +232,16 @@ export function LessonsAdminCoaches(props: CoachesProps) {
             })}
           </div>
         ) : (
-          <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีรายชื่อผู้สอน เพิ่มในช่อง &quot;เพิ่มผู้สอน&quot; ด้านบน แล้วเลือกผู้สอนตอนสร้างรอบเรียน</p>
+          <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีรายชื่อผู้สอน กด &quot;เพิ่มผู้สอน&quot; ด้านบน แล้วเลือกผู้สอนที่คอร์สหรือตอนสร้างรอบเรียน</p>
         )}
       </section>
 
-      <CreatePanel hint="ชื่อ จำนวนช่องซ้อม คนต่อช่อง" title="เพิ่มสถานที่">
-        <VenueForm disabled={props.bypass} />
-      </CreatePanel>
-
       <section className={`mt-6 scroll-mt-24 ${cardFlat}`} id="venues">
-        <div className="border-b border-line px-5 py-4">
+        <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <h2 className={sectionTitle}>สถานที่ {props.venues.length} แห่ง</h2>
+          <CreateDrawer failed={props.failed} hint="ชื่อ จำนวนช่องซ้อม คนต่อช่อง" label="เพิ่มสถานที่" title="เพิ่มสถานที่" version={props.version}>
+            <VenueForm disabled={props.bypass} />
+          </CreateDrawer>
         </div>
         {props.venues.length ? (
           <div className="divide-y divide-line">
@@ -287,7 +291,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
             ))}
           </div>
         ) : (
-          <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีสถานที่ เพิ่มในช่อง &quot;เพิ่มสถานที่&quot; ด้านบน ระบุจำนวนช่องซ้อมเพื่อให้เตือนเมื่อจองช่องซ้ำ</p>
+          <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีสถานที่ กด &quot;เพิ่มสถานที่&quot; ด้านบน ระบุจำนวนช่องซ้อมเพื่อให้เตือนเมื่อจองช่องซ้ำ</p>
         )}
       </section>
     </>

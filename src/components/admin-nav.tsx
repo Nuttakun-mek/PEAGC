@@ -107,16 +107,18 @@ function NavLink({
       onClick={onNavigate}
     >
       <Icon className={`size-5 shrink-0 ${active ? "text-white" : "text-ink-subtle group-hover:text-brand-600"}`} aria-hidden="true" />
-      <span className="truncate">{item.label}</span>
       {closed ? (
-        <span
-          className={`ml-auto rounded-full px-2 py-0.5 text-xs font-medium ${active ? "bg-white/15 text-white" : "bg-neutral-bg text-neutral"}`}
-          title="ปิดสำหรับสมาชิก"
-        >
-          ปิดอยู่
+        // The module is closed to members (เปิด/ปิดโมดูล); staff still use the page as usual. Said
+        // in words under the name, so the menu name itself is not cut short.
+        <span className="min-w-0 leading-tight" title="สมาชิกยังไม่เห็นเมนูนี้ เจ้าหน้าที่ใช้ได้ตามปกติ เปิดให้สมาชิกได้ที่ เปิด/ปิดโมดูล">
+          <span className="block truncate">{item.label}</span>
+          <span className={`block truncate text-xs font-normal ${active ? "text-white/80" : "text-ink-subtle"}`}>ปิดสำหรับสมาชิก</span>
         </span>
       ) : (
-        <CountBadge active={active} value={item.badge ? badges[item.badge] : undefined} />
+        <>
+          <span className="truncate">{item.label}</span>
+          <CountBadge active={active} value={item.badge ? badges[item.badge] : undefined} />
+        </>
       )}
     </Link>
   );

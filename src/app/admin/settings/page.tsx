@@ -112,7 +112,7 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-h3 font-semibold text-ink">{item.label}</h2>
                       <StatusBadge kind="module" status={enabled ? "on" : "off"}>
-                        {enabled ? "สมาชิกใช้ได้" : "ปิดอยู่"}
+                        {enabled ? "สมาชิกใช้ได้" : "ปิดสำหรับสมาชิก"}
                       </StatusBadge>
                     </div>
                     <p className="mt-1 text-sm text-ink-muted">{item.description}</p>

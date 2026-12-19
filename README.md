@@ -68,7 +68,7 @@ Open [http://localhost:3555](http://localhost:3555).
 |---|---|---|---|
 | `npm test` | Unit tests (Vitest, `src/**/*.test.ts`) | Local | No |
 | `npm run test:smoke` | Live site: public pages, login redirects, the deployed commit, security headers, admin pages behind login, and a speed budget per page (logged on every run) | Production (`SMOKE_BASE_URL`, default `https://peagc.vercel.app`) | No (signs in and opens pages only) |
-| `npm run test:e2e` | Sign-up → staff approval → member number PEAGC-0100 → link to the earlier hh69 lesson application → entitlement history; staff password reset; pair lessons (schedule, coach check-in, cancel/refill, make-up, instructor role); access control (members and visitors refused by staff pages and staff-only database functions); concurrency (two staff booking, cancelling or checking in at the same moment: no double seat, no credit spent twice) | Local Supabase only | Yes, local only |
+| `npm run test:e2e` | Sign-up → staff approval → member number PEAGC-0100 → link to the earlier hh69 lesson application → entitlement history; staff password reset; pair lessons (schedule, coach check-in, cancel/refill, make-up, instructor role); access control (members and visitors refused by staff pages and staff-only database functions); concurrency (two staff booking, cancelling or checking in at the same moment: no double seat, no credit spent twice); lesson admin layout (each tab's own add button, add form in a side panel that stays open on an error and closes on save) | Local Supabase only | Yes, local only |
 
 **Smoke test after each deploy.** `.github/workflows/smoke.yml` runs on every push to `main`. It
 waits until `/api/version` on production reports that commit (a branch push creates a separate

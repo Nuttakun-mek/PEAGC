@@ -32,6 +32,8 @@ describe("parseLessonsTab", () => {
   it("keeps the keys other pages link to", () => {
     expect(parseLessonsTab("create")).toBe("create");
     expect(parseLessonsTab("courses")).toBe("courses");
+    expect(parseLessonsTab("packages")).toBe("packages");
+    expect(parseLessonsTab("credits")).toBe("packages");
     expect(parseLessonsTab("settings")).toBe("settings");
   });
 

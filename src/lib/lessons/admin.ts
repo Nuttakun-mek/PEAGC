@@ -13,7 +13,8 @@ import type { LessonRosterRow, LessonSlotRow, LessonVenue } from "./types";
 /** Tabs shown in the tab bar (audit p.20). `create` (the wizard) is reached from the header button. */
 export const lessonsAdminTabs = [
   { key: "calendar", label: "ปฏิทิน" },
-  { key: "courses", label: "คอร์สและแพ็กเกจ" },
+  { key: "courses", label: "คอร์ส" },
+  { key: "packages", label: "แพ็กเกจและเครดิต" },
   { key: "coaches", label: "ผู้สอนและสถานที่" },
   { key: "settings", label: "กติกา" },
   { key: "announcement", label: "ประกาศ" },
@@ -28,7 +29,8 @@ const tabAliases: Record<string, LessonsAdminTab> = {
   coaches: "coaches",
   courses: "courses",
   create: "create",
-  packages: "courses",
+  credits: "packages",
+  packages: "packages",
   rules: "settings",
   settings: "settings",
   slots: "calendar",

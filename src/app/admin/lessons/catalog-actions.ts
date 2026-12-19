@@ -18,7 +18,7 @@ import { anyCorruptedText } from "@/lib/text-integrity";
 // Writes go through the signed-in user's client (RLS: lesson staff) except the coach role in
 // user_roles, which only the service-role client may write (after the checks below).
 
-const coursesTab = "/admin/lessons?tab=courses";
+const packagesTab = "/admin/lessons?tab=packages";
 const coachesTab = "/admin/lessons?tab=coaches";
 
 function intIn(value: number | null, min: number, max: number) {
@@ -29,7 +29,7 @@ function intIn(value: number | null, min: number, max: number) {
 
 export async function saveLessonPackage(formData: FormData) {
   const packageId = getId(formData, "packageId");
-  const back = `${coursesTab}#${packageId ? `package-${packageId}` : "packages"}`;
+  const back = `${packagesTab}#${packageId ? `package-${packageId}` : "packages"}`;
   const name = getString(formData, "name");
   const credits = getNumberOrNull(formData, "credits");
   const validDays = getNumberOrNull(formData, "validDays");
@@ -84,14 +84,14 @@ export async function saveLessonPackage(formData: FormData) {
     redirectBack(formData, failureStatus("package-save-failed", error), back);
   }
   await recordAudit(supabase, { action: "lesson_package.created", actorUserId: userId, after: payload, clubId, entityId: created.id, entityType: "lesson_packages", metadata: { source: "admin.lessons" } });
-  redirectBack(formData, "package-created", `${coursesTab}#package-${created.id}`);
+  redirectBack(formData, "package-created", `${packagesTab}#package-${created.id}`);
 }
 
 /** Archive (stop selling, hide) or restore a package. Bought enrollments keep working. */
 export async function setLessonPackageArchived(formData: FormData) {
   const packageId = getId(formData, "packageId");
   const archive = formData.get("archive") === "1";
-  if (!packageId) redirectBack(formData, "package-not-found", coursesTab);
+  if (!packageId) redirectBack(formData, "package-not-found", packagesTab);
 
   const { clubId, supabase, userId } = await requireLessonAdminClub();
   const payload = archive
@@ -106,10 +106,10 @@ export async function setLessonPackageArchived(formData: FormData) {
     .maybeSingle();
   if (error || !saved) {
     logDbError("lesson_packages.archive", error);
-    redirectBack(formData, error ? failureStatus("package-save-failed", error) : "package-not-found", coursesTab);
+    redirectBack(formData, error ? failureStatus("package-save-failed", error) : "package-not-found", packagesTab);
   }
   await recordAudit(supabase, { action: archive ? "lesson_package.archived" : "lesson_package.restored", actorUserId: userId, after: payload, clubId, entityId: packageId, entityType: "lesson_packages", metadata: { source: "admin.lessons" } });
-  redirectBack(formData, archive ? "package-archived" : "package-restored", `${coursesTab}#packages`);
+  redirectBack(formData, archive ? "package-archived" : "package-restored", `${packagesTab}#packages`);
 }
 
 // ---------- credits ----------
@@ -120,7 +120,7 @@ export async function adjustLessonCredits(formData: FormData) {
   const note = getString(formData, "note");
   const parsed = parseCreditDelta(formData.get("delta"));
   const validDays = getNumberOrNull(formData, "validDays");
-  const back = `${coursesTab}#credits`;
+  const back = `${packagesTab}#credits`;
 
   if (!memberId) redirectBack(formData, "rpc:NOT_MEMBER", back);
   if ("error" in parsed) redirectBack(formData, `credits-invalid:${parsed.error}`, back);

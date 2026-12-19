@@ -38,6 +38,9 @@ export async function cleanup(client: pg.Client) {
       await client.query("delete from public.lesson_entitlement_events where club_id = $1", [club]);
       await client.query("alter table public.lesson_entitlement_events enable trigger lesson_entitlement_events_append_only");
       await client.query("delete from public.audit_logs where club_id = $1", [club]);
+      // Courses and packages added from /admin/lessons (lessons-admin.spec.ts).
+      await client.query("delete from public.lesson_packages where club_id = $1", [club]);
+      await client.query("delete from public.lesson_programs where club_id = $1", [club]);
       await client.query("delete from public.lesson_coaches where club_id = $1", [club]);
       await client.query("delete from public.members where club_id = $1", [club]);
       await client.query("delete from public.member_code_reservations where club_id = $1", [club]);

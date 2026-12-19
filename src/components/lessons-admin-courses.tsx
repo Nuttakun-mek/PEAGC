@@ -5,7 +5,7 @@ import { archiveLessonProgram, restoreLessonProgram, updateLessonProgram } from 
 import { adjustLessonCredits, saveLessonPackage, setLessonPackageArchived } from "@/app/admin/lessons/catalog-actions";
 import type { CourseExtras } from "@/app/admin/lessons/data";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
-import { CreatePanel } from "@/components/create-panel";
+import { CreateDrawer } from "@/components/create-drawer";
 import { ProgramForm, Required, UnitInput, cardFlat, lessonLevelLabels, lessonSlotStatusLabels, sectionTitle } from "@/components/lessons-admin-fields";
 import { type PickerCoach, type PickerVenue } from "@/components/lessons-admin-pickers";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -17,18 +17,23 @@ import { expiryLabel } from "@/lib/lessons/credits";
 import { formatCredits, lessonEnrollmentStatusLabels, lessonPackageStatusLabels } from "@/lib/lessons/labels";
 import type { LessonPackage } from "@/lib/lessons/types";
 
-// แท็บ "คอร์สและแพ็กเกจ": courses (+ credit switch, usual coach / venue), packages per course or any
-// course, enrollments waiting for payment, and the credit adjustment for one member.
+// แท็บ "คอร์ส": courses (+ credit switch, usual coach / venue).
+// แท็บ "แพ็กเกจและเครดิต": packages per course or any course, enrollments waiting for payment, and
+// the credit adjustment for one member.
+// Each list has its own "+ เพิ่ม…" button in its header; the form opens in a side panel.
 
 type CoursesProps = {
   bypass: boolean;
   coaches: PickerCoach[];
-  createFailed: boolean;
   extras: CourseExtras;
+  /** the status shown on the page is an error (keeps a submitted add panel open) */
+  failed: boolean;
   memberQuery: string;
   programs: AdminLessonProgram[];
   v2: boolean;
   venues: PickerVenue[];
+  /** changes on every server render (see CreateDrawer) */
+  version: number;
 };
 
 function PackageForm({ disabled, pkg, programs }: { disabled: boolean; pkg?: LessonPackage; programs: AdminLessonProgram[] }) {
@@ -83,8 +88,14 @@ function ProgramList({ props }: { props: CoursesProps }) {
   const columns = "md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_6.5rem]";
   return (
     <section className={`mt-6 ${cardFlat}`}>
-      <div className="border-b border-line px-5 py-4">
-        <h2 className={sectionTitle}>คอร์สเรียน {programs.length} คอร์ส</h2>
+      <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <h2 className={sectionTitle}>คอร์สเรียน {programs.length} คอร์ส</h2>
+          <p className="mt-1 text-sm text-ink-muted">เพิ่มคอร์สก่อน แล้วจึงสร้างรอบเรียนของคอร์สนั้นในแท็บ &quot;ปฏิทิน&quot;</p>
+        </div>
+        <CreateDrawer failed={props.failed} hint="ชื่อคอร์ส ระดับ ผู้สอน ราคา" label="เพิ่มคอร์ส" title="เพิ่มคอร์สเรียน" version={props.version}>
+          <ProgramForm coaches={coaches} disabled={props.bypass} v2={props.v2} venues={venues} />
+        </CreateDrawer>
       </div>
       {programs.length ? (
         <>
@@ -109,6 +120,8 @@ function ProgramList({ props }: { props: CoursesProps }) {
                       </div>
                       <p className="mt-0.5 text-sm text-ink-muted">
                         ผู้สอน {coach ? coachLabel(coach) : orUnset(program.coach_name)}
+                        {/* A name typed on the course, not a coach from the "ผู้สอนและสถานที่" list. */}
+                        {props.v2 && !coach && program.coach_name ? <span className="text-ink-subtle"> (ยังไม่ได้เลือกจากรายชื่อผู้สอน)</span> : null}
                         {props.v2 ? ` · สถานที่ ${venue?.name ?? UNSET}` : ""}
                       </p>
                     </div>
@@ -148,7 +161,7 @@ function ProgramList({ props }: { props: CoursesProps }) {
           </div>
         </>
       ) : (
-        <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีคอร์สเรียน เพิ่มคอร์สแรกในช่อง &quot;เพิ่มคอร์สเรียน&quot; ด้านบน แล้วจึงสร้างรอบเรียน</p>
+        <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีคอร์สเรียน กด &quot;เพิ่มคอร์ส&quot; ด้านบนเพื่อเพิ่มคอร์สแรก แล้วจึงสร้างรอบเรียน</p>
       )}
       {props.extras.archivedPrograms.length ? (
         <details className="group/archived scroll-mt-24 border-t border-line px-5 py-4" id="archived-programs">
@@ -190,10 +203,6 @@ function PackageSection({ props }: { props: CoursesProps }) {
 
   return (
     <>
-      <CreatePanel hint="จำนวนครั้ง อายุการใช้ ราคา ใช้กับคอร์สไหน" title="เพิ่มแพ็กเกจ">
-        <PackageForm disabled={props.bypass} programs={programs} />
-      </CreatePanel>
-
       <section className={`mt-6 scroll-mt-24 ${cardFlat}`} id="packages">
         <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
@@ -203,10 +212,15 @@ function PackageSection({ props }: { props: CoursesProps }) {
               <span className="font-semibold tabular-nums text-ink">{[...extras.packageStats.values()].reduce((sum, item) => sum + item.pending, 0)}</span> รายการ
             </p>
           </div>
-          <Link className={`${buttonSecondary} w-fit`} href={paymentsHref}>
-            <PaymentsIcon className="size-4" aria-hidden="true" />
-            ตรวจสลิปค่าแพ็กเกจ
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link className={`${buttonSecondary} w-fit`} href={paymentsHref}>
+              <PaymentsIcon className="size-4" aria-hidden="true" />
+              ตรวจสลิปค่าแพ็กเกจ
+            </Link>
+            <CreateDrawer failed={props.failed} hint="จำนวนครั้ง อายุการใช้ ราคา ใช้กับคอร์สไหน" label="เพิ่มแพ็กเกจ" title="เพิ่มแพ็กเกจ" version={props.version}>
+              <PackageForm disabled={props.bypass} programs={programs} />
+            </CreateDrawer>
+          </div>
         </div>
         {extras.packages.length ? (
           <>
@@ -271,7 +285,7 @@ function PackageSection({ props }: { props: CoursesProps }) {
             </div>
           </>
         ) : (
-          <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีแพ็กเกจ เพิ่มแพ็กเกจในช่อง &quot;เพิ่มแพ็กเกจ&quot; ด้านบน แล้วติ๊ก &quot;ต้องใช้แพ็กเกจ/เครดิต&quot; ที่คอร์ส</p>
+          <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีแพ็กเกจ กด &quot;เพิ่มแพ็กเกจ&quot; ด้านบน แล้วติ๊ก &quot;ต้องใช้แพ็กเกจ/เครดิต&quot; ที่คอร์ส (แท็บ &quot;คอร์ส&quot;)</p>
         )}
         {extras.archivedPackages.length ? (
           <details className="group/archived border-t border-line px-5 py-4">
@@ -339,7 +353,7 @@ function CreditAdjustment({ props }: { props: CoursesProps }) {
         <p className="mt-1 text-sm text-ink-muted">เติมเครดิตชดเชยหรือหักเครดิต ต้องใส่เหตุผลทุกครั้ง สมาชิกได้รับแจ้งเตือนในแอป</p>
       </div>
       <form action="/admin/lessons#credits" className="flex flex-col gap-2 px-5 py-4 sm:flex-row sm:items-end" method="get">
-        <input name="tab" type="hidden" value="courses" />
+        <input name="tab" type="hidden" value="packages" />
         {props.bypass ? <input name="bypass" type="hidden" value="admin" /> : null}
         <label className="block min-w-0 flex-1">
           <span className={fieldLabel}>ค้นหาสมาชิก</span>
@@ -386,7 +400,7 @@ function CreditAdjustment({ props }: { props: CoursesProps }) {
                 )}
                 <form action={adjustLessonCredits} className="@container grid gap-3 rounded-lg border border-line bg-canvas/60 p-3">
                   <input name="memberId" type="hidden" value={member.id} />
-                  <input name="returnTo" type="hidden" value={`/admin/lessons?tab=courses&member=${encodeURIComponent(props.memberQuery)}#credits`} />
+                  <input name="returnTo" type="hidden" value={`/admin/lessons?tab=packages&member=${encodeURIComponent(props.memberQuery)}#credits`} />
                   <div className="grid gap-3 @lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
                     <label className="block">
                       <span className={fieldLabel}>ปรับที่</span>
@@ -428,20 +442,16 @@ function CreditAdjustment({ props }: { props: CoursesProps }) {
 }
 
 export function LessonsAdminCourses(props: CoursesProps) {
-  return (
-    <>
-      <CreatePanel defaultOpen={!props.programs.length || props.createFailed} hint="ชื่อคอร์ส ระดับ ผู้สอน ราคา" title="เพิ่มคอร์สเรียน">
-        <ProgramForm coaches={props.coaches} disabled={props.bypass} v2={props.v2} venues={props.venues} />
-      </CreatePanel>
-      <ProgramList props={props} />
-      {props.v2 ? (
-        <PackageSection props={props} />
-      ) : (
-        <section className={`mt-6 p-5 ${cardFlat}`}>
-          <h2 className={sectionTitle}>แพ็กเกจและเครดิตเรียน</h2>
-          <p className="mt-1 text-sm text-ink-muted">ใช้ได้หลังอัปเดตฐานข้อมูล (lessons v2) ตอนนี้ราคายังอยู่ที่คอร์ส</p>
-        </section>
-      )}
-    </>
+  return <ProgramList props={props} />;
+}
+
+export function LessonsAdminPackages(props: CoursesProps) {
+  return props.v2 ? (
+    <PackageSection props={props} />
+  ) : (
+    <section className={`mt-6 p-5 ${cardFlat}`}>
+      <h2 className={sectionTitle}>แพ็กเกจและเครดิตเรียน</h2>
+      <p className="mt-1 text-sm text-ink-muted">ใช้ได้หลังอัปเดตฐานข้อมูล (lessons v2) ตอนนี้ราคายังอยู่ที่คอร์ส</p>
+    </section>
   );
 }
