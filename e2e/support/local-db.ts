@@ -38,14 +38,18 @@ export async function cleanup(client: pg.Client) {
       await client.query("delete from public.lesson_entitlement_events where club_id = $1", [club]);
       await client.query("alter table public.lesson_entitlement_events enable trigger lesson_entitlement_events_append_only");
       await client.query("delete from public.audit_logs where club_id = $1", [club]);
+      await client.query("delete from public.lesson_coaches where club_id = $1", [club]);
       await client.query("delete from public.members where club_id = $1", [club]);
       await client.query("delete from public.member_code_reservations where club_id = $1", [club]);
     }
-    await client.query("delete from hh69.bookings where cohort_id in (select id from hh69.cohorts where slug = $1)", [E2E.cohortSlug]);
-    await client.query("delete from hh69.rounds where cohort_id in (select id from hh69.cohorts where slug = $1)", [E2E.cohortSlug]);
-    await client.query("delete from hh69.cohorts where slug = $1", [E2E.cohortSlug]);
+    // Sessions and seats go with their cohort (on delete cascade).
+    await client.query("delete from hh69.bookings where cohort_id in (select id from hh69.cohorts where slug like 'e2e-%')");
+    await client.query("delete from hh69.rounds where cohort_id in (select id from hh69.cohorts where slug like 'e2e-%')");
+    await client.query("delete from hh69.cohorts where slug like 'e2e-%'");
     if (users.length) {
       await client.query("delete from public.audit_logs where actor_user_id = any($1::uuid[])", [users]);
+      // Roles a test admin granted (e.g. coach) point at that admin through created_by.
+      await client.query("delete from public.user_roles where user_id = any($1::uuid[]) or created_by = any($1::uuid[])", [users]);
       await client.query("delete from auth.users where id = any($1::uuid[])", [users]);
     }
     await client.query("commit");
@@ -53,6 +57,19 @@ export async function cleanup(client: pg.Client) {
     await client.query("rollback");
     throw error;
   }
+}
+
+/** The E2E club (the only active club; the sign-up form joins the first active club). */
+export async function ensureClub(client: pg.Client) {
+  let clubId = (await client.query<{ id: string }>("select id from public.clubs where short_name = $1", [E2E.clubShortName])).rows[0]?.id;
+  if (!clubId) {
+    clubId = (await client.query<{ id: string }>("insert into public.clubs (name, short_name) values ($1, $2) returning id", [E2E.clubName, E2E.clubShortName])).rows[0].id;
+  }
+  await client.query(
+    "insert into public.member_types (club_id, name) select $1, 'สมาชิก' where not exists (select 1 from public.member_types where club_id = $1 and name = 'สมาชิก')",
+    [clubId],
+  );
+  return clubId;
 }
 
 export type Applicant = { email: string; employeeCode: string; firstName: string; lastName: string; nickname: string; password: string; phone: string };
@@ -67,14 +84,7 @@ export async function seed(client: pg.Client, applicant: Applicant) {
     throw new Error("The local database has other active clubs. The sign-up form joins the first active club, so this flow needs a dedicated local database.");
   }
 
-  let clubId = (await client.query<{ id: string }>("select id from public.clubs where short_name = $1", [E2E.clubShortName])).rows[0]?.id;
-  if (!clubId) {
-    clubId = (await client.query<{ id: string }>("insert into public.clubs (name, short_name) values ($1, $2) returning id", [E2E.clubName, E2E.clubShortName])).rows[0].id;
-  }
-  await client.query(
-    "insert into public.member_types (club_id, name) select $1, 'สมาชิก' where not exists (select 1 from public.member_types where club_id = $1 and name = 'สมาชิก')",
-    [clubId],
-  );
+  const clubId = await ensureClub(client);
 
   const cohortId = (
     await client.query<{ id: string }>(
@@ -108,4 +118,59 @@ export async function createAdmin(client: pg.Client, clubId: string) {
   await client.query("insert into public.profiles (id, display_name) values ($1, 'ผู้ดูแลทดสอบ E2E') on conflict (id) do nothing", [data.user.id]);
   await client.query("insert into public.user_roles (club_id, user_id, role_key) values ($1, $2, 'club_admin')", [clubId, data.user.id]);
   return { email, password };
+}
+
+/** A login with a password, created through the local Auth API. */
+export async function createLogin(prefix: string) {
+  const stack = localStack();
+  const auth = createClient(stack.apiUrl, stack.secretKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  const email = `e2e-${prefix}-${Date.now()}@${E2E.emailDomain}`;
+  const password = `E2e-${Math.random().toString(36).slice(2)}-${prefix}!`;
+  const { data, error } = await auth.auth.admin.createUser({ email, email_confirm: true, password });
+  if (error || !data.user) throw new Error(`Could not create the E2E login ${prefix}: ${error?.message}`);
+  return { email, id: data.user.id, password };
+}
+
+export const PAIRS = { cohortSlug: "e2e-pairs", cohortTitle: "E2E คาบเรียนคู่", sessionCount: 4 };
+
+/**
+ * A pair-lesson course: group A (two learners, its instructor = coachId) whose first session
+ * started 10 minutes ago, so check-in is open; group B (one learner) starting in two days.
+ * Each group meets weekly on the weekday of its first session.
+ */
+export async function seedPairs(client: pg.Client, clubId: string, coachId: string | null) {
+  const cohortId = (
+    await client.query<{ id: string }>(
+      "insert into hh69.cohorts (club_id, title, slug, session_count, is_published) values ($1, $2, $3, $4, true) returning id",
+      [clubId, PAIRS.cohortTitle, PAIRS.cohortSlug, PAIRS.sessionCount],
+    )
+  ).rows[0].id;
+  const round = async (startOffset: string, coach: string | null) =>
+    (
+      await client.query<{ id: string }>(
+        `insert into hh69.rounds (cohort_id, starts_at, ends_at, coach, coach_id, capacity, weekdays)
+         values ($1, date_trunc('minute', now() + $2::interval), date_trunc('minute', now() + $2::interval + interval '1 hour'), 'โปรทดสอบ', $3, 2,
+                 array[extract(dow from (now() + $2::interval) at time zone 'Asia/Bangkok')::smallint])
+         returning id`,
+        [cohortId, startOffset, coach],
+      )
+    ).rows[0].id;
+  const groupA = await round("-10 minutes", coachId);
+  const groupB = await round("2 days", null);
+  const learner = async (roundId: string, ref: string, first: string) =>
+    (
+      await client.query<{ id: string }>(
+        `insert into hh69.bookings (ref, cohort_id, round_id, emp_id, first_name, last_name, phone, terms_version, consented_at)
+         values ($1, $2, $3, $1, $4, 'ทดสอบ', '0800000000', 1, now()) returning id`,
+        [ref, cohortId, roundId, first],
+      )
+    ).rows[0].id;
+  return {
+    a1: await learner(groupA, `PA1-${Date.now()}`, "เอหนึ่ง"),
+    a2: await learner(groupA, `PA2-${Date.now()}`, "เอสอง"),
+    b1: await learner(groupB, `PB1-${Date.now()}`, "บีหนึ่ง"),
+    cohortId,
+    groupA,
+    groupB,
+  };
 }

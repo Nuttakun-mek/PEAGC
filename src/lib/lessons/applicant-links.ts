@@ -142,8 +142,17 @@ export async function loadMemberApplicantLinks(supabase: SupabaseClient, memberI
   );
 }
 
-/** One member's entitlement history, oldest first (RLS lets a member read only their own). */
+/**
+ * One member's entitlement history, oldest first: their own events and those of applications
+ * linked to them (some recorded before the link). public.entitlement_events_for lets only the
+ * member or staff of their club read it; before migration 20261219110000 it falls back to the
+ * member's own rows.
+ */
 export async function loadEntitlementEvents(supabase: SupabaseClient, memberId: string) {
+  const viaFunction = await supabase.rpc("entitlement_events_for", { target_member: memberId });
+  if (!viaFunction.error || classifyDbError(viaFunction.error) !== "schema-outdated") {
+    return loaded<EntitlementEvent>("lessons.entitlement_events", viaFunction);
+  }
   return loaded<EntitlementEvent>(
     "lessons.entitlement_events",
     await supabase

@@ -1,0 +1,92 @@
+import { type Hh69Schedule, type Hh69SeriesRound, hh69RoundSessions } from "./series";
+
+/**
+ * Pair lessons (migration 20261219110000): helpers shared by the admin pages, the coach portal and
+ * hh69.schedule_cohort. Pure, so they are unit-tested.
+ */
+
+export type Hh69SeatStatus = "booked" | "attended" | "late" | "absent" | "cancelled";
+
+/** One regular session of a group as hh69.schedule_cohort expects it. */
+export type Hh69PlannedSession = { ends_at: string; index: number; round_id: string; starts_at: string };
+
+/**
+ * Every regular session of every group, from the same series the public page shows. Passed to
+ * hh69.schedule_cohort, which adds what is missing and never changes what exists.
+ */
+export function hh69PlanSessions(rounds: ReadonlyArray<Hh69SeriesRound & { id: string }>, schedule: Hh69Schedule): Hh69PlannedSession[] {
+  return rounds.flatMap((round) =>
+    hh69RoundSessions(round, schedule).map((session) => ({
+      ends_at: session.endsAt,
+      index: session.index,
+      round_id: round.id,
+      starts_at: session.startsAt,
+    })),
+  );
+}
+
+export const hh69SeatLabels: Record<Hh69SeatStatus, string> = {
+  absent: "ขาด",
+  attended: "มา",
+  booked: "จองแล้ว",
+  cancelled: "ยกเลิก",
+  late: "สาย",
+};
+
+/** Seats that hold a place (everything but cancelled). */
+export function hh69LiveSeats<T extends { status: Hh69SeatStatus }>(seats: readonly T[]) {
+  return seats.filter((seat) => seat.status !== "cancelled");
+}
+
+export type Hh69SessionState = "cancelled" | "full" | "open" | "short";
+
+/**
+ * How a session stands: cancelled; full (every seat taken); short (fewer learners than it needs to
+ * run, e.g. one of two); open (enough to run, seats left — make-up sessions with more seats).
+ */
+export function hh69SessionState(session: { capacity: number; min_to_run: number; status: string }, liveSeats: number): Hh69SessionState {
+  if (session.status === "cancelled") return "cancelled";
+  if (liveSeats >= session.capacity) return "full";
+  if (liveSeats < session.min_to_run) return "short";
+  return "open";
+}
+
+/** Attendance can be marked from 30 minutes before the start (same rule as hh69.mark_attendance). */
+export function hh69CanMarkAttendance(startsAt: string, now: Date = new Date()) {
+  return now.getTime() >= new Date(startsAt).getTime() - 30 * 60_000;
+}
+
+/** Messages for the text answers of the hh69 session functions. */
+export const hh69SessionResults: Record<string, string> = {
+  "already-in": "ผู้เรียนคนนี้อยู่ในคาบนี้แล้ว",
+  booked: "ลงชื่อผู้เรียนในคาบแล้ว",
+  cancelled: "ยกเลิกที่นั่งแล้ว ผู้เรียนได้สิทธิ์คืน 1 คาบ",
+  forbidden: "บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้",
+  full: "คาบนี้เต็มแล้ว",
+  invalid: "ข้อมูลไม่ถูกต้อง",
+  marked: "บันทึกการเช็คชื่อแล้ว",
+  "no-credit": "ผู้เรียนคนนี้ไม่มีสิทธิ์คงเหลือ",
+  "not-active": "คาบหรือที่นั่งนี้ถูกยกเลิกแล้ว",
+  "not-booked": "ที่นั่งนี้ไม่ได้อยู่ในสถานะจอง",
+  "not-found": "ไม่พบรายการนี้",
+  "other-cohort": "ผู้เรียนต้องอยู่ในโครงการเดียวกับคาบนี้",
+  overlap: "ผู้เรียนมีคาบอื่นในเวลาเดียวกัน",
+  started: "คาบนี้เริ่มไปแล้ว",
+  "too-early": "เช็คชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ",
+  unchanged: "สถานะเดิม ไม่มีการเปลี่ยนแปลง",
+};
+
+/** Monday of the week of a Bangkok date "YYYY-MM-DD" (weeks run Monday to Sunday). */
+export function hh69MondayOf(date: string) {
+  const day = new Date(`${date}T00:00:00Z`);
+  const weekday = (day.getUTCDay() + 6) % 7; // Monday = 0
+  day.setUTCDate(day.getUTCDate() - weekday);
+  return day.toISOString().slice(0, 10);
+}
+
+/** [from, to) instants of the Bangkok week starting on a Monday "YYYY-MM-DD". */
+export function hh69WeekRange(monday: string) {
+  const start = new Date(`${monday}T00:00:00+07:00`);
+  const end = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
+  return { from: start.toISOString(), to: end.toISOString() };
+}

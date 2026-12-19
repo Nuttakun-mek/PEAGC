@@ -1,6 +1,8 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { mustChangePassword, mustChangeRedirect } from "@/lib/auth/must-change";
+
 import { getSupabasePublicConfig, hasSupabasePublicConfig } from "./env";
 
 export async function updateSession(request: NextRequest) {
@@ -36,9 +38,17 @@ export async function updateSession(request: NextRequest) {
   });
 
   const started = Date.now();
-  const { error } = await supabase.auth.getClaims();
+  const { data, error } = await supabase.auth.getClaims();
   if (error) {
     console.error("[proxy] getClaims failed:", request.nextUrl.pathname, error.message, `${Date.now() - started}ms`);
+  }
+
+  // A member holding an admin-issued temporary password must pick a new one before anything else.
+  const target = mustChangeRedirect(request.nextUrl.pathname, request.method, mustChangePassword(data?.claims?.app_metadata));
+  if (target) {
+    const redirect = NextResponse.redirect(new URL(target, request.url));
+    supabaseResponse.cookies.getAll().forEach((cookie) => redirect.cookies.set(cookie));
+    return redirect;
   }
 
   return supabaseResponse;

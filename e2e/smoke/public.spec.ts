@@ -45,3 +45,13 @@ test("the lesson sign-up page loads", async ({ page }) => {
   expect(response?.status()).toBe(200);
   expect(errors).toEqual([]);
 });
+
+test("pages carry the security headers", async ({ request }) => {
+  const response = await request.get("/login");
+  const headers = response.headers();
+  expect(headers["x-frame-options"]).toBe("SAMEORIGIN");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["content-security-policy"]).toContain("frame-ancestors 'self'");
+  expect(headers["strict-transport-security"]).toContain("max-age=");
+  expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+});

@@ -1,0 +1,173 @@
+import { expect, type Page, test } from "@playwright/test";
+
+import { cleanup, createAdmin, createLogin, ensureClub, seedPairs, withDb } from "../support/local-db";
+
+/**
+ * Pair lessons (hh69): staff generate the schedule → the instructor checks learners in from the
+ * coach portal → staff cancel a seat (credit back) and refill it from another group → staff open a
+ * make-up session → a member who teaches is confirmed as an instructor on the same login.
+ * Local database only (see e2e/support/local-env.ts).
+ */
+
+let admin: { email: string; password: string };
+let coach: { email: string; id: string; password: string };
+let clubId: string;
+let ids: Awaited<ReturnType<typeof seedPairs>>;
+
+test.describe.configure({ mode: "serial" });
+
+test.beforeAll(async () => {
+  await withDb(async (db) => {
+    await cleanup(db);
+    clubId = await ensureClub(db);
+    admin = await createAdmin(db, clubId);
+    coach = await createLogin("coach");
+    await db.query("insert into public.profiles (id, display_name) values ($1, 'โปรเทส')", [coach.id]);
+    await db.query("insert into public.user_roles (club_id, user_id, role_key) values ($1, $2, 'coach')", [clubId, coach.id]);
+    const coachId = (
+      await db.query<{ id: string }>("insert into public.lesson_coaches (club_id, full_name, nickname, user_id) values ($1, 'โปร ทดสอบ', 'โปรเทส', $2) returning id", [clubId, coach.id])
+    ).rows[0].id;
+    ids = await seedPairs(db, clubId, coachId);
+  });
+});
+
+async function signIn(page: Page, email: string, password: string) {
+  await page.goto("/login");
+  await page.locator('form input[name="email"]').fill(email);
+  await page.locator('form input[name="password"]').fill(password);
+  await page.getByRole("button", { exact: true, name: "เข้าสู่ระบบ" }).click();
+}
+
+const query = <T extends Record<string, unknown>>(sql: string, params: unknown[] = []) =>
+  withDb(async (db) => (await db.query(sql, params)).rows as T[]);
+
+/** Sessions tab of the pair cohort, on the Bangkok week of `startsAt`. */
+async function openWeek(page: Page, startsAt: string) {
+  const [{ monday }] = await query<{ monday: string }>(
+    "select to_char(date_trunc('week', ($1::timestamptz at time zone 'Asia/Bangkok')), 'YYYY-MM-DD') as monday",
+    [startsAt],
+  );
+  await page.goto(`/admin/enroll/${ids.cohortId}?tab=sessions&week=${monday}`);
+}
+
+test("staff generate the schedule: every learner is seated in their group's sessions", async ({ page }) => {
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/enroll/${ids.cohortId}?tab=sessions`);
+  await Promise.all([page.waitForURL(/status=s-sessions-generated/), page.getByRole("button", { name: "สร้างตารางเรียน" }).click()]);
+
+  const [counts] = await query<{ seats: number; sessions: number }>(
+    "select (select count(*)::int from hh69.sessions where cohort_id = $1) as sessions, (select count(*)::int from hh69.seats st join hh69.sessions s on s.id = st.session_id where s.cohort_id = $1) as seats",
+    [ids.cohortId],
+  );
+  // 2 groups × 4 sessions; group A has 2 learners, group B 1.
+  expect(counts).toEqual({ seats: 4 * 2 + 4 * 1, sessions: 8 });
+});
+
+test("the instructor checks learners in from the coach portal", async ({ page }) => {
+  await signIn(page, coach.email, coach.password);
+  await expect(page).toHaveURL(/\/coach/);
+  const section = page.locator("#pair-lessons");
+  await expect(section).toContainText("เอหนึ่ง");
+
+  // Learner rows are the list items nested inside a session's list item.
+  const rowOf = (name: string) => section.locator("li li").filter({ hasText: name });
+  const statusOf = async (bookingId: string) =>
+    (
+      await query<{ status: string }>(
+        "select st.status from hh69.seats st join hh69.sessions s on s.id = st.session_id where s.round_id = $1 and s.session_index = 1 and st.booking_id = $2",
+        [ids.groupA, bookingId],
+      )
+    )[0]?.status;
+  // The page keeps ?status= after a save, so wait for the database rather than the URL.
+  await rowOf("เอหนึ่ง").getByRole("button", { name: "มา" }).click();
+  await expect.poll(() => statusOf(ids.a1)).toBe("attended");
+  await rowOf("เอสอง").getByRole("button", { name: "ขาด" }).click();
+  await expect.poll(() => statusOf(ids.a2)).toBe("absent");
+
+  const marks = await query<{ booking_id: string; status: string }>(
+    "select st.booking_id, st.status from hh69.seats st join hh69.sessions s on s.id = st.session_id where s.round_id = $1 and s.session_index = 1 order by st.booking_id",
+    [ids.groupA],
+  );
+  expect(Object.fromEntries(marks.map((row) => [row.booking_id, row.status]))).toEqual({ [ids.a1]: "attended", [ids.a2]: "absent" });
+  const events = await query<{ event_type: string }>(
+    "select event_type from public.lesson_entitlement_events where applicant_booking_id = any($1::uuid[]) and event_type in ('attended', 'absent') order by event_type",
+    [[ids.a1, ids.a2]],
+  );
+  expect(events.map((row) => row.event_type)).toEqual(["absent", "attended"]);
+});
+
+test("staff cancel a seat (credit back) and refill an open seat from another group", async ({ page }) => {
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+
+  // A1 cannot come to group A's second session: cancel the seat, the credit comes back.
+  const [second] = await query<{ id: string; starts_at: string }>("select id, starts_at::text from hh69.sessions where round_id = $1 and session_index = 2", [ids.groupA]);
+  await openWeek(page, second.starts_at);
+  const session = page.locator(`#session-${second.id}`);
+  await session.locator("li", { hasText: "เอหนึ่ง" }).getByRole("button", { name: "ยกเลิกที่นั่ง" }).click();
+  await Promise.all([page.waitForURL(/status=s-cancelled/), page.locator("dialog[open]").getByRole("button", { name: "ยกเลิกที่นั่ง" }).click()]);
+  const [afterCancel] = await query<{ remaining: number }>("select remaining::int from hh69.booking_credits where booking_id = $1", [ids.a1]);
+  expect(afterCancel.remaining).toBe(1);
+
+  // Group B's first session has one learner: A1 (with that credit) takes the open seat.
+  const [bFirst] = await query<{ id: string; starts_at: string }>("select id, starts_at::text from hh69.sessions where round_id = $1 and session_index = 1", [ids.groupB]);
+  await openWeek(page, bFirst.starts_at);
+  const open = page.locator(`#session-${bFirst.id}`);
+  await open.locator('select[name="bookingId"]').selectOption(ids.a1);
+  await Promise.all([page.waitForURL(/status=s-booked/), open.getByRole("button", { name: "เพิ่ม" }).click()]);
+
+  const [refill] = await query<{ source: string; status: string }>("select source, status from hh69.seats where session_id = $1 and booking_id = $2", [bFirst.id, ids.a1]);
+  expect(refill).toEqual({ source: "refill", status: "booked" });
+  const [afterRefill] = await query<{ remaining: number }>("select remaining::int from hh69.booking_credits where booking_id = $1", [ids.a1]);
+  expect(afterRefill.remaining).toBe(0);
+
+  await page.goto(`/admin/enroll/${ids.cohortId}?tab=credits`);
+  await expect(page.locator("table")).toContainText("เอหนึ่ง");
+});
+
+test("staff open a make-up session", async ({ page }) => {
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/enroll/${ids.cohortId}?tab=sessions`);
+  await page.getByText("เปิดคาบสำรอง").first().click();
+  const [{ day }] = await query<{ day: string }>("select to_char((now() at time zone 'Asia/Bangkok') + interval '3 days', 'YYYY-MM-DD') as day");
+  await page.locator('input[name="date"]').fill(day);
+  await Promise.all([page.waitForURL(/status=s-makeup-created/), page.getByRole("button", { name: "เปิดคาบสำรอง" }).last().click()]);
+  const rows = await query<{ n: number }>("select count(*)::int as n from hh69.sessions where cohort_id = $1 and kind = 'makeup'", [ids.cohortId]);
+  expect(rows[0].n).toBe(1);
+});
+
+test("a member who teaches is confirmed as an instructor on the same login", async ({ browser, page }) => {
+  const pro = await createLogin("pro");
+  const [member] = await query<{ id: string }>(
+    `insert into public.members (club_id, user_id, full_name, nickname, email, status, coach_request_status, coach_requested_at)
+     values ($1, $2, 'โปร สมาชิก', 'โปรเอ็ม', $3, 'active', 'requested', now()) returning id`,
+    [clubId, pro.id, pro.email],
+  );
+  await query("insert into public.profiles (id, display_name, phone) values ($1, 'โปร สมาชิก', '0811111111')", [pro.id]);
+  await query("insert into public.user_roles (club_id, user_id, role_key) values ($1, $2, 'member')", [clubId, pro.id]);
+
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/members/${member.id}`);
+  await Promise.all([page.waitForURL(/status=coach-approved/), page.locator("#member-coach").getByRole("button", { name: "ยืนยันเป็นผู้สอน" }).click()]);
+
+  const [granted] = await query<{ coach_rows: number; role_rows: number; status: string }>(
+    `select (select count(*)::int from public.lesson_coaches where member_id = $1 and user_id = $2 and status = 'active') as coach_rows,
+            (select count(*)::int from public.user_roles where user_id = $2 and role_key = 'coach') as role_rows,
+            (select coach_request_status from public.members where id = $1) as status`,
+    [member.id, pro.id],
+  );
+  expect(granted).toEqual({ coach_rows: 1, role_rows: 1, status: "approved" });
+
+  // Same login, now with the coach portal.
+  const proPage = await browser.newPage();
+  await signIn(proPage, pro.email, pro.password);
+  await expect(proPage).not.toHaveURL(/\/login/);
+  await proPage.goto("/coach");
+  await expect(proPage).toHaveURL(/\/coach/);
+  await expect(proPage.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(proPage.getByText("ยังไม่ได้เชื่อมบัญชี")).toHaveCount(0);
+  await proPage.close();
+});

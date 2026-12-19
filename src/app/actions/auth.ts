@@ -4,9 +4,11 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { isAuthRateLimited, signInErrorStatus, signUpStatus } from "@/lib/auth/auth-status";
+import { CHANGE_PASSWORD_PATH, mustChangePassword } from "@/lib/auth/must-change";
 import { resolvePostLoginPath } from "@/lib/auth/post-login";
 import { publicOrigin } from "@/lib/auth/recovery";
 import { hasSupabasePublicConfig, isGoogleAuthEnabled } from "@/lib/supabase/env";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeEmail } from "@/lib/validation";
 
@@ -132,11 +134,17 @@ export async function signInWithPassword(formData: FormData) {
     redirect(`/login?error=${signInErrorStatus(error)}&next=${encodeURIComponent(next)}`);
   }
 
+  if (mustChangePassword(data.user.app_metadata)) {
+    redirect(`${CHANGE_PASSWORD_PATH}?status=must-change`);
+  }
+
   // Resolve the landing page here instead of bouncing through /auth/complete:
   // Next follows action redirects server-side and a second hop would not carry
-  // the session cookies that were just set.
+  // the session cookies that were just set. The lookup reads this user's own rows by id with the
+  // server client: through the just-created session it sometimes ran before the new session
+  // applied, saw no roles under RLS, and sent an admin to the member application form (E2E run).
   if (next === "/auth/complete") {
-    redirect(await resolvePostLoginPath(supabase, data.user.id));
+    redirect(await resolvePostLoginPath(createAdminClient(), data.user.id));
   }
 
   redirect(next);

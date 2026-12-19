@@ -5,6 +5,8 @@ import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 
 export type SessionUser = {
+  /** Server-written flags (e.g. must_change_password); the user cannot edit these. */
+  appMetadata: Record<string, unknown>;
   email: string | null;
   id: string;
   metadata: Record<string, unknown>;
@@ -30,6 +32,7 @@ export const getSessionUser = cache(async (): Promise<SessionUser | null> => {
 
   const claims = data.claims;
   return {
+    appMetadata: (claims.app_metadata ?? {}) as Record<string, unknown>,
     email: typeof claims.email === "string" && claims.email ? claims.email : null,
     id: claims.sub,
     metadata: (claims.user_metadata ?? {}) as Record<string, unknown>,

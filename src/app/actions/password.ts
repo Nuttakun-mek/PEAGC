@@ -3,7 +3,9 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { MUST_CHANGE_PASSWORD_KEY, mustChangePassword } from "@/lib/auth/must-change";
 import { getSessionUser } from "@/lib/auth/session";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { RECOVERY_COOKIE, RESET_PASSWORD_PATH, publicOrigin } from "@/lib/auth/recovery";
 import { hasSupabasePublicConfig } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
@@ -80,6 +82,15 @@ export async function changePassword(formData: FormData) {
     if (error.code === "weak_password") back("weak-password");
     if (error.code === "reauthentication_needed") back("reauth-needed");
     back("password-change-failed");
+  }
+
+  if (mustChangePassword(user.appMetadata)) {
+    const { error: clearError } = await createAdminClient().auth.admin.updateUserById(user.id, {
+      app_metadata: { [MUST_CHANGE_PASSWORD_KEY]: false },
+    });
+    if (clearError) console.error("[auth] clearing must_change_password failed:", clearError.message);
+    // The flag is read from the session JWT; refresh it so the proxy stops redirecting.
+    await supabase.auth.refreshSession();
   }
 
   cookieStore.delete(RECOVERY_COOKIE);

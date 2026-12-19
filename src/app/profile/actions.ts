@@ -410,6 +410,17 @@ export async function savePersonalProfile(formData: FormData) {
       .eq("id", user.id);
   }
 
+  // "I am a teaching pro": only a request, staff confirm it (migration 20261219120000).
+  if (getString(formData, "coachRequest") === "yes") {
+    const { error: coachError } = await admin
+      .from("members")
+      .update({ coach_request_status: "requested", coach_requested_at: nowIso })
+      .eq("club_id", club.id)
+      .eq("user_id", user.id)
+      .or("coach_request_status.is.null,coach_request_status.eq.rejected");
+    if (coachError && classifyDbError(coachError) !== "schema-outdated") logDbError("profile.coach_request", coachError);
+  }
+
   // Approved automatically: link lesson applications made before this person was a member.
   if (newlyApproved) {
     const { data: saved } = await admin.from("members").select("id").eq("club_id", club.id).eq("user_id", user.id).maybeSingle();

@@ -9,18 +9,21 @@ import { Hh69AdminAnonymizeForm } from "@/components/hh69/admin-anonymize-form";
 import { Hh69AdminCohortForm } from "@/components/hh69/admin-cohort-form";
 import { Hh69AdminBookings, Hh69AdminOverview } from "@/components/hh69/admin-overview";
 import { Hh69AdminNotices, Hh69AdminProjectHeader, Hh69AdminProjectTabs } from "@/components/hh69/admin-project";
+import { Hh69AdminCredits } from "@/components/hh69/admin-credits";
 import { Hh69AdminRounds } from "@/components/hh69/admin-rounds";
+import { Hh69AdminSessions } from "@/components/hh69/admin-sessions";
 import { hh69SectionTitle } from "@/components/hh69/admin-ui";
 import { buttonClass, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
 import { publicOrigin } from "@/lib/auth/recovery";
 import {
-  type Hh69AdminTab,
-  type Hh69BookingFilter,
   hh69AdminCohortPhase,
   hh69AdminHref,
+  type Hh69AdminTab,
   hh69BangkokClock,
+  hh69BangkokDate,
+  type Hh69BookingFilter,
   hh69CopySuggestion,
   hh69FilterBookings,
   hh69Kpis,
@@ -31,9 +34,20 @@ import {
   parseHh69AdminTab,
 } from "@/lib/hh69/admin";
 import { hh69SortBookings } from "@/lib/hh69/admin-export";
-import { hh69CountBookings, hh69LoadBookingRoundIds, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
+import { HH69_ROUND_COLUMNS, hh69CountBookings, hh69LoadBookingRoundIds, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
+import { hh69MondayOf, hh69WeekRange } from "@/lib/hh69/session-plan";
+import {
+  type Hh69Coach,
+  type Hh69CreditRow,
+  type Hh69SessionRow,
+  hh69CountSessions,
+  hh69LoadCoaches,
+  hh69LoadCredits,
+  hh69LoadSessions,
+} from "@/lib/hh69/sessions";
+import { createClient } from "@/lib/supabase/server";
 import { hh69Schedule } from "@/lib/hh69/series";
 import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69Round } from "@/lib/hh69/types";
 import { collectLoadErrors } from "@/lib/supabase/errors";
@@ -80,6 +94,14 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   /** Link names in use, so "ทำสำเนา" can offer a free one (a taken one is still refused on save). */
   let slugs: string[] = [];
   const issues: Issue[] = [];
+  // ตารางเรียน / ชั่วโมงเรียน (migration 20261219110000)
+  const sessionTabs = tab === "sessions" || tab === "credits";
+  let sessions: Hh69SessionRow[] = [];
+  let credits = new Map<string, Hh69CreditRow>();
+  let sessionCount = 0;
+  let coaches: Hh69Coach[] = [];
+  const weekParam = text(query.week);
+  let week = hh69MondayOf(hh69BangkokDate(new Date(now).toISOString()) ?? new Date(now).toISOString().slice(0, 10));
 
   if (bypass) {
     cohort = hh69SampleCohorts.find((item) => item.id === cohortId) ?? null;
@@ -101,8 +123,8 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
     if (cohort) {
       const id = cohort.id;
       const [roundResult, bookingResult, roundIdResult, countResult, slugResult] = await Promise.all([
-        tab === "overview" || tab === "rounds" || tab === "bookings" ? hh69LoadRounds(db, id) : null,
-        tab === "overview" || tab === "bookings" ? hh69LoadBookings(db, id) : null,
+        tab === "overview" || tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadRounds(db, id) : null,
+        tab === "overview" || tab === "bookings" || sessionTabs ? hh69LoadBookings(db, id) : null,
         tab === "rounds" ? hh69LoadBookingRoundIds(db, id) : null,
         tab === "settings" || tab === "pdpa" ? hh69CountBookings(db, id) : null,
         hh69LoadSlugs(db),
@@ -125,6 +147,33 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         counts = { remaining: countResult.remaining, total: countResult.total };
         countsFailed = Boolean(countResult.error);
         issues.push({ error: countResult.error, label: "จำนวนการสมัคร" });
+      }
+      if (sessionTabs) {
+        const creditResult = await hh69LoadCredits(db, id);
+        credits = creditResult.data;
+        issues.push({ error: creditResult.error, label: "ชั่วโมงเรียน" });
+      }
+      if (tab === "sessions") {
+        // The week asked for, else the week of the next session (the first class may be next week).
+        if (weekParam && /^\d{4}-\d{2}-\d{2}$/.test(weekParam)) {
+          week = hh69MondayOf(weekParam);
+        } else {
+          const { data: next } = await db.from("sessions").select("starts_at").eq("cohort_id", id).gte("starts_at", new Date(now).toISOString()).order("starts_at").limit(1);
+          const nextDate = next?.[0]?.starts_at ? hh69BangkokDate(next[0].starts_at as string) : null;
+          if (nextDate) week = hh69MondayOf(nextDate);
+        }
+        const range = hh69WeekRange(week);
+        const [sessionResult, countOfSessions, coachList, roundsWithCoach] = await Promise.all([
+          hh69LoadSessions(db, id, range.from, range.to),
+          hh69CountSessions(db, id),
+          hh69LoadCoaches(await createClient(), cohort.club_id ?? access.clubId),
+          db.from("rounds").select(`${HH69_ROUND_COLUMNS}, coach_id`).eq("cohort_id", id).order("starts_at").limit(1000),
+        ]);
+        sessions = sessionResult.data;
+        sessionCount = countOfSessions.count;
+        coaches = coachList;
+        if (!roundsWithCoach.error) rounds = (roundsWithCoach.data ?? []) as Hh69Round[];
+        issues.push({ error: sessionResult.error, label: "ตารางเรียน" });
       }
     }
   }
@@ -214,6 +263,23 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             updatedLabel={updatedLabel}
           />
         ) : null}
+
+        {tab === "sessions" ? (
+          <Hh69AdminSessions
+            bookings={bookings}
+            coaches={coaches}
+            cohortId={project.id}
+            credits={credits}
+            disabled={bypass}
+            query={{ made: text(query.made), released: text(query.released), seated: text(query.seated), status }}
+            rounds={rounds}
+            sessionCount={sessionCount}
+            sessions={sessions}
+            week={week}
+          />
+        ) : null}
+
+        {tab === "credits" ? <Hh69AdminCredits bookings={bookings} credits={credits} rounds={rounds} /> : null}
 
         {tab === "settings" ? (
           <>

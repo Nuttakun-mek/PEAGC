@@ -132,6 +132,12 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const storedName = splitFullName(member?.full_name ?? profile?.display_name);
   const hasGolfDetails = member?.handicap != null || Boolean(member?.skill_level) || Boolean(member?.organization);
   const autoApprove = isFirstTime && !access.isBypass ? await clubAutoApproves() : true;
+  // Teaching-pro request (migration 20261219120000); unknown before it is applied.
+  let coachRequest: string | null = null;
+  if (supabase && member) {
+    const { data: coachRow, error: coachError } = await supabase.from("members").select("coach_request_status").eq("user_id", access.userId).maybeSingle();
+    if (!coachError) coachRequest = (coachRow?.coach_request_status as string | null) ?? null;
+  }
   const off = access.isBypass;
 
   return (
@@ -377,6 +383,19 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                 <input className={inputClass} defaultValue={member?.organization ?? ""} disabled={off} name="organization" />
               </label>
             </div>
+            {coachRequest === "approved" ? (
+              <p className="mt-4 text-sm font-medium text-success">ท่านได้รับสิทธิ์ผู้สอนแล้ว ดูคาบที่สอนและเช็คชื่อผู้เรียนได้ที่หน้าผู้สอน</p>
+            ) : coachRequest === "requested" ? (
+              <p className="mt-4 text-sm font-medium text-warning">ส่งคำขอสิทธิ์ผู้สอนแล้ว อยู่ระหว่างรอเจ้าหน้าที่ยืนยัน</p>
+            ) : (
+              <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-lg border border-line p-3 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
+                <input className="mt-0.5 size-5 shrink-0 accent-brand-600" disabled={off} name="coachRequest" type="checkbox" value="yes" />
+                <span className="text-sm text-ink">
+                  ข้าพเจ้าเป็นโปรผู้สอนกอล์ฟ และขอสิทธิ์ผู้สอนในระบบ <span className="whitespace-nowrap text-ink-muted">(ไม่บังคับ)</span>
+                  <span className="block text-ink-muted">เจ้าหน้าที่จะตรวจสอบก่อนเปิดสิทธิ์ผู้สอนในบัญชีเดียวกันนี้</span>
+                </span>
+              </label>
+            )}
           </details>
 
           <MembershipConsentFields disabled={off} userId={access.userId} />

@@ -68,7 +68,7 @@ Open [http://localhost:3555](http://localhost:3555).
 |---|---|---|---|
 | `npm test` | Unit tests (Vitest, `src/**/*.test.ts`) | Local | No |
 | `npm run test:smoke` | Live site: public pages, login redirects, the deployed commit, and admin pages behind login | Production (`SMOKE_BASE_URL`, default `https://peagc.vercel.app`) | No (signs in and opens pages only) |
-| `npm run test:e2e` | Sign-up → staff approval → member number PEAGC-0100 → link to the earlier hh69 lesson application → entitlement history (staff and member views) | Local Supabase only | Yes, local only |
+| `npm run test:e2e` | Sign-up → staff approval → member number PEAGC-0100 → link to the earlier hh69 lesson application → entitlement history; staff password reset; pair lessons (schedule, coach check-in, cancel/refill, make-up, instructor role); access control (members and visitors refused by staff pages and staff-only database functions) | Local Supabase only | Yes, local only |
 
 **Smoke test after each deploy.** `.github/workflows/smoke.yml` runs on every push to `main`. It
 waits until `/api/version` on production reports that commit (a branch push creates a separate
@@ -96,6 +96,21 @@ The flow creates its own club ("E2E"), an admin, and an hh69 application, and re
 start of the next run. It needs a local database with no other active club. If Playwright's own
 Chromium cannot start on your machine, point `PW_CHROMIUM_EXECUTABLE` at a Chromium or headless
 shell binary.
+
+## Security
+
+- **Headers** (`next.config.ts`): HSTS, `nosniff`, framing limited to this site (`X-Frame-Options`
+  and CSP `frame-ancestors`), `Referrer-Policy`, and a `Permissions-Policy` that allows only the
+  camera (slip and scorecard photos). The smoke test checks them on production.
+- **Database**: every table uses RLS; writes that need rules go through SQL functions that check
+  the caller's role. Trigger functions are not callable through the API, and functions have a
+  fixed `search_path` (migration `20261219130000_security_hardening.sql`).
+- **Forgotten passwords**: a club manager sets a temporary password (shown once, never logged,
+  at most 10 per manager per hour); the member must choose a new one at the next sign-in.
+- **Dependencies**: `.github/workflows/security.yml` fails on a critical npm advisory (pull
+  requests, pushes to `main`, weekly). Dependabot (`.github/dependabot.yml`) opens weekly update
+  pull requests. Known open item: `xlsx` (admin spreadsheet import only) has advisories with no
+  fixed release on npm.
 
 ## Project Files
 

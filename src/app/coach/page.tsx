@@ -4,6 +4,7 @@ import { ChevronRight, Clock3, MapPin, UserRoundX, UsersRound } from "lucide-rea
 import { CoachHeader } from "@/components/coach-header";
 import { CoachRequestItem } from "@/components/lessons-coach-requests";
 import { formatTimeRange } from "@/components/lesson-slot-table";
+import { Hh69CoachSessions } from "@/components/hh69/coach-sessions";
 import { MemberSection } from "@/components/member-section";
 import { StatusBanner } from "@/components/status-banner";
 import { PageHeader } from "@/components/ui/page-header";
@@ -293,6 +294,9 @@ export default async function CoachPage({ searchParams }: PageProps) {
                 <p className="text-base text-ink-muted">ยังไม่มีรอบสอนใน 6 วันถัดไป</p>
               )}
             </MemberSection>
+
+            {/* Pair lessons (hh69): the coach's sessions with check-in. */}
+            <Hh69CoachSessions coachId={viewingOther ? portal.coach.id : null} isBypass={portal.isBypass} status={params.status} />
 
             {requestsAvailable ? (
               <MemberSection

@@ -15,6 +15,7 @@ import {
 import { applyLifecycleFilter, applyMemberListFilters, memberListColumns, membersQuery, withSponsors } from "@/app/admin/members/member-query";
 import { type MemberCodeReservation, MemberCodeReservations, RESERVED_CODES_LIST_ID } from "@/components/member-code-reservations";
 import { LessonApplicantQueue } from "@/components/lesson-applicant-queue";
+import { CoachRequestQueue } from "@/components/member-coach-role";
 import { type ApplicantLink, loadApplicantQueue } from "@/lib/lessons/applicant-links";
 import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
@@ -318,6 +319,9 @@ const statusMessages: Record<string, string> = {
   "member-code-invalid": "เลขสมาชิกไม่ถูกต้อง พิมพ์ตัวเลข เช่น 100 หรือ PEAGC-0100 หรือเว้นว่างเพื่อใช้เลขถัดไป",
   "member-code-reserved": "จองเลขสมาชิกแล้ว การออกเลขอัตโนมัติจะข้ามเลขนี้",
   "applicant-linked": "ยืนยันการจับคู่ผู้สมัครเรียนกับสมาชิกแล้ว",
+  "coach-approved": "ยืนยันเป็นผู้สอนแล้ว สมาชิกเข้าหน้าผู้สอนได้ด้วยบัญชีเดิม",
+  "coach-rejected": "บันทึกว่าไม่อนุมัติคำขอเป็นผู้สอนแล้ว",
+  "coach-failed": "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
   "applicant-rejected": "บันทึกว่าไม่ใช่คนเดียวกันแล้ว ระบบจะไม่เสนอคู่นี้อีก",
   "applicant-not-open": "รายการนี้ถูกดำเนินการไปแล้ว",
   "applicant-already-linked": "ใบสมัครเรียนนี้ผูกกับสมาชิกคนอื่นแล้ว",
@@ -342,6 +346,8 @@ const successKeys = new Set([
   "member-code-released",
   "applicant-linked",
   "applicant-rejected",
+  "coach-approved",
+  "coach-rejected",
   "data-request-archived",
   "data-request-rejected",
   "expiry-saved",
@@ -1311,6 +1317,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         ) : null}
 
         <LessonApplicantQueue disabled={access.isBypass} rows={applicantQueue} suffix={access.isBypass ? "?bypass=admin" : ""} />
+        <CoachRequestQueue clubId={access.clubId ?? null} isBypass={access.isBypass} />
 
         {leftDirectoryMembers.length ? (
           <section aria-labelledby="left-directory-title" className="mt-6 rounded-xl border border-warning/25 bg-warning-bg p-5">

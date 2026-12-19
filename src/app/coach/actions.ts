@@ -4,6 +4,7 @@ import { redirectAfterAction as redirect } from "@/lib/navigation";
 
 import { rpcErrorCode } from "@/lib/lessons/errors";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
+import { hh69Session } from "@/lib/hh69/db";
 import { createClient } from "@/lib/supabase/server";
 
 // Coach portal actions. The RPCs check who may do what (the slot's coach from 30 minutes before
@@ -156,4 +157,17 @@ export async function cancelCoachRequest(formData: FormData) {
   }
 
   redirect(requestUrl(formData, "status=coach-request-cancelled"));
+}
+
+/** Pair lessons (hh69): มา / สาย / ขาด for a learner in one of the coach's sessions. hh69.mark_attendance checks the caller. */
+export async function hh69CoachMarkAttendance(formData: FormData) {
+  const seatId = getString(formData, "seatId");
+  const mark = getString(formData, "mark");
+  const coach = getString(formData, "coach");
+  const back = (status: string) => `/coach?${new URLSearchParams({ ...(UUID.test(coach) ? { coach } : {}), status: `hh69-${status}` }).toString()}#pair-lessons`;
+  if (!UUID.test(seatId) || !["attended", "late", "absent"].includes(mark)) redirect(back("invalid"));
+  await requireSignedIn(formData);
+  const { data, error } = await (await hh69Session()).rpc("mark_attendance", { new_status: mark, target_seat: seatId });
+  if (error) logDbError("hh69.mark_attendance (coach)", error);
+  redirect(back(error ? "failed" : String(data)));
 }

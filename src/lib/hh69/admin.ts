@@ -23,6 +23,8 @@ export const hh69AdminTabs = [
   { key: "overview", label: "ภาพรวม" },
   { key: "rounds", label: "กลุ่มเรียน" },
   { key: "bookings", label: "ผู้สมัคร" },
+  { key: "sessions", label: "ตารางเรียน" },
+  { key: "credits", label: "ชั่วโมงเรียน" },
   { key: "settings", label: "ตั้งค่าโครงการ" },
   { key: "pdpa", label: "ข้อมูลส่วนบุคคล" },
 ] as const;

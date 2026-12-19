@@ -4,7 +4,8 @@ import { type Applicant, cleanup, createAdmin, E2E, seed, withDb } from "../supp
 
 /**
  * Sign-up → staff approval → member number PEAGC-0100 → the hh69 lesson application made before
- * membership is linked to the member → entitlement history for staff and for the member.
+ * membership is linked to the member → entitlement history for staff and for the member →
+ * forgotten password: a manager sets a temporary one and the member must pick a new one.
  * Local database only (see e2e/support/local-env.ts).
  */
 
@@ -135,4 +136,46 @@ test("the member sees their entitlement history", async ({ page }) => {
   await expect(history).toContainText("ได้รับสิทธิ์เรียน");
   await expect(history).toContainText(`+${E2E.sessionCount} คาบ`);
   await expect(history).toContainText("ผูกกับเลขสมาชิก");
+});
+
+test("forgotten password: a manager sets a temporary one, the member must choose a new one", async ({ browser, page }) => {
+  const row = await memberRow();
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.goto(`/admin/members/${row.id}`);
+  const card = page.locator("#member-password");
+  await card.getByRole("button", { name: "ตั้งรหัสผ่านชั่วคราว" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "ตั้งรหัสผ่านชั่วคราว" }).click();
+  const temporary = (await card.getByTestId("temporary-password").textContent())?.trim() ?? "";
+  expect(temporary).toMatch(/^[A-Za-z0-9]{12}$/);
+
+  // The audit log records the reset, never the password itself.
+  const audit = await withDb(async (db) =>
+    (await db.query<{ text: string }>("select coalesce(after_data::text, '') || coalesce(metadata::text, '') as text from public.audit_logs where action = 'member.password_reset_by_admin' and entity_id = $1", [row.id])).rows,
+  );
+  expect(audit).toHaveLength(1);
+  expect(audit[0].text).not.toContain(temporary);
+
+  const member = await browser.newPage();
+  // The old password stops working.
+  await signIn(member, applicant.email, applicant.password);
+  await expect(member).toHaveURL(/error=invalid-credentials/);
+
+  // The temporary one works, but only for choosing a new password.
+  await signIn(member, applicant.email, temporary);
+  await expect(member).toHaveURL(/\/account\/password\?status=must-change/);
+  await member.goto("/member/lessons");
+  await expect(member).toHaveURL(/\/account\/password/);
+
+  const newPassword = `New-${stamp}-Pass`;
+  await member.locator('input[name="currentPassword"]').fill(temporary);
+  await member.locator('input[name="password"]').fill(newPassword);
+  await member.locator('input[name="confirmPassword"]').fill(newPassword);
+  await member.getByRole("button", { name: "บันทึกรหัสผ่านใหม่" }).click();
+  await expect(member.getByText("เปลี่ยนรหัสผ่านเรียบร้อยแล้ว")).toBeVisible();
+
+  // The account is free again.
+  await member.goto("/member/lessons");
+  await expect(member).toHaveURL(/\/member\/lessons/);
+  await member.close();
 });

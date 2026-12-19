@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { BadgeCheck, Eye, History } from "lucide-react";
 
 import { LessonApplicantMemberPanel } from "@/components/lesson-applicant-member-panel";
+import { MemberCoachRole } from "@/components/member-coach-role";
+import { MemberPasswordReset } from "@/components/member-password-reset";
 import { MemberAvatar } from "@/components/member-avatar";
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
 import { PageHeader } from "@/components/ui/page-header";
@@ -659,12 +661,15 @@ export default async function Member360Page({ params, searchParams }: PageProps)
   await requireAdminArea("members", access);
 
   let data: Member360Data | null;
+  // Only club managers may set a member's password (see resetMemberPassword).
+  let canResetPassword = access.isBypass;
   if (access.isBypass || !access.clubId) {
     data = sampleMember360(memberId);
   } else {
     if (!isMemberId(memberId)) notFound();
     const [supabase, roleKeys] = await Promise.all([createClient(), getSessionRoleKeys(access.clubId)]);
     data = await loadMember360(supabase, access.clubId, memberId, roleKeys);
+    canResetPassword = roleKeys.some((role) => role === "platform_owner" || role === "club_admin");
   }
   if (!data) notFound();
 
@@ -719,6 +724,8 @@ export default async function Member360Page({ params, searchParams }: PageProps)
           <div className="grid gap-6 lg:order-2">
             <MemberPreview data={data} />
             <DirectoryCard data={data} suffix={suffix} />
+            <MemberCoachRole isBypass={access.isBypass} memberId={member.id} status={query.status} />
+            {canResetPassword ? <MemberPasswordReset disabled={access.isBypass} hasLogin={Boolean(member.user_id)} memberId={member.id} /> : null}
             <MembershipCard data={data} />
             <PointsCard data={data} />
           </div>

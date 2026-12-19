@@ -10,6 +10,7 @@ import { PasswordInput } from "@/components/password-input";
 import { StatusBanner, toneForStatus } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
 import { fieldHint, fieldLabel } from "@/components/ui/styles";
+import { mustChangePassword } from "@/lib/auth/must-change";
 import { RECOVERY_COOKIE, RESET_PASSWORD_PATH } from "@/lib/auth/recovery";
 import { getSessionRoles, getSessionUser } from "@/lib/auth/session";
 import { staffHomeFor } from "@/lib/auth/roles";
@@ -49,14 +50,21 @@ export default async function AccountPasswordPage({ searchParams }: { searchPara
   const [roles, cookieStore] = await Promise.all([getSessionRoles(user.id), cookies()]);
   const viaResetLink = cookieStore.get(RECOVERY_COOKIE)?.value === user.id;
   const home = staffHomeFor(roles.map((role) => role.role_key)) ?? "/member";
-  const message = status ? messages[status] : null;
+  const message = status && status !== "must-change" ? messages[status] : null;
   const changed = status === "password-changed";
+  // Set when a club manager issued a temporary password; cleared once the member picks a new one.
+  const mustChange = !changed && mustChangePassword(user.appMetadata);
 
   return (
     <AuthCard
       description={viaResetLink ? `ตั้งรหัสผ่านใหม่สำหรับ ${user.email}` : `บัญชี ${user.email}`}
       title={viaResetLink ? "ตั้งรหัสผ่านใหม่" : "เปลี่ยนรหัสผ่าน"}
     >
+      {mustChange ? (
+        <StatusBanner className="mt-5" title="กรุณาตั้งรหัสผ่านใหม่" tone="warning">
+          เจ้าหน้าที่ได้ตั้งรหัสผ่านชั่วคราวให้ท่าน กรุณากรอกรหัสผ่านชั่วคราวในช่องรหัสผ่านปัจจุบัน แล้วตั้งรหัสผ่านใหม่ก่อนใช้งานต่อ
+        </StatusBanner>
+      ) : null}
       {message ? (
         <StatusBanner className="mt-5" tone={changed ? "success" : toneForStatus(status)}>
           {message}

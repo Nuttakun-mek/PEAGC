@@ -13,6 +13,24 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/events/**": ["./src/app/fonts/Sarabun-Regular.ttf", "./src/app/fonts/Sarabun-SemiBold.ttf", "./public/brand/peagc-crest-256.png"],
   },
+  // Browser hardening on every response. No full script CSP yet (inline Next scripts would need
+  // nonces); form-action is left open because OAuth sign-in redirects a form post to the provider.
+  async headers() {
+    return [
+      {
+        headers: [
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          // Slip and scorecard photos may use the camera; nothing needs the rest.
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
+        ],
+        source: "/:path*",
+      },
+    ];
+  },
   // The sign-up admin moved from /admin/half-half-69 to /admin/enroll; keep old bookmarks working.
   async redirects() {
     return [
