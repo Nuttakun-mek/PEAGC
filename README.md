@@ -88,6 +88,10 @@ npx supabase migration up --local  # bring the local schema up to date
 npm run test:e2e                   # builds into .next-e2e with local keys, then runs the flow
 ```
 
+On GitHub, `.github/workflows/e2e.yml` runs the same flow nightly (02:00 Bangkok) and on demand
+(Actions → E2E → Run workflow) against a Supabase started inside the job. It does not run on
+pushes, so deploys stay fast.
+
 The flow creates its own club ("E2E"), an admin, and an hh69 application, and removes them at the
 start of the next run. It needs a local database with no other active club. If Playwright's own
 Chromium cannot start on your machine, point `PW_CHROMIUM_EXECUTABLE` at a Chromium or headless

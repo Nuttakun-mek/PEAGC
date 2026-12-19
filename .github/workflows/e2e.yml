@@ -1,0 +1,51 @@
+name: E2E (local Supabase in CI)
+
+# The write flow (sign-up → approval → PEAGC-0100 → hh69 link → entitlement history) against a
+# throwaway Supabase started inside this job. It never sees UAT or production keys, and the suite
+# itself refuses any non-local URL (e2e/support/local-env.ts). Nightly and on demand only, so
+# pushes and deploys stay fast; the read-only smoke test runs on every push.
+
+on:
+  schedule:
+    - cron: "0 19 * * *" # 02:00 Bangkok
+  workflow_dispatch:
+
+concurrency:
+  group: e2e
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npx playwright install --with-deps chromium
+
+      # Fresh database with every migration applied; services the flow does not use are skipped.
+      - name: Start local Supabase
+        run: npx supabase start -x analytics,edge-runtime,functions,imgproxy,inbucket,meta,realtime,studio,vector
+
+      - name: E2E flow
+        run: npm run test:e2e
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: e2e-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7
+
+      - name: Stop local Supabase
+        if: always()
+        run: npx supabase stop --no-backup
