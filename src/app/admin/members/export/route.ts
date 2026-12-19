@@ -1,7 +1,7 @@
 import type { PostgrestError } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
 
-import { applyMemberListFilters, memberListColumns, membersQuery } from "@/app/admin/members/member-query";
+import { applyMemberListFilters, memberListColumns, membersQuery, withSponsors } from "@/app/admin/members/member-query";
 import { csvResponseInit } from "@/lib/csv";
 import { bangkokToday } from "@/lib/membership/lifecycle";
 import { type MemberCsvRow, membersCsv, parseMemberListParams } from "@/lib/membership/member-list";
@@ -15,6 +15,7 @@ const allowedRoles = ["platform_owner", "club_admin", "committee"];
 type Raw = Omit<MemberCsvRow, "member_types" | "sponsor"> & {
   member_types: { name: string } | { name: string }[] | null;
   sponsor?: { full_name: string; member_code: string | null } | { full_name: string; member_code: string | null }[] | null;
+  sponsor_member_id?: string | null;
 };
 
 function first<T>(value: T | T[] | null | undefined) {
@@ -65,7 +66,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "load-failed" }, { status: 500 });
   }
 
-  const rows: MemberCsvRow[] = (result.data ?? []).map((row) => ({
+  const rows: MemberCsvRow[] = (await withSponsors(supabase, clubId, result.data ?? [])).map((row) => ({
     ...row,
     member_types: first(row.member_types),
     sponsor: first(row.sponsor),

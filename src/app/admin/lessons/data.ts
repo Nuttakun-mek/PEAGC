@@ -4,6 +4,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
 
 import { type AdminLessonProgram, type AdminLessonSlot } from "@/lib/lessons/admin";
 import { addDays, bangkokDate, queueStatus } from "@/lib/lessons/booking";
+import { type CoachRequestRow, type CoachRequestSlot, coachRequestColumns, coachRequestSlotColumns } from "@/lib/lessons/coach-requests";
 import { isInactiveStatus } from "@/lib/lessons/labels";
 import { type LessonRules, lessonRuleColumns, parseLessonRules } from "@/lib/lessons/rules";
 import type {
@@ -134,6 +135,25 @@ export async function loadSlotList(supabase: Client, clubId: string, v2: boolean
       .limit(limit) as unknown as PromiseLike<Result<RawSlot[]>>;
   const result = v2 ? await tryV2(() => query(SLOT_V2), () => query(SLOT_V1)) : { ...(await query(SLOT_V1)), outdated: false };
   return { error: result.error, from, slots: (result.data ?? []).map(toAdminSlot) };
+}
+
+/**
+ * Coach leave / swap requests for rounds from `today` on: pending ones and approved ones (a leave
+ * without a replacement leaves the round without a coach). Before the 20261126090000 migration the
+ * table is missing (schema-outdated): the page shows the usual banner and no queue.
+ */
+export async function loadCoachRequests(supabase: Client, clubId: string, today: string) {
+  const { data, error } = await supabase
+    .from("lesson_coach_requests")
+    .select(`${coachRequestColumns}, lesson_slots!inner(${coachRequestSlotColumns})`)
+    .eq("club_id", clubId)
+    .in("status", ["pending", "approved"])
+    .gte("lesson_slots.lesson_date", today)
+    .order("created_at", { ascending: false })
+    .limit(200);
+  type Raw = Omit<CoachRequestRow, "slot"> & { lesson_slots: CoachRequestSlot | CoachRequestSlot[] | null };
+  const requests = ((data ?? []) as unknown as Raw[]).map(({ lesson_slots: slot, ...row }): CoachRequestRow => ({ ...row, slot: first(slot) }));
+  return { error, requests };
 }
 
 export async function loadClosures(supabase: Client, clubId: string, from: string, to: string) {

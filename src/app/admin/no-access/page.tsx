@@ -16,7 +16,7 @@ const areaNames: Record<AdminArea, string> = {
   audit: "บันทึกการแก้ไข",
   content: "ข่าวและรางวัล",
   dashboard: "ภาพรวมวันนี้",
-  directory: "ฐานสมาชิกสมาคม",
+  directory: "ข้อมูลสมาชิก สฟภ.",
   events: "กิจกรรมออกรอบ",
   lessons: "ตารางเรียน",
   members: "รายชื่อสมาชิก",

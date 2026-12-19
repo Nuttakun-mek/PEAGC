@@ -23,6 +23,11 @@ function ascii(bytes: Uint8Array, start: number, length: number) {
   return String.fromCharCode(...bytes.subarray(start, start + length));
 }
 
+/** True for the ISO-BMFF header of a HEIC/HEIF photo ("ftyp" + a HEIF brand at bytes 4–11). */
+export function isHeifHeader(bytes: Uint8Array) {
+  return ascii(bytes, 4, 4) === "ftyp" && heifBrands.has(ascii(bytes, 8, 4));
+}
+
 export function sniffFileType(bytes: Uint8Array): SniffResult {
   if (!bytes.length) return { ok: false, reason: "empty" };
 
@@ -46,7 +51,7 @@ export function sniffFileType(bytes: Uint8Array): SniffResult {
   if (ascii(bytes, 0, 5) === "%PDF-") {
     return { ok: true, type: types.pdf };
   }
-  if (ascii(bytes, 4, 4) === "ftyp" && heifBrands.has(ascii(bytes, 8, 4))) {
+  if (isHeifHeader(bytes)) {
     return { ok: false, reason: "heic" };
   }
   return { ok: false, reason: "unsupported" };

@@ -8,6 +8,7 @@ import {
   type StaffName,
   countAnnouncementAcks,
   loadClosures,
+  loadCoachRequests,
   loadCourseExtras,
   loadLessonsBase,
   loadRoster,
@@ -17,6 +18,7 @@ import {
   loadStaffNames,
 } from "@/app/admin/lessons/data";
 import { LessonsAdminCalendar, LessonsAdminClosureList, LessonsAdminSlotList } from "@/components/lessons-admin-calendar";
+import { CoachRequestPanelNotice, LessonsAdminCoachRequests } from "@/components/lessons-admin-coach-requests";
 import { LessonsAdminCoaches } from "@/components/lessons-admin-coaches";
 import { LessonsAdminCourses } from "@/components/lessons-admin-courses";
 import { LessonsAdminDrawer } from "@/components/lessons-admin-dialog";
@@ -49,6 +51,15 @@ import {
 } from "@/lib/lessons/admin";
 import { MAX_GENERATED_SLOTS, addDays, bangkokDate, getBookingPhase } from "@/lib/lessons/booking";
 import { formatMonthLabel, monthRange, weekRange } from "@/lib/lessons/calendar";
+import {
+  type CoachRequestRow,
+  adminCoachQueue,
+  adminCoachRequestMessages,
+  applySampleNeedsCoach,
+  coachRequestFlags,
+  coachRequestKindLabels,
+  sampleCoachRequests,
+} from "@/lib/lessons/coach-requests";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
 import { defaultLessonRules } from "@/lib/lessons/rules";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
@@ -68,6 +79,7 @@ type AdminLessonsPageProps = {
 
 const statusMessages: Record<string, string> = {
   ...dbFailureMessages,
+  ...adminCoachRequestMessages,
   "announcement-saved": "บันทึกประกาศแล้ว",
   "attendance-missing": "กรุณาเลือกสถานะเข้าเรียน",
   "attendance-update-failed": "บันทึกการเช็กชื่อไม่สำเร็จ",
@@ -180,13 +192,18 @@ function statusText(status: string, notBookableYet: string) {
 
 function bannerTone(status: string): BannerTone {
   const key = status.split(":")[0];
-  if (["day-closed", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated"].includes(key)) return "success";
-  if (["slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new"].includes(key)) return "warning";
-  if (["rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue"].includes(key)) return "error";
+  if (["day-closed", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected"].includes(key)) return "success";
+  if (["slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
+  if (["rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
   return toneForStatus(status);
 }
 
 type PanelData = { moveTargets: MoveTarget[]; roster: LessonRosterRow[]; rosterFailed: boolean; slot: AdminLessonSlot };
+
+/** One timestamp per request (server component), so the request queue uses the same "now". */
+function requestTime() {
+  return Date.now();
+}
 
 function filterSlots(slots: AdminLessonSlot[], query: CalendarQuery) {
   return slots.filter(
@@ -233,16 +250,21 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let hours = new Map<string, { hours: number; rounds: number }>();
   let staffNames = new Map<string, StaffName>();
   let acks: number | null = null;
+  let coachRequests: CoachRequestRow[] = [];
 
   if (bypass) {
     const sample = lessonSampleData(today);
     const programName = new Map(sample.programs.map((program) => [program.id, program.name]));
-    const slots: AdminLessonSlot[] = sample.slots.map((slot) => ({
-      ...slot,
-      program_id: slot.program_id ?? "",
-      program_name: programName.get(slot.program_id ?? "") ?? null,
-      title: slot.title ?? "รอบเรียน",
-    }));
+    coachRequests = sampleCoachRequests(today);
+    const slots: AdminLessonSlot[] = applySampleNeedsCoach(
+      sample.slots.map((slot) => ({
+        ...slot,
+        program_id: slot.program_id ?? "",
+        program_name: programName.get(slot.program_id ?? "") ?? null,
+        title: slot.title ?? "รอบเรียน",
+      })),
+      coachRequests,
+    );
     base = { coaches: sample.coaches, issues: [], programs: sample.programs, rules: sample.rules, v2: true, venues: sample.venues };
     calendarSlots = query.view === "list" ? slots : slots.filter((slot) => slot.lesson_date >= range.from && slot.lesson_date <= range.to);
     closures = sample.closures;
@@ -278,6 +300,8 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
     issues.push(...base.issues);
 
     if (tab === "calendar") {
+      // Coach leave / swap requests (migration 20261126090000): the queue above the calendar.
+      const requestsLoad = base.v2 ? loadCoachRequests(supabase, clubId, today) : Promise.resolve({ error: null, requests: [] as CoachRequestRow[] });
       if (query.view === "list") {
         const list = await loadSlotList(supabase, clubId, base.v2, LIST_PAST_DAYS, LIST_LIMIT);
         calendarSlots = list.slots;
@@ -292,6 +316,9 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         closures = closureResult.closures;
         issues.push({ error: loaded.error, label: "รอบเรียน" }, { error: closureResult.error, label: "วันงดเรียน" });
       }
+      const requestResult = await requestsLoad;
+      coachRequests = requestResult.requests;
+      issues.push({ error: requestResult.error, label: "คำขอลา / สลับรอบของผู้สอน" });
 
       if (query.slot) {
         if (base.v2) {
@@ -357,6 +384,10 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   const panelReturnTo = lessonsAdminHref({ ...query, bypass });
   const calendarReturnTo = lessonsAdminHref({ ...query, bypass, slot: "" });
   const AddIcon = appIcons.add;
+  const coachQueue = adminCoachQueue(coachRequests, requestTime());
+  const coachFlags = coachRequestFlags(coachQueue);
+  const panelFlag = panel ? coachFlags[panel.slot.id] : undefined;
+  const panelRequest = panelFlag ? coachRequests.find((row) => row.id === panelFlag.requestId) : undefined;
 
   return (
     <main className="px-4 py-6 text-ink sm:px-6 lg:px-8">
@@ -422,10 +453,19 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               </Link>
             </div>
 
+            <LessonsAdminCoachRequests
+              bypass={bypass}
+              coaches={base.coaches}
+              queue={coachQueue}
+              returnTo={lessonsAdminHref({ ...query, bypass, hash: "coach-requests", slot: "" })}
+              slotHref={(slotId, date) => lessonsAdminHref({ ...query, bypass, date: query.view === "list" ? query.date : date, slot: slotId })}
+            />
+
             <LessonsAdminCalendar
               allSlots={calendarSlots}
               bypass={bypass}
               closures={closures}
+              coachFlags={coachFlags}
               coaches={base.coaches}
               programs={base.programs}
               query={query}
@@ -440,7 +480,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               <LessonsAdminSlotList
                 from={listFrom}
                 limit={LIST_LIMIT}
-                props={{ bypass, closures, coaches: base.coaches, programs: base.programs, query, slots: shownSlots, today, v2, venues: base.venues }}
+                props={{ bypass, closures, coachFlags, coaches: base.coaches, programs: base.programs, query, slots: shownSlots, today, v2, venues: base.venues }}
               />
             ) : null}
 
@@ -461,6 +501,18 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
                 <LessonsAdminSlotPanel
                   bypass={bypass}
                   closeHref={calendarReturnTo}
+                  coachRequest={
+                    panelFlag && panelRequest && panel.slot.status !== "cancelled"
+                      ? {
+                          badge: (
+                            <StatusBadge tone={panelFlag.state === "needs_coach" ? "danger" : "warning"}>
+                              {panelFlag.state === "needs_coach" ? "ต้องหาผู้สอนแทน" : `ผู้สอน${coachRequestKindLabels[panelFlag.kind]} · รออนุมัติ`}
+                            </StatusBadge>
+                          ),
+                          notice: <CoachRequestPanelNotice bypass={bypass} coaches={base.coaches} returnTo={panelReturnTo} row={panelRequest} state={panelFlag.state} />,
+                        }
+                      : null
+                  }
                   coaches={base.coaches}
                   cutoffHours={rules.change_cutoff_hours}
                   moveTargets={panel.moveTargets}

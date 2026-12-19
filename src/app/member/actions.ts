@@ -11,6 +11,7 @@ import { fromBangkokInputValue, rpcErrorToStatus } from "@/lib/lessons/booking";
 import { rpcErrorCode } from "@/lib/lessons/errors";
 import { lessonReturnPath } from "@/lib/lessons/member-view";
 import { type StorePaymentSlipError, storePaymentSlip } from "@/lib/payments/slip-upload";
+import { readUploadSource } from "@/lib/files/direct-upload";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 
 function getString(formData: FormData, key: string) {
@@ -65,9 +66,10 @@ export async function registerForEvent(formData: FormData) {
 export async function uploadEventPaymentProof(formData: FormData) {
   const registrationId = getString(formData, "registrationId");
   const transferredAt = getString(formData, "transferredAt");
-  const proof = formData.get("paymentProof");
+  // The slip itself, or a ticket for one the browser uploaded straight to storage (big files).
+  const proof = readUploadSource(formData, "paymentProof");
 
-  if (!registrationId || !(proof instanceof File) || proof.size === 0) {
+  if (!registrationId || !proof) {
     redirect("/member?status=payment-proof-invalid");
   }
 
@@ -513,11 +515,11 @@ export async function requestLessonPackage(formData: FormData) {
 export async function uploadLessonPackageSlip(formData: FormData) {
   const enrollmentId = getString(formData, "enrollmentId");
   const transferredAt = getString(formData, "transferredAt");
-  const proof = formData.get("slip");
+  const proof = readUploadSource(formData, "slip");
   const back = (status: string) =>
     enrollmentId ? `/member/lessons?status=${status}&pay=${enrollmentId}#pay-${enrollmentId}` : `/member/lessons?status=${status}#credits`;
 
-  if (!/^[0-9a-f-]{36}$/i.test(enrollmentId) || !(proof instanceof File) || proof.size === 0) {
+  if (!/^[0-9a-f-]{36}$/i.test(enrollmentId) || !proof) {
     redirect(back("package-slip-invalid"));
   }
 

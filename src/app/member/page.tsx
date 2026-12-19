@@ -45,6 +45,7 @@ import {
 import { resolveAccess } from "@/lib/auth/access";
 import { type ModuleState, defaultModuleState } from "@/lib/modules";
 import { getClubModules } from "@/lib/modules-server";
+import { sampleMemberNotifications } from "@/lib/notifications/samples";
 import { loadPaymentSettings } from "@/lib/payments/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -549,7 +550,7 @@ export default async function MemberPage({ searchParams }: MemberPageProps) {
           .eq("member_id", memberId)
           .order("created_at", { ascending: false })
           .limit(8)
-      : { data: [] },
+      : { data: access.isBypass ? sampleMemberNotifications(bangkokDate()) : [] },
   ]);
 
   const visibleOpenEvents =
@@ -942,7 +943,7 @@ export default async function MemberPage({ searchParams }: MemberPageProps) {
                           />
                           <form action={uploadEventPaymentProof} className="mt-3 grid gap-3 sm:grid-cols-2 sm:items-start">
                             <input name="registrationId" type="hidden" value={registration.id} />
-                            <PaymentSlipInput name="paymentProof" required />
+                            <PaymentSlipInput name="paymentProof" purpose="event" required />
                             <div>
                               <label className={fieldLabel} htmlFor={`slip-at-${registration.id}`}>
                                 วันและเวลาที่โอน

@@ -184,3 +184,28 @@ export async function rotateLessonCheckinToken(formData: FormData) {
 
   redirectBack(formData, "qr-rotated");
 }
+
+/** New check-in QR for a venue (the printed sheet at the venue stops working). */
+export async function rotateLessonVenueCheckinToken(formData: FormData) {
+  const venueId = getId(formData, "venueId");
+  if (!venueId) redirectBack(formData, "venue-not-found");
+
+  const { clubId, supabase, userId } = await requireLessonAdminClub();
+  const { error } = await supabase.rpc("lesson_checkin_token", { p_rotate: true, p_venue_id: venueId });
+
+  if (error) {
+    logDbError("lesson_checkin_token.rotate_venue", error);
+    redirectBack(formData, rpcFailureStatus(error, "qr-rotate-failed"));
+  }
+
+  await recordAudit(supabase, {
+    action: "lesson_checkin_token.rotated",
+    actorUserId: userId,
+    clubId,
+    entityId: venueId,
+    entityType: "lesson_checkin_tokens",
+    metadata: { source: "admin.lessons.venue_qr", target: "venue" },
+  });
+
+  redirectBack(formData, "qr-rotated");
+}

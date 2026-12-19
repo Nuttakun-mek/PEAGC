@@ -1,19 +1,23 @@
 import Link from "next/link";
-import { ArrowLeft, BadgeCheck, Check, Flag, IdCard, KeyRound, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Check, ChevronDown, KeyRound } from "lucide-react";
 
 import { savePersonalProfile } from "@/app/profile/actions";
 import { MembershipConsentFields, MembershipIdentityFields, MembershipPrivacyPanel } from "@/components/membership-profile";
 import { AvatarCropInput } from "@/components/avatar-crop-input";
 import { MemberAvatar } from "@/components/member-avatar";
+import { PlatformOpenHash } from "@/components/platform-open-hash";
 import { StatusBanner, toneForStatus } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { buttonClass, fieldHint, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
+import { splitFullName } from "@/lib/membership/applicant-name";
+import { loadMembershipSettings } from "@/lib/membership/settings";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { orUnset } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
-import { HANDICAP_MAX, HANDICAP_MIN, PHONE_ERROR, PHONE_HINT, PHONE_PATTERN } from "@/lib/validation";
+import { HANDICAP_MAX, HANDICAP_MIN, PHONE_ERROR, PHONE_PATTERN } from "@/lib/validation";
 
 type ProfilePageProps = {
   searchParams: Promise<{ bypass?: string; status?: string }>;
@@ -22,27 +26,27 @@ type ProfilePageProps = {
 const SaveIcon = appIcons.save;
 
 const statusMessages: Record<string, string> = {
-  "account-created": "สร้างบัญชีแล้ว กรอกข้อมูลสมาชิกต่อได้เลย",
-  "avatar-too-large": "รูปโปรไฟล์ต้องมีขนาดไม่เกิน 5 MB",
-  "avatar-upload-failed": "อัปโหลดรูปโปรไฟล์ไม่สำเร็จ",
-  "invalid-avatar-type": "รองรับเฉพาะรูป JPG, PNG หรือ WebP",
-  "member-code-failed": "ออกเลขสมาชิกไม่สำเร็จ ลองอีกครั้ง",
-  "member-failed": "บันทึกข้อมูลสมาชิกไม่สำเร็จ",
-  "missing-required": "กรอกข้อมูลที่มีเครื่องหมาย * ให้ครบ",
-  "no-club": "ยังไม่มีชมรมที่เปิดใช้งาน",
-  "pending-review": "ส่งข้อมูลแล้ว รอผู้ดูแลตรวจสอบ",
-  "profile-failed": "บันทึกประวัติสมาชิกไม่สำเร็จ",
-  "text-corrupted": "ข้อความภาษาไทยเสียหาย (แสดงเป็น ???) กรุณาพิมพ์ใหม่ก่อนบันทึก",
+  "account-created": "สร้างบัญชีเรียบร้อยแล้ว กรุณากรอกใบสมัครสมาชิก",
+  "avatar-too-large": "ไฟล์รูปโปรไฟล์ต้องมีขนาดไม่เกิน 5 MB",
+  "avatar-upload-failed": "อัปโหลดรูปโปรไฟล์ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  "invalid-avatar-type": "รองรับเฉพาะไฟล์ JPG, PNG หรือ WebP",
+  "member-code-failed": "ไม่สามารถออกเลขสมาชิกได้ กรุณาลองใหม่อีกครั้ง",
+  "member-failed": "บันทึกข้อมูลสมาชิกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  "missing-required": "กรุณากรอกข้อมูลในช่องที่มีเครื่องหมาย * ให้ครบถ้วน",
+  "no-club": "ระบบยังไม่เปิดรับสมัครสมาชิก กรุณาติดต่อเจ้าหน้าที่",
+  "pending-review": "ส่งใบสมัครเรียบร้อยแล้ว อยู่ระหว่างรอเจ้าหน้าที่ตรวจสอบ",
+  "profile-failed": "บันทึกข้อมูลไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  "text-corrupted": "ข้อความภาษาไทยไม่ถูกต้อง (แสดงเป็น ???) กรุณาพิมพ์ใหม่อีกครั้ง",
   "phone-invalid": PHONE_ERROR,
-  "handicap-invalid": `แต้มต่อต้องเป็นตัวเลขระหว่าง ${HANDICAP_MIN} ถึง ${HANDICAP_MAX}`,
-  "employee-code-taken": "รหัสพนักงานนี้ถูกใช้สมัครสมาชิกแล้ว หากเป็นรหัสของคุณ กรุณาติดต่อผู้ดูแลชมรม",
-  "consent-required": "ติ๊กยินยอมให้ชมรมเก็บและใช้ข้อมูลก่อนบันทึก",
-  "delete-already-requested": "ส่งคำขอลบข้อมูลไว้แล้ว รอผู้ดูแลดำเนินการ",
-  "delete-request-failed": "ส่งคำขอลบข้อมูลไม่สำเร็จ ลองอีกครั้ง",
-  "delete-requested": "ส่งคำขอลบข้อมูลแล้ว ผู้ดูแลจะติดต่อกลับ",
-  "delete-unavailable": "ยังส่งคำขอลบข้อมูลทางหน้านี้ไม่ได้ กรุณาติดต่อผู้ดูแลชมรม",
-  "sponsor-not-found": "ไม่พบเลขสมาชิกผู้รับรอง หรือผู้รับรองยังไม่ได้ใช้งาน ตรวจเลขอีกครั้ง",
-  "sponsor-required": "บุคคลภายนอกต้องกรอกเลขสมาชิกผู้รับรอง",
+  "handicap-invalid": `แฮนดิแคปต้องเป็นตัวเลขระหว่าง ${HANDICAP_MIN} ถึง ${HANDICAP_MAX}`,
+  "employee-code-taken": "รหัสพนักงานนี้ถูกใช้สมัครสมาชิกแล้ว หากเป็นรหัสของท่าน กรุณาติดต่อเจ้าหน้าที่",
+  "consent-required": "กรุณาให้ความยินยอมในการเก็บรวบรวมและใช้ข้อมูลส่วนบุคคลก่อนส่งใบสมัคร",
+  "delete-already-requested": "ท่านได้ส่งคำขอลบข้อมูลไว้แล้ว อยู่ระหว่างรอเจ้าหน้าที่ดำเนินการ",
+  "delete-request-failed": "ส่งคำขอลบข้อมูลไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  "delete-requested": "ส่งคำขอลบข้อมูลเรียบร้อยแล้ว เจ้าหน้าที่จะติดต่อกลับ",
+  "delete-unavailable": "ไม่สามารถส่งคำขอลบข้อมูลผ่านหน้านี้ได้ กรุณาติดต่อเจ้าหน้าที่",
+  "sponsor-not-found": "ไม่พบเลขสมาชิกผู้รับรอง หรือผู้รับรองไม่ได้อยู่ในสถานะใช้งาน กรุณาตรวจสอบอีกครั้ง",
+  "sponsor-required": "ผู้สมัครประเภทบุคคลภายนอกต้องระบุเลขสมาชิกผู้รับรอง",
 };
 
 const inputClass = fieldInputClass("lg");
@@ -56,31 +60,36 @@ function Required() {
   );
 }
 
-function Section({
-  children,
-  description,
-  icon: Icon,
-  title,
-}: {
-  children: React.ReactNode;
-  description: string;
-  icon: typeof UserRound;
-  title: string;
-}) {
+/** One part of the application card: a short heading, then its fields. */
+function Section({ children, description, title }: { children: React.ReactNode; description?: React.ReactNode; title: string }) {
   return (
-    <section className="rounded-xl border border-line bg-white p-4 shadow-card sm:p-6">
-      <div className="flex items-start gap-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
-          <Icon className="size-5" aria-hidden="true" />
-        </span>
-        <div>
-          <h2 className="text-h2 font-semibold text-ink">{title}</h2>
-          <p className="mt-0.5 text-sm text-ink-muted">{description}</p>
-        </div>
+    <section className="grid gap-4 p-4 sm:p-6">
+      <div>
+        <h2 className="text-base font-semibold text-ink">{title}</h2>
+        {description ? <p className="mt-0.5 text-sm text-ink-muted">{description}</p> : null}
       </div>
-      <div className="mt-5 grid gap-4">{children}</div>
+      {children}
     </section>
   );
+}
+
+/** The club's "approve automatically when the directory matches" switch (on unless an admin turned it off). */
+async function clubAutoApproves() {
+  try {
+    const admin = createAdminClient();
+    const { data: club } = await admin
+      .from("clubs")
+      .select("id")
+      .eq("status", "active")
+      .is("archived_at", null)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    const { settings } = await loadMembershipSettings(admin, club?.id);
+    return settings.autoApprove;
+  } catch {
+    return true;
+  }
 }
 
 export default async function ProfilePage({ searchParams }: ProfilePageProps) {
@@ -113,27 +122,31 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const isFirstTime = !member;
   const isActive = member?.status === "active";
   const steps = [
-    { done: true, label: "บัญชี" },
-    { current: !isActive, done: Boolean(member), label: "ประวัติ" },
-    { current: member?.status === "pending_verification", done: isActive, label: "ยืนยันตัวตน" },
-    { done: isActive, label: "พร้อมใช้งาน" },
+    { done: true, label: "สร้างบัญชี" },
+    { current: !isActive, done: Boolean(member), label: "กรอกใบสมัคร" },
+    { current: member?.status === "pending_verification", done: isActive, label: "ตรวจสอบข้อมูล" },
+    { done: isActive, label: "อนุมัติ" },
   ];
   const backHref = access.isBypass ? "/member?bypass=member" : "/member";
   const avatarName = member?.full_name || profile?.display_name || access.displayName;
+  const storedName = splitFullName(member?.full_name ?? profile?.display_name);
+  const hasGolfDetails = member?.handicap != null || Boolean(member?.skill_level) || Boolean(member?.organization);
+  const autoApprove = isFirstTime && !access.isBypass ? await clubAutoApproves() : true;
+  const off = access.isBypass;
 
   return (
-    <main className="min-h-screen bg-canvas px-4 py-6 text-ink sm:py-8">
-      <div className="mx-auto w-full max-w-4xl">
-        <Link className="inline-flex h-10 items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline" href={backHref}>
+    <main className="min-h-screen bg-canvas px-4 py-5 text-ink sm:py-8">
+      <div className="mx-auto w-full max-w-3xl">
+        <Link className="inline-flex h-9 items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline" href={backHref}>
           <ArrowLeft className="size-4" aria-hidden="true" />
           หน้าสมาชิก
         </Link>
 
-        <div className="mt-2">
+        <div className="mt-1">
           <PageHeader
             actions={
               access.isBypass ? null : (
-                <Link className={buttonClass("secondary", "md")} href="/account/password">
+                <Link className={buttonClass("secondary", "sm")} href="/account/password">
                   <KeyRound className="size-4" aria-hidden="true" />
                   เปลี่ยนรหัสผ่าน
                 </Link>
@@ -141,25 +154,25 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
             }
             description={
               isFirstTime
-                ? "กรอกช่องที่มีเครื่องหมาย * ให้ครบ แล้วกดสมัครสมาชิก"
-                : "แก้ไขข้อมูลติดต่อและข้อมูลกอล์ฟได้ตลอดเวลา"
+                ? "กรุณากรอกข้อมูลให้ครบถ้วน ช่องที่มีเครื่องหมาย * เป็นข้อมูลที่จำเป็น"
+                : "แก้ไขข้อมูลการติดต่อและข้อมูลกอล์ฟได้ตลอดเวลา"
             }
             title={isFirstTime ? "สมัครสมาชิก" : "ข้อมูลสมาชิก"}
           />
         </div>
 
-        {/* Sign-up progress: only until the member is active. */}
+        {/* Application progress: only until the member is approved. */}
         {isActive ? null : (
-          <ol aria-label="ขั้นตอนการสมัคร" className="mt-6 grid grid-cols-4 gap-2">
+          <ol aria-label="ขั้นตอนการสมัคร" className="mt-4 grid grid-cols-4 gap-1">
             {steps.map((step, index) => (
-              <li className="flex flex-col items-center gap-2 text-center" key={step.label}>
+              <li className="flex flex-col items-center gap-1.5 text-center" key={step.label}>
                 <div className="flex w-full items-center">
                   <span className={`h-0.5 flex-1 ${index === 0 ? "opacity-0" : step.done || step.current ? "bg-brand-600" : "bg-line"}`} />
                   <span
                     aria-current={step.current ? "step" : undefined}
-                    className={`flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${step.done ? "bg-brand-600 text-white" : step.current ? "border-2 border-gold-500 bg-white text-gold-ink ring-4 ring-gold-500/15" : "border-2 border-line bg-white text-ink-subtle"}`}
+                    className={`flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${step.done ? "bg-brand-600 text-white" : step.current ? "border-2 border-gold-500 bg-white text-gold-ink ring-4 ring-gold-500/15" : "border-2 border-line bg-white text-ink-subtle"}`}
                   >
-                    {step.done ? <Check className="size-4" aria-hidden="true" /> : index + 1}
+                    {step.done ? <Check className="size-3.5" aria-hidden="true" /> : index + 1}
                   </span>
                   <span className={`h-0.5 flex-1 ${index === steps.length - 1 ? "opacity-0" : step.done ? "bg-brand-600" : "bg-line"}`} />
                 </div>
@@ -173,30 +186,78 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         )}
 
         {statusMessage ? (
-          <StatusBanner className="mt-5" floating tone={params.status === "account-created" ? "success" : toneForStatus(params.status)}>
+          <StatusBanner className="mt-4" floating tone={params.status === "account-created" ? "success" : toneForStatus(params.status)}>
             {statusMessage}
           </StatusBanner>
         ) : null}
 
         {access.isBypass ? (
-          <StatusBanner className="mt-5" tone="warning">โหมดทดลองไม่บันทึกข้อมูล เข้าสู่ระบบจริงเพื่อบันทึกประวัติ</StatusBanner>
+          <StatusBanner className="mt-4" tone="warning">โหมดตัวอย่าง ระบบจะไม่บันทึกข้อมูล กรุณาเข้าสู่ระบบเพื่อสมัครสมาชิก</StatusBanner>
         ) : member?.status === "pending_verification" ? (
-          <StatusBanner className="mt-5" title="รอการตรวจสอบ" tone="warning">
-            ข้อมูลยังไม่ตรงกับฐานสมาชิกสมาคม ตรวจสอบรหัสพนักงานและชื่อ หรือรอผู้ดูแลยืนยัน
+          <StatusBanner className="mt-4" title="อยู่ระหว่างการตรวจสอบ" tone="warning">
+            ข้อมูลยังไม่ตรงกับฐานสมาชิกสมาคม กรุณาตรวจสอบรหัสพนักงานและชื่อ-นามสกุล หรือรอเจ้าหน้าที่ตรวจสอบและอนุมัติ
           </StatusBanner>
         ) : null}
 
-        <form action={savePersonalProfile} className="mt-6 grid gap-5">
-          <Section description="รูปประจำตัวและช่องทางติดต่อ" icon={UserRound} title="ข้อมูลติดต่อ">
-            <div className="grid gap-4 rounded-lg border border-line bg-canvas p-4 sm:grid-cols-[auto_1fr] sm:items-center">
-              <MemberAvatar avatarUrl={member?.avatar_url} displayName={avatarName} size="large" />
-              <AvatarCropInput disabled={access.isBypass} name="avatar" />
-            </div>
+        <form action={savePersonalProfile} className="mt-4 divide-y divide-line rounded-xl border border-line bg-white shadow-card">
+          <Section description="ระบุชื่อ-นามสกุลจริงโดยไม่ต้องใส่คำนำหน้าชื่อ" title="ข้อมูลผู้สมัคร">
+            <AvatarCropInput
+              disabled={off}
+              hasCurrent={Boolean(member?.avatar_url)}
+              name="avatar"
+              preview={<MemberAvatar avatarUrl={member?.avatar_url} displayName={avatarName} size="small" />}
+            />
 
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block">
-                <span className={fieldLabel}>ชื่อเล่น</span>
-                <input className={inputClass} defaultValue={member?.nickname ?? ""} disabled={access.isBypass} name="nickname" />
+                <span className={fieldLabel}>
+                  ชื่อ<Required />
+                </span>
+                <input
+                  autoComplete="given-name"
+                  className={inputClass}
+                  data-required-message="กรุณากรอกชื่อ"
+                  defaultValue={member?.first_name ?? storedName.first}
+                  disabled={off}
+                  maxLength={100}
+                  name="firstName"
+                  placeholder="เช่น สมชาย"
+                  required
+                />
+              </label>
+              <label className="block">
+                <span className={fieldLabel}>
+                  นามสกุล<Required />
+                </span>
+                <input
+                  autoComplete="family-name"
+                  className={inputClass}
+                  data-required-message="กรุณากรอกนามสกุล"
+                  defaultValue={member?.last_name ?? storedName.last}
+                  disabled={off}
+                  maxLength={100}
+                  name="lastName"
+                  placeholder="เช่น ใจดี"
+                  required
+                />
+              </label>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <label className="block">
+                <span className={fieldLabel}>
+                  ชื่อเล่น<Required />
+                </span>
+                <input
+                  autoComplete="nickname"
+                  className={inputClass}
+                  data-required-message="กรุณากรอกชื่อเล่น"
+                  defaultValue={member?.nickname ?? ""}
+                  disabled={off}
+                  maxLength={50}
+                  name="nickname"
+                  required
+                />
               </label>
               <label className="block">
                 <span className={fieldLabel}>
@@ -208,7 +269,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                   data-invalid-message={PHONE_ERROR}
                   data-required-message="กรุณากรอกเบอร์โทรศัพท์มือถือ"
                   defaultValue={(profile?.phone ?? member?.phone ?? "").replace(/\D/g, "")}
-                  disabled={access.isBypass}
+                  disabled={off}
                   inputMode="numeric"
                   maxLength={10}
                   name="phone"
@@ -216,40 +277,38 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                   placeholder="0812345678"
                   required
                 />
-                <span className={fieldHint}>{PHONE_HINT}</span>
+                <span className={fieldHint}>ตัวเลข 10 หลัก ขึ้นต้นด้วย 0</span>
               </label>
               <label className="block">
-                <span className={fieldLabel}>LINE ID</span>
-                <input autoCapitalize="off" className={inputClass} defaultValue={profile?.line_id ?? ""} disabled={access.isBypass} name="lineId" />
+                <span className={fieldLabel}>
+                  LINE ID<Required />
+                </span>
+                <input
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  className={inputClass}
+                  data-required-message="กรุณากรอก LINE ID"
+                  defaultValue={profile?.line_id ?? ""}
+                  disabled={off}
+                  maxLength={50}
+                  name="lineId"
+                  required
+                  spellCheck={false}
+                />
               </label>
             </div>
           </Section>
 
-          <Section description="ตรวจกับฐานสมาชิกสมาคม" icon={IdCard} title="ยืนยันตัวตน">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <MembershipIdentityFields
-                defaultEmployeeCode={member?.employee_code}
-                disabled={access.isBypass}
-                inputClassName={inputClass}
-                userId={access.userId}
-              />
-              <label className="block">
-                <span className={fieldLabel}>
-                  ชื่อ-นามสกุล<Required />
-                </span>
-                <input
-                  autoComplete="name"
-                  className={inputClass}
-                  data-required-message="กรุณากรอกชื่อ-นามสกุล"
-                  defaultValue={member?.full_name ?? profile?.display_name ?? ""}
-                  disabled={access.isBypass}
-                  name="fullName"
-                  placeholder="เช่น สมชาย ใจดี"
-                  required
-                />
-                <span className={fieldHint}>ไม่ต้องใส่คำนำหน้า ชื่อนี้แสดงในทุกหน้า</span>
-              </label>
-            </div>
+          <Section
+            description="ระบบจะตรวจสอบชื่อ-นามสกุลและรหัสพนักงานกับฐานสมาชิกสมาคม และดึงข้อมูลตำแหน่งและสังกัดให้โดยอัตโนมัติ"
+            title="การยืนยันตัวตน"
+          >
+            <MembershipIdentityFields
+              defaultEmployeeCode={member?.employee_code}
+              disabled={off}
+              inputClassName={inputClass}
+              userId={access.userId}
+            />
 
             {member?.employee_match_status === "matched" ? (
               <div className="rounded-lg border border-success/20 bg-success-bg p-4">
@@ -275,22 +334,26 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                   ))}
                 </dl>
               </div>
-            ) : (
-              <div className="flex items-start gap-3 rounded-lg bg-info-bg px-4 py-3 text-sm text-info">
-                <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                <span>ไม่ต้องกรอกตำแหน่งและสังกัด ดึงจากฐานสมาชิกสมาคมหลังบันทึก</span>
-              </div>
-            )}
+            ) : null}
           </Section>
 
-          <Section description="ไม่บังคับ ใช้จัดก๊วนและคลาสเรียน" icon={Flag} title="ข้อมูลกอล์ฟ">
-            <div className="grid gap-4 sm:grid-cols-3">
+          {/* Optional: folded away on a new application so the required fields come first. */}
+          <details className="group p-4 sm:p-6" open={hasGolfDetails}>
+            <summary className="flex cursor-pointer list-none items-start justify-between gap-3 [&::-webkit-details-marker]:hidden">
+              <span>
+                <span className="text-base font-semibold text-ink">ข้อมูลกอล์ฟ</span>{" "}
+                <span className="text-sm text-ink-muted">(ไม่บังคับ)</span>
+                <span className="mt-0.5 block text-sm text-ink-muted">ใช้สำหรับการจัดกลุ่มออกรอบและจัดชั้นเรียน</span>
+              </span>
+              <ChevronDown className="mt-1 size-5 shrink-0 text-ink-subtle transition group-open:rotate-180" aria-hidden="true" />
+            </summary>
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
               <label className="block">
-                <span className={fieldLabel}>แต้มต่อ (แฮนดิแคป)</span>
+                <span className={fieldLabel}>แฮนดิแคป</span>
                 <input
                   className={`${inputClass} tabular-nums`}
                   defaultValue={member?.handicap ?? ""}
-                  disabled={access.isBypass}
+                  disabled={off}
                   inputMode="decimal"
                   max={HANDICAP_MAX}
                   min={HANDICAP_MIN}
@@ -302,40 +365,46 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
               </label>
               <label className="block">
                 <span className={fieldLabel}>ระดับฝีมือ</span>
-                <select className={inputClass} defaultValue={member?.skill_level ?? ""} disabled={access.isBypass} name="skillLevel">
-                  <option value="">ยังไม่ระบุ</option>
+                <select className={inputClass} defaultValue={member?.skill_level ?? ""} disabled={off} name="skillLevel">
+                  <option value="">ไม่ระบุ</option>
                   <option value="beginner">เริ่มต้น</option>
                   <option value="intermediate">ปานกลาง</option>
                   <option value="advanced">ชำนาญ</option>
                 </select>
               </label>
               <label className="block">
-                <span className={fieldLabel}>หน่วยงาน/บริษัทเพิ่มเติม</span>
-                <input className={inputClass} defaultValue={member?.organization ?? ""} disabled={access.isBypass} name="organization" />
+                <span className={fieldLabel}>หน่วยงาน/บริษัท</span>
+                <input className={inputClass} defaultValue={member?.organization ?? ""} disabled={off} name="organization" />
               </label>
             </div>
-          </Section>
+          </details>
 
-          <MembershipConsentFields disabled={access.isBypass} userId={access.userId} />
+          <MembershipConsentFields disabled={off} userId={access.userId} />
 
-          <div
-            className={`sticky bottom-3 z-10 flex flex-col gap-3 rounded-xl border border-line bg-white/95 p-4 backdrop-blur sm:flex-row sm:items-center ${isFirstTime ? "sm:justify-between" : "sm:justify-end"}`}
-          >
+          <div className="flex flex-col gap-3 rounded-b-xl bg-canvas/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
             {isFirstTime ? (
-              <p className="text-sm text-ink-muted">ข้อมูลตรงกับฐานสมาชิกสมาคม จะได้เลขสมาชิกทันที</p>
-            ) : null}
+              <p className="text-sm text-ink-muted sm:max-w-md">
+                {autoApprove
+                  ? "หากข้อมูลตรงกับฐานสมาชิกสมาคม ระบบจะอนุมัติสมาชิกโดยอัตโนมัติ หากไม่ตรงหรือระบบไม่มีข้อมูล จะต้องรอเจ้าหน้าที่ตรวจสอบข้อมูลและอนุมัติ"
+                  : "เจ้าหน้าที่จะตรวจสอบข้อมูลและอนุมัติการสมัครสมาชิก"}
+              </p>
+            ) : (
+              <span className="hidden sm:block" />
+            )}
             <SubmitButton
-              className={`${buttonClass("primary", "lg")} w-full sm:w-auto`}
-              disabled={access.isBypass}
-              pendingText="กำลังบันทึก..."
+              className={`${buttonClass("primary", "lg")} w-full shrink-0 sm:w-auto`}
+              disabled={off}
+              pendingText={isFirstTime ? "กำลังส่งใบสมัคร..." : "กำลังบันทึก..."}
             >
               <SaveIcon className="size-4" aria-hidden="true" />
-              {isFirstTime ? "สมัครสมาชิก" : "บันทึก"}
+              {isFirstTime ? "สมัครสมาชิก" : "บันทึกข้อมูล"}
             </SubmitButton>
           </div>
         </form>
 
         <MembershipPrivacyPanel isBypass={access.isBypass} userId={access.userId} />
+        {/* Opens the folded "ข้อมูลส่วนตัวของฉัน" row for links ending in #privacy. */}
+        <PlatformOpenHash />
       </div>
     </main>
   );

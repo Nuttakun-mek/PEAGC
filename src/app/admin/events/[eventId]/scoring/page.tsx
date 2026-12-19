@@ -36,11 +36,13 @@ import {
   formatLabels,
   handicapSourceLabels,
   handicapSources,
+  playerPlayingHandicap,
+  rulesForTee,
   selectableFormats,
   usesDoublePeoria,
   usesSystem36,
 } from "@/lib/scoring/engine";
-import { formatHandicap } from "@/lib/scoring/handicap";
+import { PCC_MAX, PCC_MIN, formatHandicap, formatPcc } from "@/lib/scoring/handicap";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dbFailureMessages } from "@/lib/supabase/errors";
 
@@ -48,6 +50,7 @@ import {
   confirmEntryAsStaff,
   publishLeaderboard,
   saveCompetitionRules,
+  savePlayingConditions,
   saveScoreEntry,
   setOfficialHandicap,
   uploadScorecard,
@@ -75,6 +78,7 @@ const statusMessages: Record<string, string> = {
   "entry-verified": "ยืนยันสกอร์แล้ว นำไปจัดอันดับแล้ว",
   "invalid-flights": "รูปแบบไฟลท์ไม่ถูกต้อง ใส่บรรทัดละ 1 ไฟลท์ เช่น A: 0-12",
   "invalid-official-index": "Handicap Index ทางการต้องอยู่ระหว่าง +10 ถึง 54",
+  "invalid-pcc": "PCC ต้องเป็น -1, 0, +1, +2 หรือ +3",
   "invalid-peoria": "Double Peoria ต้องเลือกหลุมซ่อน 12 หลุม ไม่ซ้ำกัน และแต้มต่อสูงสุด 1-54",
   "invalid-rating": "Course rating ต้องอยู่ระหว่าง 50-90 และ Slope 55-155 ใส่คู่กันหรือเว้นว่างทั้งคู่",
   "invalid-rules": "กติกาไม่ถูกต้อง ตรวจพาร์ (3-6), ลำดับความยาก (SI 1-18 ไม่ซ้ำ) และไฟลท์",
@@ -88,6 +92,8 @@ const statusMessages: Record<string, string> = {
   "ocr-confirmed": "บันทึกผลจากสกอร์การ์ดแล้ว",
   "ocr-confirmed-verified": "บันทึกและยืนยันผลจากสกอร์การ์ดแล้ว",
   "ocr-discarded": "ยกเลิกรายการสแกนแล้ว ภาพยังเก็บไว้ในประวัติ",
+  "pcc-failed": "บันทึก PCC ไม่สำเร็จ",
+  "pcc-saved": "บันทึก PCC แล้ว แต้มต่อชมรมของทุกคนในรอบนี้คิดใหม่ทันที",
   "official-index-failed": "บันทึก Handicap Index ทางการไม่สำเร็จ",
   "official-index-saved": "บันทึก Handicap Index ทางการแล้ว",
   "photo-invalid": "รองรับเฉพาะ JPG, PNG หรือ WebP",
@@ -130,9 +136,20 @@ function displayName(player: ScoringPlayer) {
   return player.nickname ? `${player.name} (${player.nickname})` : player.name;
 }
 
+/** PCC choices with what each means on the day. */
+const pccOptions: { label: string; value: number }[] = Array.from({ length: PCC_MAX - PCC_MIN + 1 }, (_, i) => PCC_MIN + i).map((value) => ({
+  label: `${formatPcc(value)} · ${
+    value < 0 ? "สนามง่ายกว่าปกติ" : value === 0 ? "ปกติ" : value === 1 ? "ยากกว่าปกติ" : value === 2 ? "ยากมาก" : "ยากที่สุด (ลมแรง ฝนตก)"
+  }`,
+  value,
+}));
+
 /** "แต้มต่อชมรม 14.2 · 8 รอบ" / "ตั้งต้น 18.0" */
 function clubHandicapText(player: ScoringPlayer) {
-  if (player.clubHandicap !== null) return `${formatHandicap(player.clubHandicap)} · ${player.clubRounds} รอบ`;
+  if (player.clubHandicap !== null) {
+    const cap = player.clubDetail?.cap;
+    return `${formatHandicap(player.clubHandicap)} · ${player.clubRounds} รอบ${cap ? ` · ${cap === "hard" ? "hard cap" : "soft cap"}` : ""}`;
+  }
   if (player.handicap !== null) return `ตั้งต้น ${formatHandicap(player.handicap)}${player.clubRounds ? ` · ${player.clubRounds} รอบ` : ""}`;
   return player.clubRounds ? `ยังไม่มี · ${player.clubRounds} รอบ` : "ยังไม่มี";
 }
@@ -214,11 +231,16 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
   const showNet = rules.format === "stroke_net" || system36 || peoria;
   const pointsLabel = system36 ? "แต้ม S36" : "สเตเบิลฟอร์ด";
 
+  const otherTees = data.players.filter((player) => player.tee).length;
+  /** "ทีแดง" for players on their own tee, else the competition's tee. */
+  const teeLabel = (player: ScoringPlayer) => player.tee?.name ?? rules.teeName ?? "ทีหลัก";
   const description = competition
     ? [
         formatLabels[rules.format],
         handicapSourceLabels[rules.handicapSource],
         rules.teeName ? `${rules.courseName ?? ""} ${rules.teeName}`.trim() : null,
+        otherTees ? `ใช้ทีอื่น ${otherTees} คน` : null,
+        data.pcc ? `PCC ${formatPcc(data.pcc)}` : null,
         !showCardHandicap && rules.handicapSource !== "none" ? `ใช้แต้มต่อ ${rules.handicapAllowance}%` : null,
         `กติกาฉบับที่ ${competition.rule_version}`,
         `ยืนยันแล้ว ${verifiedCount}/${data.players.length} คน`,
@@ -262,7 +284,7 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
         ) : null}
         {data.schemaOutdated ? (
           <StatusBanner className="mt-5" title="ฐานข้อมูลยังไม่ได้อัปเดต" tone="warning">
-            สนาม แต้มต่อชมรม และการยืนยันของผู้เล่น/marker ยังใช้ไม่ได้จนกว่าจะอัปเดตฐานข้อมูล (migration ค้างอยู่) กรอกและยืนยันสกอร์แบบเดิมได้ตามปกติ
+            สนาม แต้มต่อชมรม PCC ทีรายคน และการยืนยันของผู้เล่น/marker บางส่วนยังใช้ไม่ได้จนกว่าจะอัปเดตฐานข้อมูล (migration ค้างอยู่) กรอกและยืนยันสกอร์แบบเดิมได้ตามปกติ
           </StatusBanner>
         ) : null}
 
@@ -390,7 +412,11 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
         {competition ? (
           <>
             {/* ---------- handicaps ---------- */}
-            <details className={`${card} group/hc mt-6 scroll-mt-20`} id="handicaps" open={query.status?.includes("official-index")}>
+            <details
+              className={`${card} group/hc mt-6 scroll-mt-20`}
+              id="handicaps"
+              open={Boolean(query.status?.includes("official-index") || query.status?.includes("pcc"))}
+            >
               <summary className="flex cursor-pointer list-none items-center justify-between gap-3">
                 <span className="flex items-center gap-2 text-h2 font-semibold text-ink">
                   <MembersIcon className="size-5 text-ink-subtle" aria-hidden="true" /> แต้มต่อผู้เล่น
@@ -402,22 +428,53 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
               </summary>
               <p className="mt-2 text-sm text-ink-muted">
                 แต้มต่อชมรม = เฉลี่ย 8 รอบที่ดีที่สุดจาก 20 รอบล่าสุดก่อนวันแข่ง (นับเฉพาะรอบที่มี Course rating และ Slope) ·
-                รายการนี้ใช้ <span className="font-semibold text-ink">{handicapSourceLabels[rules.handicapSource]}</span>
+                รายการนี้ใช้ <span className="font-semibold text-ink">{handicapSourceLabels[rules.handicapSource]}</span> ·
+                แต้มต่อสนาม = แต้มต่อ × Slope ÷ 113 + (Course rating − พาร์) ของทีที่ผู้เล่นคนนั้นตี ·{" "}
+                <Link className="font-medium text-brand-600 hover:underline" href={`/admin/events/${eventId}#tees`}>
+                  ตั้งทีรายคน
+                </Link>{" "}
+                ·{" "}
+                <Link className="font-medium text-brand-600 hover:underline" href="/admin/events/handicap">
+                  กติกาแต้มต่อชมรม
+                </Link>
               </p>
+
+              <form action={savePlayingConditions} className="mt-4 grid gap-3 rounded-lg border border-line p-4 sm:grid-cols-[minmax(0,16rem)_auto_minmax(0,1fr)] sm:items-end">
+                <input name="eventId" type="hidden" value={eventId} />
+                <label className="block">
+                  <span className={fieldLabel}>สภาพสนามวันแข่ง (PCC)</span>
+                  <select className={fieldInput} defaultValue={String(data.pcc)} disabled={!data.golfRound3} name="pcc">
+                    {pccOptions.map((option) => (
+                      <option key={option.value} value={option.value}>{option.label}</option>
+                    ))}
+                  </select>
+                </label>
+                <button className={buttonSecondary} disabled={!data.golfRound3} type="submit">
+                  <SaveIcon className="size-4" aria-hidden="true" />
+                  บันทึก PCC
+                </button>
+                <p className={`${fieldHint} sm:mt-0`}>
+                  ใช้คิดแต้มต่อชมรมเท่านั้น ไม่เปลี่ยนอันดับวันนี้ · ตั้ง +1 ถึง +3 เมื่อวันนั้นเกือบทุกคนตีแย่กว่าปกติชัดเจน (ลม ฝน สนามเปียก) และ -1 เมื่อง่ายผิดปกติ ·
+                  differential = 113 ÷ Slope × (สกอร์ปรับแล้ว − Course rating − PCC)
+                </p>
+              </form>
               <div className="mt-3 overflow-x-auto">
                 <table className="min-w-full text-sm">
                   <thead>
                     <tr className="border-b border-line text-left text-xs text-ink-subtle">
                       <th className="py-2 pr-3 font-medium" scope="col">ผู้เล่น</th>
+                      <th className="py-2 pr-3 font-medium" scope="col">ที</th>
                       <th className="py-2 pr-3 font-medium" scope="col">แต้มต่อชมรม</th>
                       <th className="py-2 pr-3 font-medium" scope="col">Handicap Index ทางการ</th>
                       <th className="py-2 pr-3 text-right font-medium" scope="col">ใช้ในรายการนี้</th>
+                      <th className="py-2 pr-3 text-right font-medium" scope="col">แต้มต่อสนาม</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-line">
                     {data.players.map((player) => (
                       <tr key={player.registrationId}>
                         <td className="py-2 pr-3 font-semibold text-ink">{displayName(player)}</td>
+                        <td className={`py-2 pr-3 whitespace-nowrap ${player.tee ? "font-medium text-ink" : "text-ink-muted"}`}>{teeLabel(player)}</td>
                         <td className="py-2 pr-3 tabular-nums text-ink-muted">{player.memberId ? clubHandicapText(player) : "แขก"}</td>
                         <td className="py-2 pr-3">
                           {player.memberId ? (
@@ -442,6 +499,11 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
                         </td>
                         <td className="py-2 pr-3 text-right font-semibold tabular-nums text-ink">
                           {showCardHandicap ? "คิดจากการ์ด" : formatHandicap(player.handicapUsed.value, "ไม่มี")}
+                        </td>
+                        <td className="py-2 pr-3 text-right tabular-nums text-ink">
+                          {showCardHandicap || rules.handicapSource === "none" || player.handicapUsed.value === null
+                            ? <span className="text-ink-subtle">–</span>
+                            : playerPlayingHandicap(rules, player.handicapUsed.value, player.tee)}
                         </td>
                       </tr>
                     ))}
@@ -528,6 +590,7 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
                               <p className="font-semibold text-ink">{displayName(player)}</p>
                               <p className="text-xs text-ink-subtle">
                                 {player.groupNo ? <>ก๊วน <span className="tabular-nums">{player.groupNo}</span> · </> : null}
+                                {player.tee ? <>{player.tee.name} · </> : null}
                                 แต้มต่อ (HC) <span className="tabular-nums">{formatHandicap(player.handicapUsed.value, "ไม่มี")}</span>
                                 {total !== null ? <> · สกอร์รวม <span className="font-semibold tabular-nums text-ink">{total}</span></> : null}
                               </p>
@@ -546,11 +609,11 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
                             key={latest?.id ?? "new"}
                             eventId={eventId}
                             initialValues={cardValues(latest)}
-                            pars={rules.pars}
+                            pars={rulesForTee(rules, player.tee).pars}
                             playerName={displayName(player)}
                             registrationId={player.registrationId}
                             startHole={player.groupStartHole}
-                            strokeIndex={rules.strokeIndex}
+                            strokeIndex={rulesForTee(rules, player.tee).strokeIndex}
                             triggerClassName={`${buttonClass(latest ? "secondary" : "primary", "md")} w-full`}
                             triggerLabel={latest ? "แก้สกอร์ทีละหลุม" : "กรอกสกอร์ทีละหลุม"}
                           />
@@ -595,6 +658,7 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
                                 <p className="whitespace-nowrap font-semibold text-ink">{displayName(player)}</p>
                                 <p className="whitespace-nowrap text-xs text-ink-subtle">
                                   {player.groupNo ? <>ก๊วน <span className="tabular-nums">{player.groupNo}</span> · </> : null}
+                                  {player.tee ? <>{player.tee.name} · </> : null}
                                   <abbr className="no-underline" title={`แต้มต่อชมรม ${clubHandicapText(player)}`}>แต้มต่อ (HC)</abbr>{" "}
                                   <span className="tabular-nums">{showCardHandicap ? "จากการ์ด" : formatHandicap(player.handicapUsed.value, "ไม่มี")}</span>
                                   {cardCount > 1 ? <> · <span className="tabular-nums">{cardCount}</span> การ์ด</> : null}
@@ -732,7 +796,10 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
                             return (
                               <tr key={row.id}>
                                 <td className="py-2 pr-3 font-semibold tabular-nums text-ink">{rank ?? ""}</td>
-                                <td className="pr-3 text-ink">{row.name}</td>
+                                <td className="pr-3 text-ink">
+                                  {row.name}
+                                  {row.teeName ? <span className="ml-1.5 text-xs text-ink-subtle">{row.teeName}</span> : null}
+                                </td>
                                 {!showCardHandicap ? (
                                   <td className="pr-3 text-right tabular-nums">
                                     {row.handicapIndex === null ? "" : formatHandicap(row.handicapIndex)}

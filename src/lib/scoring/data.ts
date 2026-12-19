@@ -2,9 +2,10 @@ import "server-only";
 
 import { selectWithOptional } from "@/lib/events/db";
 import { holdsSeat } from "@/lib/events/pairing";
-import { loadClubHandicaps } from "@/lib/scoring/club-handicap";
-import { type CompetitionRules, type PlayerInput, HOLES, parseRules } from "@/lib/scoring/engine";
-import { type HandicapChoice, chooseHandicap } from "@/lib/scoring/handicap";
+import { loadClubHandicaps, loadHandicapPolicy } from "@/lib/scoring/club-handicap";
+import { type CompetitionRules, type PlayerInput, type PlayerTee, HOLES, parseRules } from "@/lib/scoring/engine";
+import { type ClubHandicap, type HandicapChoice, chooseHandicap, normalizePcc } from "@/lib/scoring/handicap";
+import { type CourseTeeRow, playerTeeFor } from "@/lib/scoring/tees";
 import { logDbError } from "@/lib/supabase/errors";
 import type { createClient } from "@/lib/supabase/server";
 
@@ -16,6 +17,8 @@ export type CompetitionRow = {
   event_id: string;
   id: string;
   name: string;
+  /** Playing conditions calculation (missing before the round-3 migration). */
+  pcc?: number | null;
   published_at: string | null;
   published_version: number | null;
   rule_version: number;
@@ -26,7 +29,11 @@ export type CompetitionRow = {
 export type ScoringPlayer = {
   /** แต้มต่อชมรม from rounds before this event (null until 3 rated rounds) and its round count. */
   clubHandicap: number | null;
+  /** Full club handicap result (caps, low index, differentials) for the detail view. */
+  clubDetail: ClubHandicap | null;
   clubRounds: number;
+  /** event_registrations.course_tee_id as stored (null = default tee). */
+  courseTeeId: string | null;
   groupNo: number | null;
   groupStartHole: number | null;
   /** members.handicap as entered by the club (fallback for the club handicap). */
@@ -39,6 +46,10 @@ export type ScoringPlayer = {
   nickname: string | null;
   officialHandicap: number | null;
   registrationId: string;
+  /** The player's own tee when it applies to this competition; null = the competition's tee. */
+  tee: PlayerTee | null;
+  /** members.title_prefix (นาย / นาง / นางสาว ...), for the "ladies' tee" shortcut. */
+  titlePrefix: string | null;
 };
 
 export type ScoreEntryRow = {
@@ -55,19 +66,27 @@ export type ScoreEntryRow = {
 export type EntryConfirmations = { marker: boolean; player: boolean };
 
 export async function loadScoringData(supabase: Client, clubId: string, eventId: string) {
-  const [eventResult, { data: competition }, registrationResult] = await Promise.all([
-    selectWithOptional<{ course_tee_id?: string | null; event_date: string; id: string; name: string; status: string; venue: string | null }>(
+  const [eventResult, competitionResult, registrationResult, policy] = await Promise.all([
+    selectWithOptional<{
+      course_id?: string | null;
+      course_tee_id?: string | null;
+      event_date: string;
+      id: string;
+      name: string;
+      status: string;
+      venue: string | null;
+    }>(
       (columns) => supabase.from("events").select(columns).eq("club_id", clubId).eq("id", eventId).maybeSingle(),
-      "id, name, event_date, venue, status, course_tee_id",
+      "id, name, event_date, venue, status, course_tee_id, course_id",
       "id, name, event_date, venue, status",
       "scoring.event",
     ),
-    supabase
-      .from("competitions")
-      .select("id, event_id, name, rules, rule_version, status, published_version, published_at")
-      .eq("club_id", clubId)
-      .eq("event_id", eventId)
-      .maybeSingle(),
+    selectWithOptional<CompetitionRow>(
+      (columns) => supabase.from("competitions").select(columns).eq("club_id", clubId).eq("event_id", eventId).maybeSingle(),
+      "id, event_id, name, rules, rule_version, status, published_version, published_at, pcc",
+      "id, event_id, name, rules, rule_version, status, published_version, published_at",
+      "scoring.competition",
+    ),
     selectWithOptional<unknown[]>(
       (columns) =>
         supabase
@@ -77,15 +96,19 @@ export async function loadScoringData(supabase: Client, clubId: string, eventId:
           .eq("event_id", eventId)
           .order("created_at")
           .limit(1000),
+      "id, status, member_id, guest_name, course_tee_id, golf_course_tees(id, name, course_id, course_rating, slope_rating, par, stroke_index), event_pairing_groups(group_no, start_hole), members(full_name, nickname, member_code, handicap, official_handicap_index, title_prefix)",
       "id, status, member_id, guest_name, event_pairing_groups(group_no, start_hole), members(full_name, nickname, member_code, handicap, official_handicap_index)",
-      "id, status, member_id, guest_name, event_pairing_groups(group_no, start_hole), members(full_name, nickname, member_code, handicap)",
       "scoring.registrations",
     ),
+    loadHandicapPolicy(supabase, clubId),
   ]);
   const event = eventResult.data;
+  const competition = competitionResult.data;
 
   type RegRow = {
+    course_tee_id?: string | null;
     event_pairing_groups: { group_no: number; start_hole: number | null } | null;
+    golf_course_tees?: CourseTeeRow | null;
     guest_name: string | null;
     id: string;
     member_id: string | null;
@@ -95,6 +118,7 @@ export async function loadScoringData(supabase: Client, clubId: string, eventId:
       member_code: string | null;
       nickname: string | null;
       official_handicap_index?: number | null;
+      title_prefix?: string | null;
     } | null;
     status: string;
   };
@@ -107,7 +131,7 @@ export async function loadScoringData(supabase: Client, clubId: string, eventId:
     supabase,
     clubId,
     seated.flatMap((row) => (row.member_id ? [{ id: row.member_id, manual: row.members?.handicap ?? null }] : [])),
-    { before: event?.event_date ?? null },
+    { before: event?.event_date ?? null, policy },
   );
 
   const players: ScoringPlayer[] = seated
@@ -116,8 +140,10 @@ export async function loadScoringData(supabase: Client, clubId: string, eventId:
       const official = row.members?.official_handicap_index ?? null;
       const manual = row.members?.handicap ?? null;
       return {
+        clubDetail: club ?? null,
         clubHandicap: club?.index ?? null,
         clubRounds: club?.rounds ?? 0,
+        courseTeeId: row.course_tee_id ?? null,
         groupNo: row.event_pairing_groups?.group_no ?? null,
         groupStartHole: row.event_pairing_groups?.start_hole ?? null,
         handicap: manual,
@@ -128,6 +154,8 @@ export async function loadScoringData(supabase: Client, clubId: string, eventId:
         nickname: row.members?.nickname ?? null,
         officialHandicap: official,
         registrationId: row.id,
+        tee: playerTeeFor(rules, row.golf_course_tees, event?.course_id),
+        titlePrefix: row.members?.title_prefix ?? null,
       };
     })
     .sort((a, b) => (a.groupNo ?? 999) - (b.groupNo ?? 999) || a.name.localeCompare(b.name, "th"));
@@ -180,15 +208,24 @@ export async function loadScoringData(supabase: Client, clubId: string, eventId:
   return {
     competition: competition as CompetitionRow | null,
     confirmations,
+    /** The database has the round-3 columns (PCC, player tees). */
+    golfRound3: !competitionResult.outdated && !registrationResult.outdated,
     confirmationsAvailable,
     entryById,
     entryCount: (registrationId: string) => entries.filter((e) => e.event_registration_id === registrationId).length,
     event,
     latestEntry,
+    /** Playing conditions of this round (-1 .. +3), 0 when unset. */
+    pcc: normalizePcc(competition?.pcc),
     players,
+    policy,
     rules,
     /** The database is behind this code (new columns missing): show the outdated banner. */
-    schemaOutdated: eventResult.outdated || registrationResult.outdated || (Boolean(competition) && !confirmationsAvailable),
+    schemaOutdated:
+      eventResult.outdated ||
+      competitionResult.outdated ||
+      registrationResult.outdated ||
+      (Boolean(competition) && !confirmationsAvailable),
     verified,
   };
 }
@@ -207,6 +244,7 @@ export function verifiedPlayerInputs(data: ScoringData): PlayerInput[] {
       name: player.nickname ? `${player.name} (${player.nickname})` : player.name,
       pickups: entry.pickups,
       strokes: Array.from({ length: HOLES }, (_, i) => entry.strokes[i] ?? null),
+      tee: player.tee,
     }];
   });
 }

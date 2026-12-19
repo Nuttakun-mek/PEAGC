@@ -7,6 +7,7 @@ import { parseDirectoryGrid } from "@/lib/directory/import";
 import { type ImportMode, type ImportRow, parseStoredRows, pickPresentFields, presentDirectoryFields } from "@/lib/directory/preview";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { classifyDbError, failureStatus, logDbError } from "@/lib/supabase/errors";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeEmail, normalizeEmployeeCode } from "@/lib/validation";
 import { anyCorruptedText, decodeTextFile, hasCorruptedText } from "@/lib/text-integrity";
@@ -364,6 +365,48 @@ function importedStatus(result: Extract<ApplyResult, { ok: true }>, skipped: num
  * Step 1 of the monthly import: read and check the file, then keep the parsed rows as a preview
  * (one hour) and show what would change. Nothing is written to the directory here.
  */
+/**
+ * Deletes one row of the association member list. Club members linked to it stay; the link is
+ * cleared by the FK (on delete set null) and their directory badge re-checks against "not found".
+ * The deleted row is kept in the audit log.
+ */
+export async function deleteEmployee(formData: FormData) {
+  const employeeId = getString(formData, "employeeId");
+  if (!employeeId) {
+    redirectEmployees("missing-required");
+  }
+
+  const { clubId, supabase, userId } = await requireEmployeeAdminClub();
+  const { data: before } = await supabase
+    .from("employee_directory")
+    .select("*")
+    .eq("club_id", clubId)
+    .eq("id", employeeId)
+    .maybeSingle();
+  if (!before) {
+    redirectEmployees("delete-not-found");
+  }
+
+  // `authenticated` has no DELETE grant on employee_directory; the admin role was checked above.
+  const { error } = await createAdminClient().from("employee_directory").delete().eq("club_id", clubId).eq("id", employeeId);
+  if (error) {
+    logDbError("employee_directory.delete", error);
+    redirectEmployees(failureStatus("delete-failed", error), employeeId);
+  }
+
+  await recordAudit(supabase, {
+    action: "employee_directory.deleted",
+    actorUserId: userId,
+    before,
+    clubId,
+    entityId: employeeId,
+    entityType: "employee_directory",
+    metadata: { source: "admin.employees" },
+  });
+
+  redirectEmployees("deleted");
+}
+
 export async function importEmployees(formData: FormData) {
   const file = formData.get("employeeFile");
 

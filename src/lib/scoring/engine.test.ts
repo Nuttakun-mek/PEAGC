@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import {
   type CompetitionRules,
+  type PlayerTee,
   computeLeaderboard,
   defaultPeoriaHoles,
   defaultRules,
   doublePeoriaHandicap,
+  parAdjustmentFor,
   parseRules,
   playingHandicap,
+  rulesForTee,
   sanitizeStrokes,
   scorePlayer,
   stablefordPoints,
@@ -217,5 +220,80 @@ describe("handicap sources", () => {
 
   it("validates hidden holes", () => {
     expect(validateRules(rules({ handicapSource: "double_peoria", peoriaHoles: [1, 2, 3] }))).toContain("Double Peoria ต้องเลือกหลุมซ่อน 12 หลุม ไม่ซ้ำกัน");
+  });
+});
+
+describe("per-player tees", () => {
+  const white: PlayerTee = { courseRating: 71.2, id: "white", name: "ทีขาว", pars, slopeRating: 125, strokeIndex: defaultRules.strokeIndex };
+  // ladies' tee: own ratings and its own stroke index (here the reverse of the men's)
+  const red: PlayerTee = {
+    courseRating: 69.8,
+    id: "red",
+    name: "ทีแดง",
+    pars,
+    slopeRating: 118,
+    strokeIndex: defaultRules.strokeIndex.map((si) => 19 - si),
+  };
+  // a par-74 tee: holes 2 and 11 are par 5 from there
+  const red74: PlayerTee = { ...red, courseRating: 73, id: "red74", name: "ทีแดงพาร์ 74", pars: pars.map((par, i) => (i === 1 || i === 10 ? 5 : par)) };
+  const base = rules({ courseId: "c1", courseRating: 71.2, courseTeeId: "white", slopeRating: 125, teeName: "ทีขาว" });
+
+  it("course handicap = index x slope / 113 + (course rating - par) of the player's own tee", () => {
+    // white: 18 x 125 / 113 + (71.2 - 72) = 19.11 -> 19; red: 18 x 118 / 113 + (69.8 - 72) = 16.60 -> 17
+    const card = plus({}, 1);
+    expect(scorePlayer(base, { handicapIndex: 18, id: "a", name: "A", strokes: card }).playingHandicap).toBe(19);
+    expect(scorePlayer(base, { handicapIndex: 18, id: "a", name: "A", strokes: card, tee: white }).playingHandicap).toBe(19);
+    const onRed = scorePlayer(base, { handicapIndex: 18, id: "b", name: "B", strokes: card, tee: red });
+    expect(onRed.playingHandicap).toBe(17);
+    expect(onRed.net).toBe(90 - 17);
+    expect(onRed.teeName).toBe("ทีแดง");
+    expect(rulesForTee(base, white)).toBe(base); // the competition's own tee changes nothing
+  });
+
+  it("strokes fall on the holes of the player's own stroke index", () => {
+    // index 3.0 on red: 3 x 118 / 113 - 2.2 = 0.93 -> 1 stroke, on red SI 1 = hole 16 (men's SI 18)
+    const stableford = rules({ ...base, format: "stableford" });
+    const result = scorePlayer(stableford, { handicapIndex: 3, id: "b", name: "B", strokes: [...pars], tee: red });
+    expect(result.points).toBe(37);
+    expect(result.holePoints[15]).toBe(3);
+  });
+
+  it("net stroke play adds the par difference of the player's tee", () => {
+    // red74: 18 x 118 / 113 + (73 - 74) = 17.80 -> 18, plus 74 - 72 = 2 -> 20
+    expect(parAdjustmentFor(base, red74)).toBe(2);
+    const result = scorePlayer(base, { handicapIndex: 18, id: "c", name: "C", strokes: red74.pars.map((par) => par + 1), tee: red74 });
+    expect(result.gross).toBe(92);
+    expect(result.playingHandicap).toBe(20);
+    expect(result.net).toBe(72);
+    // not in gross or stableford, nor without handicaps
+    expect(parAdjustmentFor(rules({ ...base, format: "stroke_gross" }), red74)).toBe(0);
+    expect(parAdjustmentFor(rules({ ...base, format: "stableford" }), red74)).toBe(0);
+    expect(parAdjustmentFor(rules({ ...base, handicapSource: "none" }), red74)).toBe(0);
+  });
+
+  it("stableford counts points against the player's own pars", () => {
+    const stableford = rules({ ...base, format: "stableford" });
+    const card = red74.pars; // par on every hole of the par-74 tee
+    expect(scorePlayer(stableford, { handicapIndex: null, id: "d", name: "D", strokes: card, tee: red74 }).points).toBe(36);
+    expect(scorePlayer(stableford, { handicapIndex: null, id: "d", name: "D", strokes: card }).points).toBe(34);
+  });
+
+  it("System 36 net takes the par difference off, so bogey golf nets the same from both tees", () => {
+    const s36 = rules({ ...base, format: "system36", handicapSource: "system36" });
+    const men = scorePlayer(s36, { handicapIndex: null, id: "e", name: "E", strokes: pars.map((par) => par + 1) });
+    const ladies = scorePlayer(s36, { handicapIndex: null, id: "f", name: "F", strokes: red74.pars.map((par) => par + 1), tee: red74 });
+    expect([men.gross, men.s36Handicap, men.net]).toEqual([90, 18, 72]);
+    expect([ladies.gross, ladies.s36Handicap, ladies.net]).toEqual([92, 18, 72]);
+  });
+
+  it("leaderboard ranks players from different tees together", () => {
+    const board = computeLeaderboard(base, [
+      { handicapIndex: 18, id: "m", name: "Men", strokes: plus({}, 1) }, // 90 - 19 = 71
+      { handicapIndex: 18, id: "l", name: "Ladies", strokes: plus({}, 1), tee: red }, // 90 - 17 = 73
+    ]);
+    expect(board.overall.map((row) => [row.id, row.net, row.rank, row.teeName])).toEqual([
+      ["m", 71, 1, null],
+      ["l", 73, 2, "ทีแดง"],
+    ]);
   });
 });

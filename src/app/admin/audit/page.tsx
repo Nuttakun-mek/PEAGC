@@ -61,7 +61,7 @@ const metadataLabels: Record<string, string> = {
 };
 
 const sourceLabels: Record<string, string> = {
-  "admin.employees": "ฐานสมาชิกสมาคม",
+  "admin.employees": "ข้อมูลสมาชิก สฟภ.",
   "admin.employees.import": "ฐานสมาชิกสมาคม (นำเข้าไฟล์)",
   "admin.events": "กิจกรรม",
   "admin.lessons": "ตารางเรียน",

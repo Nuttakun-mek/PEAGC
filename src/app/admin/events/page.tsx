@@ -534,10 +534,15 @@ export default async function AdminEventsPage({ searchParams }: AdminEventsPageP
       <section className="mx-auto w-full max-w-7xl">
         <PageHeader
           actions={
-            <Link className={buttonClass("secondary", "md")} href={access.isBypass ? "/admin/events/courses?bypass=admin" : "/admin/events/courses"}>
-              <MapPin className="size-4" aria-hidden="true" />
-              สนามและที
-            </Link>
+            <>
+              <Link className={buttonClass("secondary", "md")} href={access.isBypass ? "/admin/events/handicap?bypass=admin" : "/admin/events/handicap"}>
+                แต้มต่อชมรม
+              </Link>
+              <Link className={buttonClass("secondary", "md")} href={access.isBypass ? "/admin/events/courses?bypass=admin" : "/admin/events/courses"}>
+                <MapPin className="size-4" aria-hidden="true" />
+                สนามและที
+              </Link>
+            </>
           }
           title="กิจกรรมออกรอบ"
         />

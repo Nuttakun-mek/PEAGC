@@ -229,17 +229,22 @@ export async function loadPublicLeaderboard(eventId: string): Promise<PublicLead
 function sampleLeaderboard(): PublicLeaderboard {
   const rules: CompetitionRules = {
     ...defaultRules,
+    courseRating: 71.2,
+    courseTeeId: "sample-white",
     flights: [
       { maxHandicap: 12, minHandicap: 0, name: "A" },
       { maxHandicap: 36, minHandicap: 12.1, name: "B" },
     ],
+    slopeRating: 125,
+    teeName: "ทีขาว",
   };
+  const redTee = { courseRating: 69.8, id: "sample-red", name: "ทีแดง", pars: defaultRules.pars, slopeRating: 118, strokeIndex: defaultRules.strokeIndex };
   const card = (over: number[]) => defaultRules.pars.map((par, i) => par + (over[i % over.length] ?? 0));
   const players = [
     { handicapIndex: 6.4, id: "s1", name: "สมชาย ใ. (ชาย)", strokes: card([0, 1, 0, 0, 1, 0]) },
     { handicapIndex: 9.0, id: "s2", name: "ประเสริฐ ศ.", strokes: card([1, 0, 1, 1, 0, 0]) },
     { handicapIndex: 14.5, id: "s3", name: "สุรชัย บ.", strokes: card([1, 1, 0, 1]) },
-    { handicapIndex: 18.2, id: "s4", name: "กิตติ พ. (กิต)", strokes: card([1, 1, 2, 0]) },
+    { handicapIndex: 18.2, id: "s4", name: "สุนีย์ พ. (นี)", strokes: card([1, 1, 2, 0]), tee: redTee },
     { handicapIndex: 22.4, id: "s5", name: "มานพ ใ.", strokes: card([2, 1, 1, 1]) },
     { handicapIndex: 11.0, id: "s6", name: "วิชัย ท.", strokes: card([1, 0, 0, 1, 1, 0]).map((value, i) => (i > 13 ? null : value)) },
   ];

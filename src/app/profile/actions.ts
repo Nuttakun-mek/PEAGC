@@ -1,6 +1,8 @@
 "use server";
 
 import { redirectAfterAction as redirect } from "@/lib/navigation";
+import { runApplicantMatching } from "@/lib/lessons/applicant-links";
+import { readApplicantName } from "@/lib/membership/applicant-name";
 import { bangkokToday } from "@/lib/membership/lifecycle";
 import { type DirectoryRow, matchDirectory } from "@/lib/membership/matching";
 import { PRIVACY_POLICY_VERSION, loadMembershipSettings } from "@/lib/membership/settings";
@@ -108,7 +110,8 @@ export async function savePersonalProfile(formData: FormData) {
     redirect("/login?next=/profile");
   }
 
-  const fullName = getString(formData, "fullName");
+  const applicantName = readApplicantName(formData);
+  const fullName = applicantName.fullName;
   const nickname = getString(formData, "nickname");
   const phoneInput = normalizePhone(getString(formData, "phone"));
   const lineId = getString(formData, "lineId");
@@ -127,7 +130,13 @@ export async function savePersonalProfile(formData: FormData) {
   const photoConsentShown = formData.has("photoConsentShown");
   const photoConsent = getString(formData, "photoConsent") === "yes";
 
-  if (!fullName || !getString(formData, "phone") || (applicantType === "staff" && !employeeCode)) {
+  if (
+    !applicantName.complete ||
+    !nickname ||
+    !getString(formData, "phone") ||
+    !lineId ||
+    (applicantType === "staff" && !employeeCode)
+  ) {
     redirect("/profile?status=missing-required");
   }
   if (applicantType === "external" && !sponsorCode) {
@@ -140,7 +149,7 @@ export async function savePersonalProfile(formData: FormData) {
   if (!isValidHandicap(handicap) || (getString(formData, "handicap") && handicap === null)) {
     redirect("/profile?status=handicap-invalid");
   }
-  if (anyCorruptedText([fullName, nickname, department, affiliation, organization])) {
+  if (anyCorruptedText([fullName, nickname, lineId, department, affiliation, organization])) {
     redirect("/profile?status=text-corrupted");
   }
 
@@ -325,10 +334,11 @@ export async function savePersonalProfile(formData: FormData) {
           ? { reason: "external", sponsor_code: sponsorCode, sponsor_member_id: sponsor?.id ?? null }
           : employeeMatchDetail(directory, match),
       employee_match_status: applicantType === "external" ? "not_checked" : match.status,
-      first_name: verifiedDirectory?.first_name ?? null,
+      // The directory's spelling wins once matched; until then keep what the applicant typed.
+      first_name: verifiedDirectory?.first_name ?? applicantName.firstName,
       full_name: verifiedDirectory?.full_name ?? fullName,
       handicap,
-      last_name: verifiedDirectory?.last_name ?? null,
+      last_name: verifiedDirectory?.last_name ?? applicantName.lastName,
       line_id: lineId || null,
       member_code: memberCode,
       member_type_id: memberTypeId ?? undefined,
@@ -398,6 +408,12 @@ export async function savePersonalProfile(formData: FormData) {
       .from("profiles")
       .update({ avatar_url: avatarUrl })
       .eq("id", user.id);
+  }
+
+  // Approved automatically: link lesson applications made before this person was a member.
+  if (newlyApproved) {
+    const { data: saved } = await admin.from("members").select("id").eq("club_id", club.id).eq("user_id", user.id).maybeSingle();
+    if (saved?.id) await runApplicantMatching(saved.id as string, null);
   }
 
   redirect(

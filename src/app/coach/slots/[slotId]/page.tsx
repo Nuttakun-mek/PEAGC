@@ -4,8 +4,9 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, Check, MapPin, MessageSquareText, Phone, Undo2, UserX } from "lucide-react";
 
 import { addLessonCoachNote, markLessonAttendance } from "@/app/coach/actions";
-import { coachProblemText, resolveCoachPortal } from "@/app/coach/portal";
+import { coachLabel, coachProblemText, resolveCoachPortal } from "@/app/coach/portal";
 import { CoachHeader } from "@/components/coach-header";
+import { CoachRequestForm, CoachRequestItem } from "@/components/lessons-coach-requests";
 import { formatTimeRange } from "@/components/lesson-slot-table";
 import { MemberAvatar } from "@/components/member-avatar";
 import { StatusBanner, type BannerTone } from "@/components/status-banner";
@@ -18,6 +19,7 @@ import { formatPhone, formatThaiDateLong, formatThaiDateShort, formatThaiDateTim
 import { appIcons } from "@/lib/icons";
 import { bangkokDate } from "@/lib/lessons/booking";
 import { slotFill } from "@/lib/lessons/calendar";
+import { type CoachRequestRow, coachRequestColumns, coachRequestKindLabels, coachRequestStatusMessages, isRequestableSlot, sampleCoachRequests } from "@/lib/lessons/coach-requests";
 import { attendanceOpensAt, canMarkAttendance, groupRoster, learnerName } from "@/lib/lessons/coach-view";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
 import { lessonBookingStatusLabel, skillLevelLabels } from "@/lib/lessons/labels";
@@ -40,6 +42,8 @@ const statusMessages: Record<string, { text: string; tone: BannerTone }> = {
   "attendance-attended": { text: "บันทึกว่ามาเรียนแล้ว", tone: "success" },
   "attendance-no_show": { text: "บันทึกว่าขาดเรียนแล้ว", tone: "success" },
   "attendance-undo": { text: "ล้างการเช็กชื่อแล้ว", tone: "info" },
+  "coach-request-cancelled": { text: coachRequestStatusMessages["coach-request-cancelled"], tone: "info" },
+  "coach-request-sent": { text: coachRequestStatusMessages["coach-request-sent"], tone: "success" },
   "note-saved": { text: "บันทึกโน้ตแล้ว ผู้เรียนเห็นโน้ตในหน้าประวัติการเรียน", tone: "success" },
 };
 
@@ -74,6 +78,9 @@ export default async function CoachSlotPage({ params, searchParams }: PageProps)
   let roster: LessonRosterRow[] = [];
   let rosterError: string | null = null;
   let token: string | null = null;
+  let requests: CoachRequestRow[] = [];
+  let requestsAvailable = true;
+  let otherCoaches: Array<{ full_name: string; id: string; nickname: string | null }> = [];
 
   if (demo) {
     const sample = lessonSampleData(bangkokDate(now));
@@ -82,6 +89,8 @@ export default async function CoachSlotPage({ params, searchParams }: PageProps)
     slot = { ...found, program_name: sample.programs.find((program) => program.id === found.program_id)?.name ?? null };
     roster = sample.roster;
     token = "0123456789abcdef0123456789abcdef";
+    requests = sampleCoachRequests(bangkokDate(now)).filter((row) => row.slot_id === slotId);
+    otherCoaches = sample.coaches.filter((coach) => coach.status === "active" && coach.id !== found.coach_id);
   } else if (portal.supabase && (portal.coach || portal.isStaff) && portal.problem !== "schema-outdated") {
     const { data, error } = await portal.supabase
       .from("lesson_slots")
@@ -108,6 +117,28 @@ export default async function CoachSlotPage({ params, searchParams }: PageProps)
     roster = (rosterResult.data ?? []) as LessonRosterRow[];
     if (tokenResult.error) logDbError("coach.slot token", tokenResult.error);
     token = typeof tokenResult.data === "string" ? tokenResult.data : null;
+
+    // Own round: leave / swap requests (migration 20261126090000; hidden until it is applied).
+    if (!pickedCoach && portal.coach && slot.coach_id === portal.coach.id) {
+      const [requestResult, coachesResult] = await Promise.all([
+        portal.supabase.from("lesson_coach_requests").select(coachRequestColumns).eq("slot_id", slotId).order("created_at", { ascending: false }).limit(5),
+        portal.supabase
+          .from("lesson_coaches")
+          .select("id, full_name, nickname")
+          .eq("club_id", portal.coach.club_id)
+          .eq("status", "active")
+          .is("archived_at", null)
+          .neq("id", portal.coach.id)
+          .order("full_name"),
+      ]);
+      if (requestResult.error) {
+        requestsAvailable = false;
+        if (classifyDbError(requestResult.error) !== "schema-outdated") logDbError("coach.slot requests", requestResult.error);
+      }
+      if (coachesResult.error) logDbError("coach.slot coaches", coachesResult.error);
+      requests = ((requestResult.data ?? []) as Array<Omit<CoachRequestRow, "slot">>).map((row) => ({ ...row, slot: null }));
+      otherCoaches = (coachesResult.data ?? []) as typeof otherCoaches;
+    }
   }
 
   if (!slot) {
@@ -139,6 +170,14 @@ export default async function CoachSlotPage({ params, searchParams }: PageProps)
   const qrUrl = token ? `${publicOrigin(requestHeaders?.get("host"), requestHeaders?.get("x-forwarded-proto"))}/member/check-in?token=${token}` : null;
   const selfQuery = backQuery ? `${backQuery}&` : "?";
   const coachField = pickedCoach ? <input name="coach" type="hidden" value={pickedCoach} /> : null;
+  const ownRound = Boolean(!pickedCoach && portal.coach && slot.coach_id === portal.coach.id);
+  const pendingRequest = requests.find((row) => row.status === "pending") ?? null;
+  const lastDecided = requests.find((row) => row.status !== "pending") ?? null;
+  const requestNames = new Map<string, string>([
+    ...otherCoaches.map((coach): [string, string] => [coach.id, coachLabel(coach)]),
+    ...(portal.coach ? [[portal.coach.id, coachLabel(portal.coach)] as [string, string]] : []),
+  ]);
+  const showRequests = ownRound && requestsAvailable && (Boolean(pendingRequest) || isRequestableSlot(slot, now));
 
   return (
     <main className="min-h-screen bg-canvas px-4 pb-10 pt-5 text-ink sm:px-6">
@@ -169,6 +208,10 @@ export default async function CoachSlotPage({ params, searchParams }: PageProps)
               <StatusBadge kind="lesson" status="cancelled">
                 ยกเลิกรอบ
               </StatusBadge>
+            ) : pendingRequest && ownRound ? (
+              <a href="#coach-request">
+                <StatusBadge tone="warning">{coachRequestKindLabels[pendingRequest.kind]} · รออนุมัติ</StatusBadge>
+              </a>
             ) : null}
           </div>
           {slot.program_name && slot.program_name !== slot.title ? <p className="text-base text-ink-muted">{slot.program_name}</p> : null}
@@ -280,6 +323,29 @@ export default async function CoachSlotPage({ params, searchParams }: PageProps)
                 );
               })}
             </ul>
+          </section>
+        ) : null}
+
+        {showRequests ? (
+          <section aria-labelledby="coach-request-title" className="scroll-mt-4 rounded-xl border border-line bg-white p-4 shadow-card sm:p-5" id="coach-request">
+            <h2 className="text-h3 font-semibold text-ink" id="coach-request-title">
+              ขอลา / ขอสลับผู้สอน
+            </h2>
+            <div className="mt-3 grid gap-4">
+              {pendingRequest ? (
+                <CoachRequestItem demo={demo} from="slot" names={requestNames} row={pendingRequest} showSlot={false} />
+              ) : (
+                <>
+                  {lastDecided ? (
+                    <div className="rounded-lg bg-canvas p-3">
+                      <p className="mb-1 text-sm font-medium text-ink-muted">คำขอล่าสุดของรอบนี้</p>
+                      <CoachRequestItem demo={demo} from="slot" names={requestNames} row={lastDecided} showSlot={false} />
+                    </div>
+                  ) : null}
+                  <CoachRequestForm coaches={otherCoaches} demo={demo} slotId={slot.id} />
+                </>
+              )}
+            </div>
           </section>
         ) : null}
 

@@ -4,7 +4,7 @@ import { AlertTriangle, Check, Minus, Plus, Upload, X } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { buttonClass, fieldHint, fieldLabel } from "@/components/ui/styles";
-import { ImageCompressError, compressFailureMessages, compressImage, decodeImage } from "@/lib/images/compress";
+import { ImageCompressError, compressFailureMessages, compressImage, decodePicked } from "@/lib/images/compress";
 import { formatBytes, squareCrop } from "@/lib/images/presets";
 
 /** Crop window size on screen (fits a 390px phone with the page padding). */
@@ -29,12 +29,24 @@ function setInputFiles(input: HTMLInputElement | null, files: File[]) {
 }
 
 /**
- * Profile photo picker with a square crop: drag the photo (or use the arrow keys) to position it,
- * zoom with the slider, then "ใช้รูปนี้" turns the square into a 512px WebP (EXIF/GPS removed)
- * placed in the `name` file field of the surrounding form. Nothing is uploaded until the form
- * is saved.
+ * Profile photo picker with a square crop: picking a photo opens a dialog where the member drags
+ * it (or uses the arrow keys) and zooms with the slider; "ใช้รูปนี้" turns the square into a 512px
+ * WebP (EXIF/GPS removed) placed in the `name` file field of the surrounding form. Nothing is
+ * uploaded until the form is saved.
  */
-export function AvatarCropInput({ disabled, name = "avatar" }: { disabled?: boolean; name?: string }) {
+export function AvatarCropInput({
+  disabled,
+  hasCurrent = false,
+  name = "avatar",
+  preview,
+}: {
+  disabled?: boolean;
+  /** The member already has a photo: the button reads "เปลี่ยนรูป". */
+  hasCurrent?: boolean;
+  name?: string;
+  /** Current avatar shown until a new photo is cropped. */
+  preview?: React.ReactNode;
+}) {
   const id = useId();
   const pickerRef = useRef<HTMLInputElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
@@ -44,6 +56,15 @@ export function AvatarCropInput({ disabled, name = "avatar" }: { disabled?: bool
   const [result, setResult] = useState<{ size: number; url: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  // The crop dialog is open exactly while a picked photo waits to be framed.
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (source && !dialog.open) dialog.showModal();
+    if (!source && dialog.open) dialog.close();
+  }, [source]);
 
   // Object URLs are released when replaced and on unmount.
   useEffect(() => () => {
@@ -70,8 +91,9 @@ export function AvatarCropInput({ disabled, name = "avatar" }: { disabled?: bool
     if (!file) return;
     setBusy(true);
     try {
-      const bitmap = await decodeImage(file);
-      const next = { file, height: bitmap.height, url: URL.createObjectURL(file), width: bitmap.width };
+      // A HEIC photo the browser cannot read comes back converted to JPEG (preview and crop use it).
+      const { bitmap, file: readable } = await decodePicked(file);
+      const next = { file: readable, height: bitmap.height, url: URL.createObjectURL(readable), width: bitmap.width };
       bitmap.close();
       setFraming(startFraming);
       setSource(next);
@@ -127,13 +149,84 @@ export function AvatarCropInput({ disabled, name = "avatar" }: { disabled?: bool
   }
 
   return (
-    <div aria-labelledby={`${id}-label`} className="min-w-0" role="group">
-      <p className={fieldLabel} id={`${id}-label`}>
-        รูปโปรไฟล์
-      </p>
+    <div aria-labelledby={`${id}-label`} className="flex min-w-0 items-center gap-4" role="group">
+      <div className="shrink-0">
+        {result ? (
+          // Local object URL of the cropped photo; next/image cannot handle it.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img alt="รูปโปรไฟล์ใหม่" className="size-14 rounded-full border border-line object-cover" src={result.url} />
+        ) : (
+          preview
+        )}
+      </div>
 
-      {source && rect ? (
-        <div className="mt-1.5 grid justify-items-center gap-3 rounded-lg border border-line bg-white p-4 sm:justify-items-start">
+      <div className="min-w-0">
+        <p className={fieldLabel} id={`${id}-label`}>
+          รูปโปรไฟล์ <span className="font-normal text-ink-subtle">(ไม่บังคับ)</span>
+        </p>
+        <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <button
+            className={buttonClass("secondary", "sm")}
+            disabled={disabled || busy}
+            onClick={() => pickerRef.current?.click()}
+            type="button"
+          >
+            <Upload className="size-4" aria-hidden="true" />
+            {busy && !source ? "กำลังเปิดรูป…" : result || hasCurrent ? "เปลี่ยนรูป" : "เลือกรูป"}
+          </button>
+          {result ? (
+            <button className={buttonClass("ghost", "sm")} onClick={clear} type="button">
+              <X className="size-4" aria-hidden="true" />
+              ไม่ใช้รูปใหม่
+            </button>
+          ) : null}
+        </div>
+        {error ? (
+          <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-danger" role="alert">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            {error}
+          </p>
+        ) : (
+          <span className={fieldHint}>
+            {result ? (
+              <>
+                รูปใหม่ <span className="tabular-nums">{formatBytes(result.size)}</span> จะบันทึกเมื่อส่งข้อมูล
+              </>
+            ) : (
+              "ไฟล์ JPG, PNG, WebP หรือ HEIC"
+            )}
+          </span>
+        )}
+      </div>
+
+      {/* The crop step opens over the form so it never pushes the fields down. */}
+      <dialog
+        aria-labelledby={`${id}-crop-title`}
+        className="confirm-dialog"
+        onCancel={(event) => {
+          event.preventDefault();
+          clear();
+        }}
+        ref={dialogRef}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div>
+            <p className="text-base font-semibold text-ink" id={`${id}-crop-title`}>
+              จัดตำแหน่งรูปโปรไฟล์
+            </p>
+            <p className="mt-0.5 text-xs text-ink-subtle">ลากรูปเพื่อจัดตำแหน่ง และใช้แถบซูมเพื่อปรับขนาด</p>
+          </div>
+          <button
+            aria-label="ปิด"
+            className="-m-1 flex size-9 shrink-0 items-center justify-center rounded-lg text-ink-subtle transition hover:bg-neutral-bg hover:text-ink"
+            onClick={clear}
+            type="button"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        {source && rect ? (
+          <div className="grid justify-items-center gap-3 px-5 py-4">
           <div
             aria-label="กรอบตัดรูป ลากเพื่อเลื่อนรูป หรือใช้ปุ่มลูกศร"
             className="relative cursor-grab touch-none select-none overflow-hidden rounded-lg bg-canvas outline-none focus-visible:ring-4 focus-visible:ring-brand-600/20 active:cursor-grabbing"
@@ -200,41 +293,18 @@ export function AvatarCropInput({ disabled, name = "avatar" }: { disabled?: bool
             </button>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <button className={buttonClass("primary", "md")} disabled={busy} onClick={() => void confirm()} type="button">
-              <Check className="size-4" aria-hidden="true" />
-              {busy ? "กำลังย่อรูป…" : "ใช้รูปนี้"}
-            </button>
-            <button className={buttonClass("secondary", "md")} disabled={busy} onClick={clear} type="button">
-              ยกเลิก
-            </button>
           </div>
-        </div>
-      ) : (
-        <div className="mt-1.5 flex flex-wrap items-center gap-3">
-          {result ? (
-            <>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img alt="รูปโปรไฟล์ใหม่" className="size-16 rounded-full border border-line object-cover" src={result.url} />
-              <span className="text-sm text-ink-muted">
-                รูปใหม่ <span className="tabular-nums">{formatBytes(result.size)}</span> บันทึกเมื่อกดบันทึกด้านล่าง
-              </span>
-              <button aria-label="ไม่ใช้รูปใหม่" className={buttonClass("ghost", "sm")} onClick={clear} type="button">
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </>
-          ) : null}
-          <button
-            className={buttonClass("secondary", "md")}
-            disabled={disabled || busy}
-            onClick={() => pickerRef.current?.click()}
-            type="button"
-          >
-            <Upload className="size-4" aria-hidden="true" />
-            {result ? "เลือกรูปอื่น" : "เลือกรูป"}
+        ) : null}
+        <div className="flex justify-end gap-2 border-t border-line px-5 py-3">
+          <button className={buttonClass("secondary", "md")} disabled={busy} onClick={clear} type="button">
+            ยกเลิก
+          </button>
+          <button className={buttonClass("primary", "md")} disabled={busy || !source} onClick={() => void confirm()} type="button">
+            <Check className="size-4" aria-hidden="true" />
+            {busy && source ? "กำลังย่อรูป…" : "ใช้รูปนี้"}
           </button>
         </div>
-      )}
+      </dialog>
 
       <input
         accept="image/jpeg,image/png,image/webp,image/heic,image/heif"
@@ -247,15 +317,6 @@ export function AvatarCropInput({ disabled, name = "avatar" }: { disabled?: bool
         type="file"
       />
       <input aria-hidden="true" className="sr-only" disabled={disabled} name={name} ref={fieldRef} tabIndex={-1} type="file" />
-
-      {error ? (
-        <p className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-danger" role="alert">
-          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          {error}
-        </p>
-      ) : (
-        <span className={fieldHint}>ลากรูปให้หน้าอยู่กลางวงกลม ตัดเป็นสี่เหลี่ยมจัตุรัส 512 px</span>
-      )}
     </div>
   );
 }

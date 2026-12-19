@@ -59,7 +59,7 @@ export function EmployeeCodeChecker({
       <p className="flex items-center gap-2 text-sm text-ink-subtle"><Loader2 className="size-4 animate-spin" aria-hidden="true" /> กำลังตรวจสอบ...</p>
     );
   } else if (effective.kind === "error") {
-    feedback = <p className="flex items-center gap-2 text-sm text-warning"><CircleDashed className="size-4" aria-hidden="true" /> ตรวจรหัสตอนนี้ไม่ได้ จะตรวจอีกครั้งเมื่อกดบันทึก</p>;
+    feedback = <p className="flex items-center gap-2 text-sm text-warning"><CircleDashed className="size-4" aria-hidden="true" /> ไม่สามารถตรวจสอบรหัสได้ในขณะนี้ ระบบจะตรวจสอบอีกครั้งเมื่อส่งข้อมูล</p>;
   } else if (effective.kind === "done" && effective.result.found) {
     const active = effective.result.membershipStatus === "active";
     feedback = (
@@ -69,7 +69,7 @@ export function EmployeeCodeChecker({
           พบข้อมูล <span className="font-semibold">{effective.result.maskedName}</span>
           {effective.result.unit ? ` · ${effective.result.unit}` : ""}
           {effective.result.memberType ? ` · ประเภท ${effective.result.memberType}` : ""}
-          <span className="block">{membershipLabel[effective.result.membershipStatus] ?? effective.result.membershipStatus}{active ? "" : " · สมัครได้ แต่รอผู้ดูแลตรวจสอบ"}</span>
+          <span className="block">{membershipLabel[effective.result.membershipStatus] ?? effective.result.membershipStatus}{active ? "" : " · สมัครได้ โดยต้องรอเจ้าหน้าที่ตรวจสอบและอนุมัติ"}</span>
         </span>
       </div>
     );
@@ -78,7 +78,7 @@ export function EmployeeCodeChecker({
       <div className="flex items-start gap-2 rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning">
         <SearchX className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
         <span>
-          ไม่พบรหัสนี้ในฐานสมาชิกสมาคม ตรวจสอบรหัสอีกครั้ง หรือสมัครต่อแล้วรอผู้ดูแลตรวจสอบ
+          ไม่พบรหัสนี้ในฐานสมาชิกสมาคม กรุณาตรวจสอบรหัสอีกครั้ง หรือส่งใบสมัครเพื่อให้เจ้าหน้าที่ตรวจสอบและอนุมัติ
         </span>
       </div>
     );
@@ -95,6 +95,7 @@ export function EmployeeCodeChecker({
         name="employeeCode"
         onChange={(event) => setCode(event.target.value)}
         placeholder="เช่น 497901"
+        data-required-message="กรุณากรอกรหัสพนักงาน"
         required
         spellCheck={false}
         value={code}

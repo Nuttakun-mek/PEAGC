@@ -70,9 +70,23 @@ describe("lesson cron", () => {
     });
     expect(called).toEqual([...lessonCronSteps]);
     expect(result.ok).toBe(false);
-    expect(result.steps.map((step) => step.ok)).toEqual([true, false, false, true]);
+    expect(result.steps.map((step) => step.ok)).toEqual([true, false, false, true, true]);
     expect(result.steps[1]).toMatchObject({ code: "42883", error: "function does not exist" });
     expect(result.steps[2].error).toBe("network");
+  });
+
+  it("skips the event reminder step until its migration is applied, but reports other errors", async () => {
+    const missing = await runLessonCron(async (step) =>
+      step === "queue_event_reminders" ? { data: null, error: { code: "PGRST202", message: "Could not find the function" } } : { data: 1, error: null },
+    );
+    expect(missing.ok).toBe(true);
+    expect(missing.steps.at(-1)).toEqual({ ok: true, skipped: "schema-outdated", step: "queue_event_reminders" });
+
+    const broken = await runLessonCron(async (step) =>
+      step === "queue_event_reminders" ? { data: null, error: { code: "P0001", message: "FORBIDDEN" } } : { data: 1, error: null },
+    );
+    expect(broken.ok).toBe(false);
+    expect(broken.steps.at(-1)).toMatchObject({ error: "FORBIDDEN", ok: false, step: "queue_event_reminders" });
   });
 
   it("checks the bearer secret", () => {

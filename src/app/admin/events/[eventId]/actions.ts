@@ -21,6 +21,7 @@ import { loadClubHandicaps } from "@/lib/scoring/club-handicap";
 import { loadScoringData, verifiedPlayerInputs } from "@/lib/scoring/data";
 import { computeLeaderboard, parseRules } from "@/lib/scoring/engine";
 import { chooseHandicap } from "@/lib/scoring/handicap";
+import { genderFromTitlePrefix } from "@/lib/scoring/tees";
 import { classifyDbError, failureStatus, logDbError } from "@/lib/supabase/errors";
 import { anyCorruptedText } from "@/lib/text-integrity";
 
@@ -629,4 +630,123 @@ export async function applySuggestedPrizes(formData: FormData) {
   }
   await audit(staff, "event_prize.suggested", "events", eventId, { after: { count: rows.length, one_win: oneWin, top_n: topN } });
   back(eventId, "prizes-suggested", "prizes");
+}
+
+// ---------- per-player tees ----------
+
+/** Event course + its active tees, or a redirect when the event has no course yet. */
+async function loadEventTees(staff: Staff) {
+  const { data: event, error } = await staff.supabase
+    .from("events")
+    .select("course_id, course_tee_id")
+    .eq("id", staff.event.id)
+    .maybeSingle();
+  if (error) {
+    logDbError("event_tees.event", error);
+    back(staff.event.id, failureStatus("tees-failed", error), "tees");
+  }
+  if (!event?.course_id) back(staff.event.id, "tees-no-course", "tees");
+  const { data: tees, error: teeError } = await staff.supabase
+    .from("golf_course_tees")
+    .select("id, name")
+    .eq("course_id", event.course_id)
+    .is("archived_at", null);
+  if (teeError) back(staff.event.id, failureStatus("tees-failed", teeError), "tees");
+  return { defaultTeeId: (event.course_tee_id as string | null) ?? null, teeIds: new Set((tees ?? []).map((tee) => tee.id as string)) };
+}
+
+/** Write tee overrides grouped by tee (null = back to the default tee). */
+async function writeTees(staff: Staff, changes: Map<string, string | null>) {
+  const byTee = new Map<string | null, string[]>();
+  for (const [registrationId, teeId] of changes) byTee.set(teeId, [...(byTee.get(teeId) ?? []), registrationId]);
+  for (const [teeId, ids] of byTee) {
+    const { error } = await staff.supabase
+      .from("event_registrations")
+      .update({ course_tee_id: teeId, updated_by: staff.userId })
+      .eq("event_id", staff.event.id)
+      .in("id", ids);
+    if (error) {
+      logDbError("event_tees.update", error);
+      back(staff.event.id, (error.message ?? "").includes("PLAYER_TEE_MISMATCH") ? "tee-mismatch" : failureStatus("tees-failed", error), "tees");
+    }
+  }
+}
+
+/** "ตั้งทีรายคน": one select per player (`tee-<registrationId>`, empty = default tee). */
+export async function savePlayerTees(formData: FormData) {
+  const eventId = getString(formData, "eventId");
+  const staff = await requireEventStaff(eventId);
+  const { defaultTeeId, teeIds } = await loadEventTees(staff);
+
+  const { data: rows, error } = await staff.supabase
+    .from("event_registrations")
+    .select("id, course_tee_id")
+    .eq("event_id", eventId)
+    .limit(2000);
+  if (error) back(eventId, failureStatus("tees-failed", error), "tees");
+
+  const changes = new Map<string, string | null>();
+  for (const row of (rows ?? []) as { course_tee_id: string | null; id: string }[]) {
+    const key = `tee-${row.id}`;
+    if (!formData.has(key)) continue;
+    const raw = getString(formData, key);
+    const teeId = !raw || raw === defaultTeeId ? null : raw;
+    if (teeId === row.course_tee_id) continue; // unchanged (may be an archived tee still in use)
+    if (teeId && !teeIds.has(teeId)) back(eventId, "tee-mismatch", "tees");
+    changes.set(row.id, teeId);
+  }
+  if (!changes.size) back(eventId, "tees-unchanged", "tees");
+
+  await writeTees(staff, changes);
+  await audit(staff, "event_registration.tees_set", "events", eventId, {
+    after: Object.fromEntries(changes),
+    metadata: { count: changes.size },
+  });
+  back(eventId, "tees-saved", "tees");
+}
+
+/**
+ * Bulk tees: `mode=female` puts players whose title prefix is นาง / นางสาว (and other female
+ * prefixes) on `teeId`; `mode=reset` puts everyone back on the default tee.
+ */
+export async function bulkPlayerTees(formData: FormData) {
+  const eventId = getString(formData, "eventId");
+  const mode = getString(formData, "mode");
+  const staff = await requireEventStaff(eventId);
+  const { defaultTeeId, teeIds } = await loadEventTees(staff);
+
+  const { data: rows, error } = await staff.supabase
+    .from("event_registrations")
+    .select("id, status, course_tee_id, members(title_prefix)")
+    .eq("event_id", eventId)
+    .limit(2000);
+  if (error) back(eventId, failureStatus("tees-failed", error), "tees");
+  const registrations = (rows ?? []) as unknown as {
+    course_tee_id: string | null;
+    id: string;
+    members: { title_prefix: string | null } | null;
+    status: string;
+  }[];
+
+  const changes = new Map<string, string | null>();
+  if (mode === "reset") {
+    for (const row of registrations) if (row.course_tee_id) changes.set(row.id, null);
+  } else if (mode === "female") {
+    const raw = getString(formData, "teeId");
+    const teeId = !raw || raw === defaultTeeId ? null : raw;
+    if (raw && !teeIds.has(raw)) back(eventId, "tee-mismatch", "tees");
+    const women = registrations.filter((row) => isPairable(row.status) && genderFromTitlePrefix(row.members?.title_prefix) === "female");
+    if (!women.length) back(eventId, "tees-no-female", "tees");
+    for (const row of women) if (row.course_tee_id !== teeId) changes.set(row.id, teeId);
+  } else {
+    back(eventId, "invalid-status", "tees");
+  }
+  if (!changes.size) back(eventId, "tees-unchanged", "tees");
+
+  await writeTees(staff, changes);
+  await audit(staff, `event_registration.tees_${mode}`, "events", eventId, {
+    after: Object.fromEntries(changes),
+    metadata: { count: changes.size },
+  });
+  back(eventId, mode === "reset" ? "tees-reset" : "tees-female", "tees");
 }

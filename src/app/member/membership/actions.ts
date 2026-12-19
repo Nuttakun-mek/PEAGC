@@ -4,6 +4,7 @@ import { recordAudit } from "@/lib/audit";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { pointsErrorToStatus } from "@/lib/points/rules";
 import { storePaymentSlip } from "@/lib/payments/slip-upload";
+import { readUploadSource } from "@/lib/files/direct-upload";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
@@ -48,8 +49,9 @@ const termErrors: Record<string, string> = {
 /** Member sends the transfer slip for the annual fee: open (or reuse) the term, then store the slip. */
 export async function payMembershipFee(formData: FormData) {
   const { supabase, user } = await requireUser("/member/membership");
-  const slip = formData.get("slip");
-  if (!(slip instanceof File) || slip.size === 0) {
+  // The slip itself, or a ticket for one the browser uploaded straight to storage (big files).
+  const slip = readUploadSource(formData, "slip");
+  if (!slip) {
     redirect("/member/membership?status=fee-slip-required#fee");
   }
 
@@ -86,7 +88,7 @@ export async function payMembershipFee(formData: FormData) {
     clubId: member.club_id,
     description: `ค่าบำรุงสมาชิก ${formatThaiDate(term.period_start)} – ${formatThaiDate(term.period_end)}`,
     existingPaymentId,
-    file: slip as File,
+    file: slip,
     memberId: member.id,
     purpose: "membership_fee",
     referenceId: term.term_id,

@@ -1,11 +1,13 @@
 import Link from "next/link";
-import { BriefcaseBusiness, Search, Upload } from "lucide-react";
+import { BriefcaseBusiness, Search, Trash2, Upload } from "lucide-react";
 
 import {
   createEmployee,
+  deleteEmployee,
   importEmployees,
   updateEmployee,
 } from "@/app/admin/employees/actions";
+import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreatePanel } from "@/components/create-panel";
 import { EmployeesImportFields } from "@/components/employees-import-fields";
 import { ImportPreviewCard } from "@/app/admin/employees/import-preview";
@@ -131,6 +133,9 @@ const statusMessages: Record<string, string> = {
   "employee-code-taken": "บันทึกไม่สำเร็จ รหัสพนักงานนี้มีอยู่ในฐานแล้ว (ไม่สนใจตัวพิมพ์เล็ก/ใหญ่และช่องว่าง) กรุณาค้นหาแล้วแก้ไขรายการเดิมแทน",
   "update-failed": "แก้ไขไม่สำเร็จ",
   updated: "บันทึกแล้ว",
+  deleted: "ลบรายชื่อแล้ว",
+  "delete-failed": "ลบรายชื่อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  "delete-not-found": "ไม่พบรายชื่อนี้ หรือรายชื่อถูกลบไปแล้ว",
 };
 
 const importMessages: Record<string, string> = {
@@ -364,6 +369,7 @@ export default async function AdminEmployeesPage({
   let lastImport: { deactivated_count: number; file_name: string; flagged_member_count: number; imported_at: string; imported_count: number; mode: string } | null = null;
   let totalActiveMembers = sampleEmployees.filter((employee) => employee.membership_status === "active").length;
   let loadError: ReturnType<typeof collectLoadErrors> = null;
+  const linkedMembers = new Map<string, string>();
 
   if (!access.isBypass && access.clubId) {
     const supabase = await createClient();
@@ -401,6 +407,19 @@ export default async function AdminEmployeesPage({
       { error: countError, label: "จำนวนสมาชิกที่ใช้งาน" },
     ]);
     employees = (data ?? []) as EmployeeRow[];
+    // Club members linked to these rows, named in the delete confirmation.
+    const ids = employees.map((employee) => employee.id);
+    if (ids.length) {
+      const { data: links } = await supabase
+        .from("members")
+        .select("employee_directory_id, full_name, member_code")
+        .eq("club_id", access.clubId)
+        .in("employee_directory_id", ids)
+        .is("archived_at", null);
+      for (const link of (links ?? []) as Array<{ employee_directory_id: string; full_name: string; member_code: string | null }>) {
+        linkedMembers.set(link.employee_directory_id, [link.full_name, link.member_code].filter(Boolean).join(" "));
+      }
+    }
     lastImport = importRows?.[0] ?? null;
     totalActiveMembers = activeMembershipCount ?? 0;
   }
@@ -462,7 +481,7 @@ export default async function AdminEmployeesPage({
   return (
     <main className="min-h-screen px-4 py-6 text-ink sm:px-6">
       <div className="mx-auto w-full max-w-7xl">
-        <PageHeader description="รายชื่อจากสมาคม อัปโหลดทุกเดือน ใช้ตรวจผู้สมัครสมาชิก" title="ฐานสมาชิกสมาคม" />
+        <PageHeader description="รายชื่อจากสมาคม อัปโหลดทุกเดือน ใช้ตรวจผู้สมัครสมาชิก" title="ข้อมูลสมาชิก สฟภ." />
 
         {statusMessage ? (
           <StatusBanner className="mt-4" floating tone={toneForStatus(params.status)}>
@@ -717,6 +736,28 @@ export default async function AdminEmployeesPage({
                           ))}
                         </dl>
                         <EmployeeForm action={updateEmployee} disabled={access.isBypass} employee={employee} />
+                        <form action={deleteEmployee} className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+                          <input name="employeeId" type="hidden" value={employee.id} />
+                          <p className="text-sm text-ink-muted">
+                            {linkedMembers.has(employee.id)
+                              ? `ผูกกับสมาชิกชมรม ${linkedMembers.get(employee.id)}`
+                              : "ยังไม่ผูกกับสมาชิกชมรม"}
+                          </p>
+                          <ConfirmSubmitButton
+                            className={buttonClass("danger", "sm")}
+                            confirmLabel="ลบรายชื่อ"
+                            disabled={access.isBypass}
+                            message={`ลบ ${employee.full_name} (รหัสพนักงาน ${employee.employee_code}) ออกจากข้อมูลสมาชิก สฟภ. การลบไม่สามารถย้อนกลับได้${
+                              linkedMembers.has(employee.id)
+                                ? ` รายการนี้ผูกกับสมาชิกชมรม ${linkedMembers.get(employee.id)} สมาชิกจะยังอยู่ แต่จะไม่ผูกกับข้อมูล สฟภ. อีกต่อไป`
+                                : ""
+                            } หากรายชื่อนี้ยังอยู่ในไฟล์ของสมาคม จะถูกเพิ่มกลับเมื่อนำเข้าไฟล์ครั้งถัดไป`}
+                            title="ลบรายชื่อ"
+                          >
+                            <Trash2 className="size-4" aria-hidden="true" />
+                            ลบรายชื่อ
+                          </ConfirmSubmitButton>
+                        </form>
                       </div>
                     </details>
                   </li>

@@ -1,10 +1,10 @@
 "use server";
 
-import { randomUUID } from "node:crypto";
-
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 
 import { requireStaffClub } from "@/lib/auth/staff";
+import { receiveUpload } from "@/lib/files/direct-receive";
+import { readUploadSource } from "@/lib/files/direct-upload";
 import { isOcrConfigured, readScorecard } from "@/lib/ocr/claude";
 import { interpretRow, matchRows } from "@/lib/ocr/notation";
 import { checkCard, describeCheck } from "@/lib/ocr/validate";
@@ -21,11 +21,9 @@ import {
   selectableFormats,
   validateRules,
 } from "@/lib/scoring/engine";
+import { PCC_MAX, PCC_MIN } from "@/lib/scoring/handicap";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
-
-const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
-const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as const;
 
 function str(formData: FormData, key: string) {
   return String(formData.get(key) ?? "").trim();
@@ -95,6 +93,7 @@ function parseHoleList(text: string) {
 }
 
 type TeeRow = {
+  course_id: string;
   course_rating: number | null;
   golf_courses: { name: string } | null;
   id: string;
@@ -124,7 +123,7 @@ export async function saveCompetitionRules(formData: FormData) {
   if (teeId) {
     const { data, error } = await scorer.supabase
       .from("golf_course_tees")
-      .select("id, name, course_rating, slope_rating, par, stroke_index, golf_courses(name)")
+      .select("id, course_id, name, course_rating, slope_rating, par, stroke_index, golf_courses(name)")
       .eq("club_id", scorer.clubId)
       .eq("id", teeId)
       .maybeSingle();
@@ -144,6 +143,7 @@ export async function saveCompetitionRules(formData: FormData) {
 
   const rules: CompetitionRules = {
     countback: formData.get("countback") === "on",
+    courseId: tee?.course_id ?? null,
     courseName: tee?.golf_courses?.name ?? null,
     courseRating,
     courseTeeId: tee?.id ?? null,
@@ -188,7 +188,52 @@ export async function saveCompetitionRules(formData: FormData) {
 
   if (result.error || !result.data) back(eventId, "rules-failed", "setup");
   await audit(scorer, existing ? "competition.rules_updated" : "competition.created", "competitions", result.data.id, { rules });
+
+  // The event's default tee follows the competition's tee: per-player tees are checked against
+  // the event's course. Service role: scoring officers cannot edit events; checked above.
+  const event = scorer.data.event as { course_tee_id?: string | null };
+  if (tee && "course_tee_id" in event && event.course_tee_id !== tee.id) {
+    const { error } = await createAdminClient()
+      .from("events")
+      .update({ course_id: null, course_tee_id: tee.id, updated_by: scorer.userId })
+      .eq("club_id", scorer.clubId)
+      .eq("id", eventId);
+    if (error) logDbError("scoring.rules event tee", error);
+    else await audit(scorer, "event.default_tee_synced", "events", eventId, { course_tee_id: tee.id, previous: event.course_tee_id ?? null });
+  }
   back(eventId, "rules-saved", "setup");
+}
+
+// ---------- playing conditions (PCC) ----------
+
+export async function savePlayingConditions(formData: FormData) {
+  const eventId = str(formData, "eventId");
+  const scorer = await requireScorer(eventId);
+  const { competition } = requireCompetition(scorer, eventId);
+  const value = Number(str(formData, "pcc"));
+  if (!Number.isInteger(value) || value < PCC_MIN || value > PCC_MAX) back(eventId, "invalid-pcc", "handicaps");
+  if (!scorer.data.golfRound3) back(eventId, "db-outdated", "handicaps");
+
+  const { error } = await scorer.supabase
+    .from("competitions")
+    .update({ pcc: value, updated_by: scorer.userId })
+    .eq("id", competition.id)
+    .eq("club_id", scorer.clubId);
+  if (error) {
+    logDbError("scoring.pcc", error);
+    back(eventId, classifyDbError(error) === "schema-outdated" ? "db-outdated" : "pcc-failed", "handicaps");
+  }
+  await scorer.supabase.from("audit_logs").insert({
+    action: "competition.pcc_set",
+    actor_user_id: scorer.userId,
+    after_data: { pcc: value },
+    before_data: { pcc: scorer.data.pcc },
+    club_id: scorer.clubId,
+    entity_id: competition.id,
+    entity_type: "competitions",
+    metadata: { event_id: eventId, source: "admin.scoring" },
+  });
+  back(eventId, "pcc-saved", "handicaps");
 }
 
 // ---------- manual entry & verification ----------
@@ -285,34 +330,23 @@ export async function uploadScorecard(formData: FormData) {
   const eventId = str(formData, "eventId");
   const scorer = await requireScorer(eventId);
   const { competition, rules } = requireCompetition(scorer, eventId);
-  const file = formData.get("photo");
+  // The photo in the form, or a ticket for one the browser uploaded straight to storage (big files).
+  const source = readUploadSource(formData, "photo");
+  if (!source) back(eventId, "photo-missing", "ocr");
 
-  if (!(file instanceof File) || file.size === 0) back(eventId, "photo-missing", "ocr");
-  const mediaType = file.type as keyof typeof PHOTO_TYPES;
-  if (!(mediaType in PHOTO_TYPES)) back(eventId, "photo-invalid", "ocr");
-  if (file.size > MAX_PHOTO_BYTES) back(eventId, "photo-too-large", "ocr");
-
-  // 1) keep the photo first, so it is preserved even if reading fails
+  // 1) keep the photo first, so it is preserved even if reading fails. Type from magic bytes,
+  //    10 MB limit, sha256; stored at {club id}/{yyyy}/{mm}/{uuid}.{ext} in the private bucket.
   const admin = createAdminClient();
-  const bytes = Buffer.from(await file.arrayBuffer());
-  const objectPath = `${scorer.clubId}/${competition.id}/${randomUUID()}.${PHOTO_TYPES[mediaType]}`;
-  const { error: uploadError } = await admin.storage.from("scorecards").upload(objectPath, bytes, { contentType: mediaType });
-  if (uploadError) back(eventId, "photo-upload-failed", "ocr");
-
-  const { data: fileRow, error: fileError } = await admin
-    .from("files")
-    .insert({
-      bucket: "scorecards",
-      category: "scorecard_photo",
-      club_id: scorer.clubId,
-      created_by: scorer.userId,
-      mime_type: mediaType,
-      object_path: objectPath,
-      size_bytes: file.size,
-    })
-    .select("id")
-    .single();
-  if (fileError || !fileRow) back(eventId, "photo-upload-failed", "ocr");
+  const received = await receiveUpload(admin, source, { clubId: scorer.clubId, target: "scorecard", userId: scorer.userId });
+  if (!received.ok) {
+    back(eventId, received.problem === "too-large" ? "photo-too-large" : received.problem === "upload-missing" ? "photo-upload-failed" : "photo-invalid", "ocr");
+  }
+  const mediaType = received.file.mime as "image/jpeg" | "image/png" | "image/webp";
+  const bytes = Buffer.from(received.file.bytes);
+  const stored = await received.store({ category: "scorecard_photo", clubId: scorer.clubId, pathCategory: scorer.clubId, userId: scorer.userId });
+  if (!stored.ok) back(eventId, "photo-upload-failed", "ocr");
+  const fileRow = { id: stored.stored.fileId };
+  const objectPath = stored.stored.objectPath;
 
   const { data: job, error: jobError } = await admin
     .from("scorecard_ocr_jobs")
@@ -551,6 +585,7 @@ export async function publishLeaderboard(formData: FormData) {
   // Service role: scoring officers have no write access to registrations by design.
   const admin = createAdminClient();
   const memberByRegistration = new Map(scorer.data.players.map((player) => [player.registrationId, player.memberId]));
+  const parsByRegistration = new Map(scorer.data.players.map((player) => [player.registrationId, player.tee?.pars ?? rules.pars]));
   for (const row of board.overall) {
     await admin
       .from("event_registrations")
@@ -578,7 +613,7 @@ export async function publishLeaderboard(formData: FormData) {
             event_registration_id: row.id,
             hole_number: i + 1,
             member_id: memberId,
-            par: rules.pars[i],
+            par: (parsByRegistration.get(row.id) ?? rules.pars)[i],
             strokes,
             updated_by: scorer.userId,
           }],

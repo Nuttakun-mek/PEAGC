@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { recordAudit } from "@/lib/audit";
+import { purgeAbandonedUploads } from "@/lib/files/direct-receive";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logDbError } from "@/lib/supabase/errors";
 
@@ -17,6 +18,8 @@ const MAX_ROUNDS = 5;
  * rejected or refunded) longer ago than the club's "เก็บรูปสลิปไว้" days, and marks their `files`
  * rows with `deleted_at`. Slips still pending or in review are never touched; payment records and
  * receipts stay. Idempotent: a file is listed only until it is marked.
+ * Also deletes direct uploads (big slips / scorecards sent straight to storage) that were never
+ * finalized by a form and are older than a day.
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -25,6 +28,13 @@ export async function GET(request: Request) {
   }
 
   const admin = createAdminClient();
+  let abandoned: Awaited<ReturnType<typeof purgeAbandonedUploads>> | { error: string };
+  try {
+    abandoned = await purgeAbandonedUploads(admin);
+  } catch (error) {
+    console.error("[cron.payments] abandoned uploads:", error instanceof Error ? error.message : String(error));
+    abandoned = { error: "abandoned-uploads-failed" };
+  }
   const perClub = new Map<string, number>();
   let deleted = 0;
   let failed = 0;
@@ -33,7 +43,7 @@ export async function GET(request: Request) {
     const { data, error } = await admin.rpc("payment_slip_files_due_for_purge", { p_limit: 500 });
     if (error) {
       logDbError("cron.payments purge list", error);
-      return NextResponse.json({ deleted, error: "purge-list-failed", failed }, { status: 500 });
+      return NextResponse.json({ abandoned, deleted, error: "purge-list-failed", failed }, { status: 500 });
     }
     const due = (data ?? []) as DueFile[];
     if (!due.length) break;
@@ -84,5 +94,5 @@ export async function GET(request: Request) {
     });
   }
 
-  return NextResponse.json({ deleted, failed });
+  return NextResponse.json({ abandoned, deleted, failed });
 }

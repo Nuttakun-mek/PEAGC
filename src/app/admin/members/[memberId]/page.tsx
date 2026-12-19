@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { BadgeCheck, Eye, History } from "lucide-react";
 
+import { LessonApplicantMemberPanel } from "@/components/lesson-applicant-member-panel";
 import { MemberAvatar } from "@/components/member-avatar";
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
 import { PageHeader } from "@/components/ui/page-header";
@@ -50,7 +51,7 @@ export const metadata = { title: "ข้อมูลสมาชิก" };
 
 type PageProps = {
   params: Promise<{ memberId: string }>;
-  searchParams: Promise<{ bypass?: string }>;
+  searchParams: Promise<{ applicant?: string; bypass?: string; linked?: string; status?: string; suggested?: string }>;
 };
 
 const previewIcons = {
@@ -266,7 +267,7 @@ function DirectoryCard({ data, suffix }: { data: Member360Data; suffix: string }
       }
       icon={appIcons.directory}
       id="directory"
-      title="ฐานสมาชิกสมาคม"
+      title="ข้อมูลสมาชิก สฟภ."
     >
       <div className="mt-3">
         {status === "matched" ? (
@@ -723,6 +724,7 @@ export default async function Member360Page({ params, searchParams }: PageProps)
           </div>
           <div className="grid min-w-0 gap-6 lg:order-1">
             <LessonsSection data={data} />
+            <LessonApplicantMemberPanel clubId={access.clubId} isBypass={access.isBypass} memberId={member.id} query={query} />
             <EventsSection data={data} suffix={suffix} />
             <PaymentsSection data={data} suffix={suffix} />
             <NotificationsSection data={data} />

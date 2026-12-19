@@ -3,8 +3,9 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { recordAudit } from "@/lib/audit";
-import { inspectUpload } from "@/lib/files/inspect";
-import { discardStoredFile, storeInspectedFile } from "@/lib/files/store";
+import { receiveUpload } from "@/lib/files/direct-receive";
+import type { UploadSource } from "@/lib/files/direct-upload";
+import { discardStoredFile } from "@/lib/files/store";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 
@@ -30,7 +31,8 @@ export type StorePaymentSlipInput = {
   eventRegistrationId?: string | null;
   /** Re-upload for this payment row (e.g. after a rejection) instead of inserting a new one. */
   existingPaymentId?: string | null;
-  file: File;
+  /** The slip sent in the form, or a direct upload ticket (`readUploadSource`) for big files. */
+  file: UploadSource;
   memberId: string;
   /** The slip may not be older than this (when the registration/order was created). */
   notBefore?: string | null;
@@ -117,7 +119,8 @@ async function eventName(admin: SupabaseClient, registrationId: string | null | 
 
 /**
  * Stores a member's transfer slip for any payment purpose:
- *  1. checks the real file type (magic bytes) and size, hashes it (sha256);
+ *  1. checks the real file type (magic bytes) and size, hashes it (sha256); a file the browser
+ *     uploaded straight to storage (direct upload) is downloaded and checked the same way;
  *  2. refuses a file already used for an approved payment, warns about other re-use;
  *  3. uploads it to the private `payment-proofs` bucket at `{purpose}/{yyyy}/{mm}/{uuid}.{ext}`
  *     and records it in `files`;
@@ -128,12 +131,18 @@ async function eventName(admin: SupabaseClient, registrationId: string | null | 
  * Callers check first that this member may pay for this item; the service-role client is used.
  */
 export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<StorePaymentSlipResult> {
-  const inspected = await inspectUpload(input.file);
-  if (!inspected.ok) {
-    return fail(inspected.problem === "too-large" ? "too-large" : "invalid-file", inspected.message);
-  }
-  const file = inspected.file;
   const admin = createAdminClient();
+  const received = await receiveUpload(admin, input.file, { target: "slip", userId: input.userId });
+  if (!received.ok) {
+    const error = received.problem === "too-large" ? "too-large" : received.problem === "upload-missing" ? "upload-failed" : "invalid-file";
+    return fail(error, received.message);
+  }
+  const file = received.file;
+  // A direct upload that is not used below is deleted, so no object is left without a `files` row.
+  const refuse = async (error: StorePaymentSlipError, message?: string) => {
+    await received.discard();
+    return fail(error, message);
+  };
 
   let existing: ExistingPayment | null = null;
   if (input.existingPaymentId) {
@@ -154,9 +163,9 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
     } else {
       existing = (data as ExistingPayment | null) ?? null;
     }
-    if (!existing) return fail("db-failed");
+    if (!existing) return refuse("db-failed");
     if (existing.status === "approved" || existing.status === "refunded") {
-      return fail("db-failed", "รายการนี้ชำระเรียบร้อยแล้ว");
+      return refuse("db-failed", "รายการนี้ชำระเรียบร้อยแล้ว");
     }
   }
 
@@ -170,11 +179,10 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
   if (sameFileError) logDbError("payment_records.same_sha256", sameFileError);
   const duplicates = checkFileDuplicates((sameFile ?? []) as Array<{ id: string; status: string }>, existing?.id);
   if (duplicates.blocked) {
-    return fail("duplicate-slip", "สลิปนี้ใช้ชำระรายการอื่นที่อนุมัติแล้ว ใช้สลิปของการโอนครั้งนี้");
+    return refuse("duplicate-slip", "สลิปนี้ใช้ชำระรายการอื่นที่อนุมัติแล้ว ใช้สลิปของการโอนครั้งนี้");
   }
 
-  const storedResult = await storeInspectedFile(admin, file, {
-    bucket: PAYMENT_PROOF_BUCKET,
+  const storedResult = await received.store({
     category: PAYMENT_PROOF_CATEGORY,
     clubId: input.clubId,
     pathCategory: input.purpose,

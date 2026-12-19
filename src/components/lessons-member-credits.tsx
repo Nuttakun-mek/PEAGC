@@ -2,6 +2,7 @@ import { AlertTriangle } from "lucide-react";
 
 import { requestLessonPackage, uploadLessonPackageSlip } from "@/app/member/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
+import { LessonsMemberCancelOrder, LessonsMemberCreditHistory } from "@/components/lessons-member-credit-history";
 import { PaymentSlipInput } from "@/components/payment-slip-input";
 import { PromptPayPaymentCard } from "@/components/promptpay-payment-card";
 import { SubmitButton } from "@/components/submit-button";
@@ -9,6 +10,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { formatBaht, formatFee, formatThaiDate } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
+import { type CreditHistoryRow, canCancelPackageOrder, creditHistoryByEnrollment } from "@/lib/lessons/credit-history";
 import { creditSummary, expiryLabel, expiryWarnings } from "@/lib/lessons/credits";
 import { formatCredits, lessonEnrollmentStatusLabels } from "@/lib/lessons/labels";
 import type { LessonEnrollmentBalance, LessonPackage } from "@/lib/lessons/types";
@@ -17,7 +19,7 @@ import type { PaymentSettings } from "@/lib/payments/settings";
 const UploadIcon = appIcons.upload;
 const PaymentsIcon = appIcons.payments;
 
-type Payment = { amount: number; id: string; status: string };
+type Payment = { amount: number; hasSlip?: boolean; id: string; status: string };
 
 function scopeText(programId: string | null, courseNames: Record<string, string>) {
   return programId ? `เฉพาะคอร์ส ${courseNames[programId] ?? "ที่กำหนด"}` : "ใช้ได้ทุกคอร์ส";
@@ -31,6 +33,7 @@ export async function LessonsMemberCredits({
   courseNames,
   demo,
   enrollments,
+  history = [],
   now,
   packages,
   paymentSettings,
@@ -40,6 +43,8 @@ export async function LessonsMemberCredits({
   courseNames: Record<string, string>;
   demo: boolean;
   enrollments: LessonEnrollmentBalance[];
+  /** lesson_credit_txns of the member (ประวัติเครดิต per package) */
+  history?: CreditHistoryRow[];
   now: number;
   packages: LessonPackage[];
   paymentSettings: PaymentSettings | null;
@@ -53,6 +58,7 @@ export async function LessonsMemberCredits({
   const pending = enrollments.filter((item) => item.status === "pending_payment");
   const past = enrollments.filter((item) => !active.includes(item) && !pending.includes(item));
   const validDays = new Map(packages.map((item) => [item.id, item.valid_days]));
+  const historyBy = creditHistoryByEnrollment(history);
 
   return (
     <div className="grid gap-4">
@@ -102,6 +108,7 @@ export async function LessonsMemberCredits({
                 <p className={`mt-2 text-sm ${warned.has(item.enrollment_id) ? "font-medium text-warning" : "text-ink-muted"}`}>
                   {expiryLabel(item.expires_at, now, warningDays)}
                 </p>
+                <LessonsMemberCreditHistory entries={historyBy.get(item.enrollment_id)} />
               </li>
             );
           })}
@@ -160,7 +167,7 @@ export async function LessonsMemberCredits({
                     />
                     <form action={uploadLessonPackageSlip} className="mt-3 grid gap-3 sm:grid-cols-2 sm:items-start">
                       <input name="enrollmentId" type="hidden" value={item.enrollment_id} />
-                      <PaymentSlipInput disabled={demo} name="slip" required />
+                      <PaymentSlipInput disabled={demo} name="slip" purpose="lesson_package" required />
                       <div>
                         <label className={fieldLabel} htmlFor={`lesson-slip-at-${item.enrollment_id}`}>
                           วันและเวลาที่โอน
@@ -184,6 +191,9 @@ export async function LessonsMemberCredits({
                     </form>
                   </>
                 )}
+                {canCancelPackageOrder(item.status, payment ? { hasSlip: Boolean(payment.hasSlip), status: payment.status } : null) ? (
+                  <LessonsMemberCancelOrder demo={demo} enrollmentId={item.enrollment_id} packageName={item.package_name} price={Number(item.price)} />
+                ) : null}
               </section>
             );
           })}
@@ -193,7 +203,7 @@ export async function LessonsMemberCredits({
       {past.length ? (
         <details className="rounded-lg border border-line px-4 py-3">
           <summary className="flex min-h-11 cursor-pointer items-center text-base font-semibold text-brand-600">
-            แพ็กเกจที่ใช้หมดหรือหมดอายุ ({past.length})
+            แพ็กเกจที่ใช้หมด หมดอายุ หรือยกเลิก ({past.length})
           </summary>
           <ul className="mt-2 divide-y divide-line">
             {past.map((item) => (
@@ -208,6 +218,11 @@ export async function LessonsMemberCredits({
                 <StatusBadge kind="enrollment" status={item.status === "active" ? "expired" : item.status}>
                   {item.status === "active" ? "ใช้ครบแล้ว" : lessonEnrollmentStatusLabels[item.status]}
                 </StatusBadge>
+                {historyBy.has(item.enrollment_id) ? (
+                  <div className="w-full">
+                    <LessonsMemberCreditHistory entries={historyBy.get(item.enrollment_id)} />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

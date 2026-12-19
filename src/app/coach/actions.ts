@@ -105,3 +105,55 @@ export async function addLessonCoachNote(formData: FormData) {
 
   redirect(rosterUrl(formData, "status=note-saved", bookingId));
 }
+
+// ---------- leave / swap requests (lesson_coach_requests, migration 20261126090000) ----------
+
+/** Where a request form sends the coach back: the round, or the request list on /coach. */
+function requestUrl(formData: FormData, query: string) {
+  const slotId = getString(formData, "slotId");
+  if (getString(formData, "from") === "list" || !UUID.test(slotId)) return `/coach?${query}#requests`;
+  return `/coach/slots/${slotId}?${query}#coach-request`;
+}
+
+/** "ขอลา" (reason required) or "ขอให้ผู้สอนคนอื่นสอนแทน" (other coach required); staff approve later. */
+export async function requestCoachChange(formData: FormData) {
+  const slotId = getString(formData, "slotId");
+  const kind = getString(formData, "kind");
+  const targetCoachId = getString(formData, "targetCoachId");
+  const reason = getString(formData, "reason");
+
+  if (!UUID.test(slotId)) redirect("/coach?error=failed");
+  if (kind !== "leave" && kind !== "swap") redirect(requestUrl(formData, "error=INVALID_KIND"));
+  if (kind === "swap" && !UUID.test(targetCoachId)) redirect(requestUrl(formData, "error=COACH_REQUIRED"));
+  if (kind === "leave" && !reason) redirect(requestUrl(formData, "error=NOTE_REQUIRED"));
+  if (reason.length > 500) redirect(requestUrl(formData, "error=TEXT_TOO_LONG"));
+
+  const supabase = await requireSignedIn(formData);
+  const { error } = await supabase.rpc("request_lesson_coach_change", {
+    p_kind: kind,
+    p_reason: reason || null,
+    p_slot_id: slotId,
+    p_target_coach_id: kind === "swap" ? targetCoachId : null,
+  });
+
+  if (error) {
+    redirect(requestUrl(formData, errorQuery(error)));
+  }
+
+  redirect(requestUrl(formData, "status=coach-request-sent"));
+}
+
+/** The coach takes back a request that is still waiting. */
+export async function cancelCoachRequest(formData: FormData) {
+  const requestId = getString(formData, "requestId");
+  if (!UUID.test(requestId)) redirect(requestUrl(formData, "error=NO_REQUEST"));
+
+  const supabase = await requireSignedIn(formData);
+  const { error } = await supabase.rpc("cancel_lesson_coach_request", { p_request_id: requestId });
+
+  if (error) {
+    redirect(requestUrl(formData, errorQuery(error)));
+  }
+
+  redirect(requestUrl(formData, "status=coach-request-cancelled"));
+}

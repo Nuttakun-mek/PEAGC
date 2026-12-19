@@ -34,9 +34,19 @@ export function sha256Hex(bytes: Uint8Array) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+export type InspectOptions = {
+  allowed?: readonly FileKind[];
+  /**
+   * Extension the file was announced with (a direct upload's object path ends in it). A file whose
+   * real type differs, e.g. a PNG sent as ".pdf", is refused as "unsupported".
+   */
+  expectedExt?: string;
+  maxBytes?: number;
+};
+
 export function inspectBytes(
   bytes: Uint8Array,
-  { allowed = ["jpeg", "png", "webp", "pdf"], maxBytes = MAX_UPLOAD_BYTES }: { allowed?: readonly FileKind[]; maxBytes?: number } = {},
+  { allowed = ["jpeg", "png", "webp", "pdf"], expectedExt, maxBytes = MAX_UPLOAD_BYTES }: InspectOptions = {},
 ): InspectResult {
   const fail = (problem: UploadProblem): InspectResult => ({ message: uploadProblemMessages[problem], ok: false, problem });
   if (!bytes.length) return fail("empty");
@@ -45,6 +55,7 @@ export function inspectBytes(
   const sniffed = sniffFileType(bytes);
   if (!sniffed.ok) return fail(sniffed.reason);
   if (!allowed.includes(sniffed.type.kind)) return fail("unsupported");
+  if (expectedExt !== undefined && expectedExt.toLowerCase() !== sniffed.type.ext) return fail("unsupported");
 
   return {
     file: {
@@ -59,7 +70,7 @@ export function inspectBytes(
 }
 
 /** Reads a FormData file and runs `inspectBytes`. Non-files and empty inputs are "empty". */
-export async function inspectUpload(file: unknown, options?: Parameters<typeof inspectBytes>[1]): Promise<InspectResult> {
+export async function inspectUpload(file: unknown, options?: InspectOptions): Promise<InspectResult> {
   if (!(file instanceof Blob) || file.size === 0) {
     return { message: uploadProblemMessages.empty, ok: false, problem: "empty" };
   }

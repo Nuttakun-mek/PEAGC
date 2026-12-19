@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, CircleOff } from "lucide-react";
+import { AlertTriangle, ChevronLeft, ChevronRight, CircleOff } from "lucide-react";
 
 import { closeLessonDay } from "@/app/admin/lessons/calendar-actions";
 import { LessonsAdminDialog } from "@/components/lessons-admin-dialog";
@@ -19,6 +19,7 @@ import {
   lessonsAdminHref,
 } from "@/lib/lessons/admin";
 import { type CalendarDay, type FillLevel, type SlotFill, buildMonth, buildWeek, slotFill, thaiMonthsShort } from "@/lib/lessons/calendar";
+import { type CoachFlag, coachRequestKindLabels } from "@/lib/lessons/coach-requests";
 import type { LessonClosure, LessonCoach, LessonVenue } from "@/lib/lessons/types";
 import type { StatusTone } from "@/lib/status";
 
@@ -70,6 +71,8 @@ export type CalendarProps = {
   allSlots?: AdminLessonSlot[];
   bypass: boolean;
   closures: LessonClosure[];
+  /** rounds with a pending coach leave / swap request or without a coach after a leave */
+  coachFlags?: Record<string, CoachFlag>;
   coaches: LessonCoach[];
   programs: AdminLessonProgram[];
   query: CalendarQuery;
@@ -83,14 +86,43 @@ function href(props: Pick<CalendarProps, "bypass" | "query">, patch: Partial<Cal
   return lessonsAdminHref({ ...props.query, slot: "", ...patch, bypass: props.bypass });
 }
 
+/** Coach line of a round: "ต้องหาผู้สอนแทน" (danger) after an approved leave, or the coach + a pending request. */
+function CoachLine({ flag, name }: { flag: CoachFlag | undefined; name: string | null | undefined }) {
+  if (flag?.state === "needs_coach") {
+    return (
+      <span className="flex items-center gap-1 truncate text-xs font-semibold text-danger">
+        <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+        ต้องหาผู้สอนแทน
+      </span>
+    );
+  }
+  return (
+    <>
+      <span className="block truncate text-xs text-ink-muted">{orUnset(name, "ไม่ระบุผู้สอน")}</span>
+      {flag?.state === "pending" ? (
+        <span className="flex items-center gap-1 truncate text-xs font-semibold text-warning">
+          <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+          {coachRequestKindLabels[flag.kind]} · รออนุมัติ
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function coachFlagText(flag: CoachFlag | undefined) {
+  if (!flag) return "";
+  return flag.state === "needs_coach" ? " ต้องหาผู้สอนแทน" : ` ผู้สอน${coachRequestKindLabels[flag.kind]} รออนุมัติ`;
+}
+
 function SlotCard({ props, slot }: { props: CalendarProps; slot: AdminLessonSlot & { fill: SlotFill } }) {
   const fill = slot.fill;
   const selected = props.query.slot === slot.id;
   const cancelled = slot.status === "cancelled";
+  const flag = cancelled ? undefined : props.coachFlags?.[slot.id];
   return (
     <Link
       aria-current={selected ? "true" : undefined}
-      aria-label={`${slot.title} ${formatTimeRange(slot.start_time, slot.end_time)} ${fill.label}${cancelled ? " ยกเลิกแล้ว" : ""}`}
+      aria-label={`${slot.title} ${formatTimeRange(slot.start_time, slot.end_time)} ${fill.label}${cancelled ? " ยกเลิกแล้ว" : ""}${coachFlagText(flag)}`}
       className={`block rounded-lg border px-3 py-2 text-left transition hover:border-brand-600 hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600 ${levelCard[fill.level]} ${selected ? "ring-2 ring-brand-600" : ""}`}
       href={href(props, { slot: slot.id })}
       scroll={false}
@@ -101,7 +133,7 @@ function SlotCard({ props, slot }: { props: CalendarProps; slot: AdminLessonSlot
       </span>
       <span className={`mt-0.5 block truncate text-sm font-medium ${cancelled ? "text-ink-subtle" : "text-ink"}`}>{slot.title}</span>
       {slot.program_name && slot.program_name !== slot.title ? <span className="block truncate text-xs text-ink-muted">{slot.program_name}</span> : null}
-      <span className="block truncate text-xs text-ink-muted">{orUnset(slot.coach_name, "ไม่ระบุผู้สอน")}</span>
+      <CoachLine flag={flag} name={slot.coach_name} />
       <span className="block truncate text-xs text-ink-muted">{orUnset(slot.venue, "ไม่ระบุสถานที่")}</span>
       <FillBar fill={fill} />
       <span className="mt-1 block text-xs tabular-nums text-ink-muted">{cancelled ? "ยกเลิกแล้ว" : slot.status === "draft" ? "ฉบับร่าง" : fill.label}</span>
@@ -410,12 +442,18 @@ export function LessonsAdminSlotList({ from, limit, props }: { from: string; lim
                 {props.slots.filter((slot) => slot.lesson_date === date).map((slot) => {
                   const fill = slotFill(slot);
                   const full = slot.status === "open" && fill.level === "full";
+                  const flag = slot.status === "cancelled" ? undefined : props.coachFlags?.[slot.id];
                   return (
                     <li className="grid gap-2 px-5 py-3 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,0.8fr)_minmax(0,1fr)_6rem] lg:items-center lg:gap-4" key={slot.id}>
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <p className="font-semibold text-ink">{slot.title}</p>
                           <StatusBadge kind="lesson" status={full ? "full" : slot.status}>{full ? "เต็มแล้ว" : (lessonSlotStatusLabels[slot.status] ?? slot.status)}</StatusBadge>
+                          {flag ? (
+                            <StatusBadge tone={flag.state === "needs_coach" ? "danger" : "warning"}>
+                              {flag.state === "needs_coach" ? "ต้องหาผู้สอนแทน" : `${coachRequestKindLabels[flag.kind]} · รออนุมัติ`}
+                            </StatusBadge>
+                          ) : null}
                         </div>
                         <p className="mt-0.5 text-sm text-ink-muted">
                           {orUnset(slot.program_name)} · {orUnset(slot.coach_name, "ไม่ระบุผู้สอน")} · {orUnset(slot.venue, "ไม่ระบุสถานที่")}

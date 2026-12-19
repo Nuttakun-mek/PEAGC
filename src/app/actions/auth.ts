@@ -1,11 +1,14 @@
 "use server";
 
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { isAuthRateLimited, signInErrorStatus, signUpStatus } from "@/lib/auth/auth-status";
 import { resolvePostLoginPath } from "@/lib/auth/post-login";
-
+import { publicOrigin } from "@/lib/auth/recovery";
 import { hasSupabasePublicConfig, isGoogleAuthEnabled } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
+import { normalizeEmail } from "@/lib/validation";
 
 function getSafeRedirectPath(value: FormDataEntryValue | null) {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
@@ -17,6 +20,17 @@ function getSafeRedirectPath(value: FormDataEntryValue | null) {
 
 function getAppOrigin() {
   return (process.env.NEXT_PUBLIC_APP_URL ?? "http://127.0.0.1:3555").replace(/\/$/, "");
+}
+
+/**
+ * Where the confirmation e-mail sends the new member. `flow=signup` lets /auth/confirm tell a
+ * confirmed address apart from a failed link when the session cannot be opened in that browser.
+ * The origin must be listed under Supabase Auth → URL Configuration → Redirect URLs.
+ */
+async function signupConfirmRedirect() {
+  const headerList = await headers();
+  const origin = publicOrigin(headerList.get("x-forwarded-host") ?? headerList.get("host"), headerList.get("x-forwarded-proto"));
+  return `${origin}/auth/confirm?flow=signup&next=${encodeURIComponent("/profile")}`;
 }
 
 export async function signUpWithPassword(formData: FormData) {
@@ -45,22 +59,55 @@ export async function signUpWithPassword(formData: FormData) {
     email,
     password,
     options: {
-      emailRedirectTo: `${getAppOrigin()}/auth/confirm?next=/profile`,
+      emailRedirectTo: await signupConfirmRedirect(),
     },
   });
 
-  if (error || !data.user) {
-    const reason = error?.message.toLowerCase().includes("already")
-      ? "email-in-use"
-      : "signup-failed";
-    redirect(`/login?mode=signup&error=${reason}`);
+  if (error) {
+    console.error("[auth] sign-up failed:", error.status, error.code, error.message);
   }
 
-  if (!data.session) {
-    redirect("/login?mode=signin&registered=1");
+  const status = signUpStatus(data, error);
+
+  if (status === "signed-in") {
+    redirect("/profile?status=account-created");
   }
 
-  redirect("/profile?status=account-created");
+  if (status === "confirm-email") {
+    // The project requires a confirmed address: signing in before opening the e-mail link fails.
+    redirect("/login?mode=signin&confirm=sent");
+  }
+
+  redirect(`/login?mode=signup&error=${status}`);
+}
+
+/** Sends the sign-up confirmation link again. The answer is the same whether or not the address has an account. */
+export async function resendSignupConfirmation(formData: FormData) {
+  const email = normalizeEmail(String(formData.get("email") ?? ""));
+
+  if (!email.ok || !email.value) {
+    redirect("/login?error=invalid-email&resend=1");
+  }
+
+  if (!hasSupabasePublicConfig()) {
+    redirect("/login?error=missing-config");
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: email.value,
+    options: { emailRedirectTo: await signupConfirmRedirect() },
+  });
+
+  if (error) {
+    console.error("[auth] confirmation resend failed:", error.status, error.code, error.message);
+    if (isAuthRateLimited(error)) {
+      redirect("/login?error=rate-limited&resend=1");
+    }
+  }
+
+  redirect("/login?confirm=resent");
 }
 
 export async function signInWithPassword(formData: FormData) {
@@ -81,7 +128,8 @@ export async function signInWithPassword(formData: FormData) {
 
   if (error || !data.user) {
     console.error("[auth] sign-in failed:", error?.status, error?.code, error?.message);
-    redirect(`/login?error=invalid-credentials&next=${encodeURIComponent(next)}`);
+    // An unconfirmed address is not a wrong password: say so and offer a new confirmation link.
+    redirect(`/login?error=${signInErrorStatus(error)}&next=${encodeURIComponent(next)}`);
   }
 
   // Resolve the landing page here instead of bouncing through /auth/complete:

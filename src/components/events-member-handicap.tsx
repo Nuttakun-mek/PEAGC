@@ -6,7 +6,7 @@ import { buttonClass, fieldHint, fieldInputClass, fieldLabel } from "@/component
 import { formatThaiDate } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { loadClubHandicaps } from "@/lib/scoring/club-handicap";
-import { MIN_ROUNDS_FOR_INDEX, formatHandicap } from "@/lib/scoring/handicap";
+import { type ClubHandicap, MIN_ROUNDS_FOR_INDEX, formatHandicap } from "@/lib/scoring/handicap";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logDbError } from "@/lib/supabase/errors";
 
@@ -25,7 +25,13 @@ export async function EventsMemberHandicap({
   manualHandicap: number | null | undefined;
   memberId: string | null | undefined;
 }) {
-  let club: { index: number | null; rounds: number } = { index: 12.4, rounds: 9 };
+  let club: Pick<ClubHandicap, "calculated" | "cap" | "differentials" | "index" | "rounds"> = {
+    calculated: 12.4,
+    cap: null,
+    differentials: [],
+    index: 12.4,
+    rounds: 9,
+  };
   let official: number | null = 10.8;
   let officialUpdated: string | null = "2026-10-01T03:00:00Z";
 
@@ -45,11 +51,16 @@ export async function EventsMemberHandicap({
     officialUpdated = data?.official_handicap_updated_at ?? null;
     // Scoped to this member's own id, already resolved from the session by the page.
     const handicaps = await loadClubHandicaps(admin, clubId, [{ id: memberId, manual: manualHandicap ?? null }]);
-    club = handicaps.get(memberId) ?? { index: null, rounds: 0 };
+    club = handicaps.get(memberId) ?? { calculated: null, cap: null, differentials: [], index: null, rounds: 0 };
   }
 
   const SaveIcon = appIcons.save;
   const missing = Math.max(0, MIN_ROUNDS_FOR_INDEX - club.rounds);
+  const reduction = club.differentials.find((row) => row.exceptional)?.exceptional ?? 0;
+  const notes = [
+    club.cap && club.calculated !== null ? `ถูกจำกัดการเพิ่ม (คิดได้ ${formatHandicap(club.calculated)})` : null,
+    reduction ? `มีรอบที่ตีดีผิดปกติ หัก ${Math.abs(reduction).toFixed(1)}` : null,
+  ].filter(Boolean);
 
   return (
     <section aria-labelledby="handicap-title" className="mt-6">
@@ -63,7 +74,7 @@ export async function EventsMemberHandicap({
             </span>
             <span className="mt-0.5 block text-sm text-ink-muted">
               {club.index !== null
-                ? `คิดจาก ${club.rounds} รอบที่ยืนยันแล้ว (8 รอบดีที่สุดจาก 20 รอบล่าสุด)`
+                ? `คิดจาก ${club.rounds} รอบที่ยืนยันแล้ว (8 รอบดีที่สุดจาก 20 รอบล่าสุด)${notes.length ? ` · ${notes.join(" · ")}` : ""}`
                 : `ค่าที่ชมรมตั้งไว้ · ต้องมีรอบที่นับได้อีก ${missing} รอบจึงคิดจากสกอร์`}
             </span>
           </dd>

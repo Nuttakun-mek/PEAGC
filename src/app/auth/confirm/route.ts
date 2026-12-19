@@ -45,6 +45,13 @@ export async function GET(request: NextRequest) {
   }
 
   if (!userId) {
+    // Supabase confirms the address before it hands out `code`; exchanging it only fails here when
+    // the link is opened in another browser than the one that signed up (e.g. the phone's mail
+    // app) or opened twice. The address is confirmed, so ask for a normal sign-in instead of an error.
+    if (code && requestUrl.searchParams.get("flow") === "signup") {
+      return NextResponse.redirect(new URL("/login?confirm=done", requestUrl.origin));
+    }
+
     return NextResponse.redirect(
       new URL(isPasswordReset ? "/login?error=reset-link-invalid" : "/login?error=confirm-failed", requestUrl.origin),
     );

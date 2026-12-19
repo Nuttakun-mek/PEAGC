@@ -1,6 +1,8 @@
 "use server";
 
 import { recordAudit } from "@/lib/audit";
+import { runApplicantMatching } from "@/lib/lessons/applicant-links";
+import { parseMemberCode } from "@/lib/membership/member-code";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { failureStatus, logDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
@@ -33,10 +35,6 @@ function getDateOrNull(formData: FormData, key: string) {
   return value || null;
 }
 
-function normalizeMemberCode(value: string) {
-  return value.trim().toUpperCase();
-}
-
 /**
  * Member number for a save. A typed code is validated; a blank field keeps the member's
  * current number (editing used to hand out a brand-new number when the field was empty) and
@@ -48,14 +46,14 @@ async function resolveMemberCode(
   requestedCode: string,
   currentCode?: string | null,
 ) {
-  const normalized = normalizeMemberCode(requestedCode);
-
-  if (normalized) {
-    if (!/^PEAGC-\d{4,}$/.test(normalized)) {
-      return { code: null, error: "member-code-invalid" } as const;
-    }
-
-    return { code: normalized, error: null } as const;
+  // "100", "0100" and "PEAGC-0100" all mean PEAGC-0100; a reserved number may be used (the
+  // database then removes the reservation).
+  const parsed = parseMemberCode(requestedCode);
+  if (!parsed.ok) {
+    return { code: null, error: "member-code-invalid" } as const;
+  }
+  if (parsed.code) {
+    return { code: parsed.code, error: null } as const;
   }
 
   if (currentCode) {
@@ -438,6 +436,9 @@ export async function approveMember(formData: FormData) {
     });
   }
 
+  // Link lesson applications made before this person was a member (never blocks the approval).
+  await runApplicantMatching(memberId, userId);
+
   redirectMembers("approved", memberId);
 }
 
@@ -641,6 +642,7 @@ export async function bulkApproveMembers(formData: FormData) {
       subject: "อนุมัติสมาชิกเรียบร้อยแล้ว",
       updated_by: userId,
     });
+    await runApplicantMatching(before.id, userId);
   }
 
   redirectMembers(approved ? "bulk-approved" : "bulk-approve-failed", undefined, "pending", {
@@ -829,4 +831,76 @@ export async function resolveDataRequest(formData: FormData) {
   });
 
   redirectMembers(decision === "archive" ? "data-request-archived" : "data-request-rejected");
+}
+
+/** Reserves a member number for a special member; automatic numbering skips it until it is used. */
+export async function reserveMemberCode(formData: FormData) {
+  const parsed = parseMemberCode(getString(formData, "memberCode"));
+  if (!parsed.ok || !parsed.code) {
+    redirectMembers("member-code-invalid", undefined, undefined, { panel: "reservations" });
+  }
+  const note = getString(formData, "note").slice(0, 200) || null;
+  const { clubId, supabase, userId } = await requireAdminClub();
+
+  const { data, error } = await supabase
+    .from("member_code_reservations")
+    .insert({ club_id: clubId, created_by: userId, member_code: parsed.code, note })
+    .select("id")
+    .single();
+  if (error) {
+    logDbError("member_code_reservations.insert", error);
+    // 23505 comes from the unique rule (already reserved) or the guard trigger (a member has it).
+    const status =
+      error.code === "23505"
+        ? error.message?.includes("used by a member")
+          ? "member-code-taken"
+          : "member-code-already-reserved"
+        : failureStatus("member-code-reserve-failed", error);
+    redirectMembers(status, undefined, undefined, { panel: "reservations" });
+  }
+
+  await recordAudit(supabase, {
+    action: "member_code.reserved",
+    actorUserId: userId,
+    after: { member_code: parsed.code, note },
+    clubId,
+    entityId: data?.id ?? null,
+    entityType: "member_code_reservations",
+    metadata: { source: "admin.members" },
+  });
+  redirectMembers("member-code-reserved", undefined, undefined, { panel: "reservations" });
+}
+
+/** Releases a reserved member number so automatic numbering may hand it out again. */
+export async function releaseMemberCode(formData: FormData) {
+  const reservationId = getString(formData, "reservationId");
+  if (!reservationId) {
+    redirectMembers("missing-required", undefined, undefined, { panel: "reservations" });
+  }
+  const { clubId, supabase, userId } = await requireAdminClub();
+
+  const { data: before } = await supabase
+    .from("member_code_reservations")
+    .select("id, member_code, note")
+    .eq("club_id", clubId)
+    .eq("id", reservationId)
+    .maybeSingle();
+  const { error } = await supabase.from("member_code_reservations").delete().eq("club_id", clubId).eq("id", reservationId);
+  if (error) {
+    logDbError("member_code_reservations.delete", error);
+    redirectMembers(failureStatus("member-code-release-failed", error), undefined, undefined, { panel: "reservations" });
+  }
+
+  if (before) {
+    await recordAudit(supabase, {
+      action: "member_code.released",
+      actorUserId: userId,
+      before,
+      clubId,
+      entityId: reservationId,
+      entityType: "member_code_reservations",
+      metadata: { source: "admin.members" },
+    });
+  }
+  redirectMembers("member-code-released", undefined, undefined, { panel: "reservations" });
 }

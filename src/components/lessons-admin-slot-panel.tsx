@@ -23,6 +23,8 @@ import type { LessonBookingStatus, LessonRosterRow } from "@/lib/lessons/types";
 export type SlotPanelProps = {
   bypass: boolean;
   closeHref: string;
+  /** coach leave / swap request of this round: badge next to the status, notice above the roster */
+  coachRequest?: { badge: React.ReactNode; notice: React.ReactNode } | null;
   coaches: PickerCoach[];
   cutoffHours: number;
   moveTargets: MoveTarget[];
@@ -227,6 +229,7 @@ export function LessonsAdminSlotPanel(props: SlotPanelProps) {
               <StatusBadge kind="lesson" status={slot.status === "open" && fill.level === "full" ? "full" : slot.status}>
                 {slot.status === "open" && fill.level === "full" ? "เต็มแล้ว" : (lessonSlotStatusLabels[slot.status] ?? slot.status)}
               </StatusBadge>
+              {props.coachRequest?.badge}
             </p>
           </div>
           <Link aria-label="ปิดแผง" className="-mr-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-ink-subtle transition hover:bg-neutral-bg hover:text-ink" href={props.closeHref} scroll={false}>
@@ -236,6 +239,7 @@ export function LessonsAdminSlotPanel(props: SlotPanelProps) {
       </header>
 
       <div className="grid gap-4 p-5">
+        {props.coachRequest?.notice}
         <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-xl border border-line bg-white p-4 text-sm">
           <dt className="text-ink-subtle">คอร์ส</dt>
           <dd className="text-ink">{orUnset(slot.program_name)}</dd>

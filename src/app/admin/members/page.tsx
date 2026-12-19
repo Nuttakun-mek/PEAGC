@@ -12,7 +12,11 @@ import {
   setMembershipExpiry,
   updateMember,
 } from "@/app/admin/members/actions";
-import { applyLifecycleFilter, applyMemberListFilters, memberListColumns, membersQuery } from "@/app/admin/members/member-query";
+import { applyLifecycleFilter, applyMemberListFilters, memberListColumns, membersQuery, withSponsors } from "@/app/admin/members/member-query";
+import { type MemberCodeReservation, MemberCodeReservations, RESERVED_CODES_LIST_ID } from "@/components/member-code-reservations";
+import { LessonApplicantQueue } from "@/components/lesson-applicant-queue";
+import { type ApplicantLink, loadApplicantQueue } from "@/lib/lessons/applicant-links";
+import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreatePanel } from "@/components/create-panel";
 import { MemberAvatar } from "@/components/member-avatar";
@@ -311,7 +315,17 @@ const statusMessages: Record<string, string> = {
   "lifecycle-suspend": "ระงับสิทธิ์สมาชิกแล้ว",
   "missing-required": "กรุณากรอกชื่อ-นามสกุล",
   "member-code-generate-failed": "ออกเลขสมาชิกถัดไปไม่สำเร็จ กรุณาลองใหม่ หรือกรอกเลขเอง",
-  "member-code-invalid": "เลขสมาชิกต้องเป็นรูปแบบ PEAGC-0001 หรือเว้นว่างเพื่อใช้เลขถัดไป",
+  "member-code-invalid": "เลขสมาชิกไม่ถูกต้อง พิมพ์ตัวเลข เช่น 100 หรือ PEAGC-0100 หรือเว้นว่างเพื่อใช้เลขถัดไป",
+  "member-code-reserved": "จองเลขสมาชิกแล้ว การออกเลขอัตโนมัติจะข้ามเลขนี้",
+  "applicant-linked": "ยืนยันการจับคู่ผู้สมัครเรียนกับสมาชิกแล้ว",
+  "applicant-rejected": "บันทึกว่าไม่ใช่คนเดียวกันแล้ว ระบบจะไม่เสนอคู่นี้อีก",
+  "applicant-not-open": "รายการนี้ถูกดำเนินการไปแล้ว",
+  "applicant-already-linked": "ใบสมัครเรียนนี้ผูกกับสมาชิกคนอื่นแล้ว",
+  "applicant-failed": "ดำเนินการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  "member-code-released": "ยกเลิกการจองเลขสมาชิกแล้ว",
+  "member-code-already-reserved": "เลขนี้ถูกจองไว้แล้ว",
+  "member-code-reserve-failed": "จองเลขสมาชิกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  "member-code-release-failed": "ยกเลิกการจองเลขสมาชิกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
   "member-code-taken": "เลขสมาชิกนี้ถูกใช้แล้ว (รวมสมาชิกที่ลบแล้ว) กรุณาใช้เลขอื่น หรือเว้นว่างเพื่อใช้เลขถัดไป",
   "update-failed": "แก้ไขสมาชิกไม่สำเร็จ",
   updated: "บันทึกการแก้ไขแล้ว",
@@ -324,6 +338,10 @@ const statusMessages: Record<string, string> = {
 /** Banner tone for this page's own keys (the shared helper guesses from the wording). */
 const successKeys = new Set([
   "bulk-approved",
+  "member-code-reserved",
+  "member-code-released",
+  "applicant-linked",
+  "applicant-rejected",
   "data-request-archived",
   "data-request-rejected",
   "expiry-saved",
@@ -434,9 +452,10 @@ function MemberForm({
             className={`${fieldInput} uppercase`}
             defaultValue={member?.member_code ?? ""}
             disabled={disabled}
-            data-invalid-message="เลขสมาชิกต้องเป็นรูปแบบ PEAGC-0001 (ตัวเลขอย่างน้อย 4 หลัก) หรือเว้นว่างเพื่อใช้เลขถัดไป"
+            data-invalid-message="พิมพ์เลขสมาชิก เช่น 100 หรือ PEAGC-0100 หรือเว้นว่างเพื่อใช้เลขถัดไป"
+            list={RESERVED_CODES_LIST_ID}
             name="memberCode"
-            pattern="[Pp][Ee][Aa][Gg][Cc]-[0-9]{4,}"
+            pattern={MEMBER_CODE_INPUT_PATTERN}
             placeholder={nextMemberCode ? `เว้นว่าง = ${nextMemberCode}` : "เว้นว่าง = เลขถัดไป"}
           />
           <span className={fieldHint}>
@@ -736,6 +755,9 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   let counts: Partial<Record<MemberLifecycle | "all", number>> = {};
   let leftDirectoryMembers: MemberRow[] = [];
   let dataRequests: DataRequest[] = [];
+  let reservations: MemberCodeReservation[] = [];
+  let applicantQueue: ApplicantLink[] = [];
+  let reservationsAvailable = true;
   let pinnedMember: MemberRow | null = null;
   let nextMemberCode: string | null = "PEAGC-0007";
   let settings: MembershipSettings = { ...defaultMembershipSettings };
@@ -765,6 +787,21 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         member_id: "sample-5",
         members: { full_name: "ประเสริฐ ตีไกล", member_code: "PEAGC-0005" },
         note: "ย้ายไปทำงานต่างประเทศ",
+      },
+    ];
+    reservations = [{ created_at: `${addDays(today, -5)}T03:00:00Z`, id: "res-1", member_code: "PEAGC-0009", note: "สำรองสำหรับประธานชมรม" }];
+    applicantQueue = [
+      {
+        applicant: { booked_at: `${addDays(today, -20)}T03:00:00Z`, cohort_title: "โครงการกอล์ฟคนละครึ่ง รุ่น 1", emp_id: "497902", first_name: "ประเสริฐ", last_name: "ตีไกล", nickname: "เสริฐ", phone: "0891112222", session_count: 10 },
+        checks: { association_no: false, employee_code: true, name: true, phone: false },
+        created_at: `${today}T02:00:00Z`,
+        decided_at: null,
+        id: "sample-applicant",
+        member_id: "sample-5",
+        members: { full_name: "ประเสริฐ ตีไกล", member_code: "PEAGC-0105" },
+        method: "staff_confirmed",
+        note: null,
+        status: "suggested",
       },
     ];
   } else if (access.clubId) {
@@ -821,7 +858,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
 
     memberTypes = (typeResult.data ?? []) as MemberType[];
     nextMemberCode = typeof nextCodeResult.data === "string" ? nextCodeResult.data : null;
-    members = ((listResult.data ?? []) as RawMemberRow[]).map(normalizeRow);
+    members = (await withSponsors(supabase, clubId, (listResult.data ?? []) as RawMemberRow[])).map(normalizeRow);
     totalCount = listResult.count ?? members.length;
     leftDirectoryMembers = ((leftResult.data ?? []) as RawMemberRow[]).map(normalizeRow);
     dataRequests = ((requestResult.data ?? []) as Array<Omit<DataRequest, "members"> & { members: Sponsor | Sponsor[] | null }>).map((row) => ({
@@ -830,12 +867,27 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     }));
     counts = Object.fromEntries(cardKeys.map((key, index) => [key, countResults[index]?.count ?? 0]));
 
+    // Reserved member numbers (table from migration 20261219090000; missing until it is applied).
+    const reservationResult = await supabase
+      .from("member_code_reservations")
+      .select("id, member_code, note, created_at")
+      .eq("club_id", clubId)
+      .order("member_code", { ascending: true })
+      .limit(200);
+    if (reservationResult.error) {
+      reservationsAvailable = classifyDbError(reservationResult.error) !== "schema-outdated";
+      if (reservationsAvailable) logDbError("admin.members reservations", reservationResult.error);
+    }
+    reservations = (reservationResult.data ?? []) as MemberCodeReservation[];
+    // Lesson applications that partly match a new member (migration 20261219100000).
+    applicantQueue = (await loadApplicantQueue(supabase, clubId)).rows;
+
     // The member just saved (or opened from the detail page) may not be on this page of the list.
     if (params.member && !members.some((member) => member.id === params.member) && /^[0-9a-f-]{36}$/i.test(params.member)) {
       const { data } = await membersQuery(supabase, clubId, schemaReady ? memberListColumns.current : memberListColumns.legacy)
         .eq("id", params.member)
         .range(0, 0);
-      const row = (data ?? [])[0] as RawMemberRow | undefined;
+      const [row] = await withSponsors(supabase, clubId, ((data ?? []) as RawMemberRow[]).slice(0, 1));
       pinnedMember = row ? normalizeRow(row) : null;
     }
   }
@@ -945,9 +997,10 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
                 className={`${fieldInputClass("sm")} uppercase`}
                 defaultValue={member.member_code ?? ""}
                 disabled={access.isBypass}
-                data-invalid-message="เลขสมาชิกต้องเป็นรูปแบบ PEAGC-0001 หรือเว้นว่างเพื่อใช้เลขถัดไป"
+                data-invalid-message="พิมพ์เลขสมาชิก เช่น 100 หรือ PEAGC-0100 หรือเว้นว่างเพื่อใช้เลขถัดไป"
+                list={RESERVED_CODES_LIST_ID}
                 name="memberCode"
-                pattern="[Pp][Ee][Aa][Gg][Cc]-[0-9]{4,}"
+                pattern={MEMBER_CODE_INPUT_PATTERN}
                 placeholder={nextMemberCode ? `เว้นว่าง = ${nextMemberCode}` : "เว้นว่าง = เลขถัดไป"}
               />
             </label>
@@ -1257,6 +1310,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
           </section>
         ) : null}
 
+        <LessonApplicantQueue disabled={access.isBypass} rows={applicantQueue} suffix={access.isBypass ? "?bypass=admin" : ""} />
+
         {leftDirectoryMembers.length ? (
           <section aria-labelledby="left-directory-title" className="mt-6 rounded-xl border border-warning/25 bg-warning-bg p-5">
             <div className="flex items-start gap-3">
@@ -1294,7 +1349,9 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         ) : null}
 
         <CreatePanel
-          defaultOpen={Boolean(params.status && !params.member && toneForStatus(params.status) === "error" && !params.status.startsWith("bulk"))}
+          defaultOpen={Boolean(
+            params.status && !params.member && params.panel !== "reservations" && toneForStatus(params.status) === "error" && !params.status.startsWith("bulk"),
+          )}
           hint={nextMemberCode ? `เลขสมาชิกถัดไป ${nextMemberCode}` : undefined}
           title="เพิ่มสมาชิกใหม่"
         >
@@ -1306,6 +1363,13 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
             nextMemberCode={nextMemberCode}
           />
         </CreatePanel>
+
+        <MemberCodeReservations
+          available={reservationsAvailable}
+          defaultOpen={params.panel === "reservations"}
+          disabled={access.isBypass}
+          reservations={reservations}
+        />
 
         {pinnedMember ? (
           <section aria-label="สมาชิกที่กำลังแก้ไข" className="mt-6 rounded-xl border border-brand-600/30 bg-white shadow-card">

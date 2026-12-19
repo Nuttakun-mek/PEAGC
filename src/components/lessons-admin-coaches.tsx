@@ -1,4 +1,6 @@
 
+import Link from "next/link";
+
 import {
   archiveLessonCoach,
   archiveLessonVenue,
@@ -151,6 +153,7 @@ function VenueForm({ disabled, venue }: { disabled: boolean; venue?: LessonVenue
 export function LessonsAdminCoaches(props: CoachesProps) {
   const EditIcon = appIcons.edit;
   const DeleteIcon = appIcons.delete;
+  const CheckInIcon = appIcons.checkIn;
   if (!props.v2) {
     return (
       <section className={`mt-6 p-5 ${cardFlat}`}>
@@ -257,6 +260,15 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                   </span>
                 </summary>
                 <div className="grid gap-3 border-t border-line bg-canvas/60 px-5 py-4">
+                  <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-white p-4">
+                    <p className="min-w-0 flex-1 text-sm text-ink-muted">
+                      QR เช็กชื่อประจำสถานที่ พิมพ์ติดไว้ที่จุดลงทะเบียนครั้งเดียว ผู้เรียนสแกนแล้วเช็กชื่อรอบที่จองไว้ที่นี่ได้ทุกรอบ
+                    </p>
+                    <Link className={buttonClass("secondary", "sm")} href={`/admin/lessons/venues/${venue.id}/qr${props.bypass ? "?bypass=admin" : ""}`}>
+                      <CheckInIcon className="size-4" aria-hidden="true" />
+                      QR เช็กชื่อ
+                    </Link>
+                  </div>
                   <div className="rounded-lg border border-line bg-white p-4">
                     <VenueForm disabled={props.bypass} venue={venue} />
                   </div>

@@ -8,7 +8,7 @@ import { fieldHint, fieldLabel } from "@/components/ui/styles";
 type ApplicantType = "staff" | "external";
 
 const options: { hint: string; label: string; value: ApplicantType }[] = [
-  { hint: "มีรหัสพนักงาน", label: "พนักงาน กฟภ.", value: "staff" },
+  { hint: "ใช้รหัสพนักงาน", label: "พนักงาน กฟภ.", value: "staff" },
   { hint: "มีสมาชิกรับรอง", label: "บุคคลภายนอก", value: "external" },
 ];
 
@@ -40,10 +40,10 @@ export function MembershipApplicantFields({
   const [type, setType] = useState<ApplicantType>(defaultType);
 
   return (
-    <div className="grid content-start gap-4">
+    <div className="grid content-start gap-4 sm:grid-cols-2">
       <fieldset>
         <legend className={fieldLabel}>
-          สมัครในฐานะ<Required />
+          ประเภทผู้สมัคร<Required />
         </legend>
         <div className="mt-1.5 grid grid-cols-2 gap-2">
           {options.map((option) => {
@@ -90,7 +90,7 @@ export function MembershipApplicantFields({
             autoCapitalize="characters"
             autoComplete="off"
             className={`${inputClassName} uppercase`}
-            data-required-message="กรุณากรอกเลขสมาชิกของผู้รับรอง"
+            data-required-message="กรุณากรอกเลขสมาชิกผู้รับรอง"
             defaultValue={defaultSponsorCode ?? ""}
             disabled={disabled}
             maxLength={20}
@@ -99,7 +99,7 @@ export function MembershipApplicantFields({
             required
             spellCheck={false}
           />
-          <span className={fieldHint}>สมาชิกชมรมที่ใช้งานอยู่ 1 คนรับรองว่ารู้จักคุณ แล้วผู้ดูแลอนุมัติ</span>
+          <span className={fieldHint}>สมาชิกชมรมที่มีสถานะใช้งาน 1 ท่านเป็นผู้รับรอง และเจ้าหน้าที่จะพิจารณาอนุมัติ</span>
         </label>
       )}
     </div>

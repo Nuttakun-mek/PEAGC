@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { addDays, bangkokDate, lessonStartAt } from "@/lib/lessons/booking";
+import { type CreditHistoryRow, type RawCreditHistoryRow, creditHistoryColumns, toCreditHistoryRow } from "@/lib/lessons/credit-history";
 import {
   type BrowserSlot,
   type MemberBooking,
@@ -46,10 +47,12 @@ export const lessonMemberColumns =
 
 export type MemberPackage = LessonPackage & { programName: string | null };
 
-export type MemberLessonPayment = { amount: number; id: string; status: string };
+export type MemberLessonPayment = { amount: number; hasSlip: boolean; id: string; status: string };
 
 export type MemberLessonsData = {
   bookings: MemberBooking[];
+  /** ledger rows of the member's packages (ประวัติเครดิต), newest first */
+  creditHistory: CreditHistoryRow[];
   enrollments: LessonEnrollmentBalance[];
   notes: MemberCoachNote[];
   overview: MyLessonOverview | null;
@@ -239,7 +242,7 @@ export async function loadMemberLessons(
       .order("start_time", { ascending: true })
       .limit(300);
 
-  const [settingsResult, overviewResult, queueResult, bookingsResult, enrollmentsResult, slotsResult, packagesResult, notesResult, paymentsResult, unreadResult] =
+  const [settingsResult, overviewResult, queueResult, bookingsResult, enrollmentsResult, slotsResult, packagesResult, notesResult, paymentsResult, unreadResult, historyResult] =
     await Promise.all([
       withFallback<Record<string, unknown>>(
         "settings",
@@ -290,7 +293,7 @@ export async function loadMemberLessons(
         : Promise.resolve({ data: [], error: null }),
       supabase
         .from("payment_records")
-        .select("id, status, amount, reference_id, created_at")
+        .select("id, status, amount, reference_id, created_at, slip_file_id, slip_sha256")
         .eq("member_id", member.id)
         .eq("purpose", "lesson_package")
         .order("created_at", { ascending: false })
@@ -298,6 +301,10 @@ export async function loadMemberLessons(
       full
         ? supabase.from("member_notifications").select("id", { count: "exact", head: true }).eq("member_id", member.id).is("read_at", null)
         : Promise.resolve({ count: 0, data: null, error: null }),
+      // RLS: members read their own ledger rows (and the bookings / rounds behind them)
+      full
+        ? supabase.from("lesson_credit_txns").select(creditHistoryColumns).eq("member_id", member.id).order("created_at", { ascending: false }).limit(500)
+        : Promise.resolve({ data: [], error: null }),
     ]);
 
   const v2 = !overviewResult.error;
@@ -316,9 +323,12 @@ export async function loadMemberLessons(
   const enrollments = v2 && !enrollmentsResult.error ? ((enrollmentsResult.data ?? []) as LessonEnrollmentBalance[]) : [];
   const payments: Record<string, MemberLessonPayment> = {};
   if (v2 && !paymentsResult.error) {
-    for (const row of (paymentsResult.data ?? []) as Array<{ amount: number; id: string; reference_id: string | null; status: string }>) {
+    type PaymentRow = { amount: number; id: string; reference_id: string | null; slip_file_id?: string | null; slip_sha256?: string | null; status: string };
+    for (const row of (paymentsResult.data ?? []) as PaymentRow[]) {
       // newest first: keep the latest payment row per enrollment
-      if (row.reference_id && !payments[row.reference_id]) payments[row.reference_id] = { amount: Number(row.amount ?? 0), id: row.id, status: row.status };
+      if (row.reference_id && !payments[row.reference_id]) {
+        payments[row.reference_id] = { amount: Number(row.amount ?? 0), hasSlip: Boolean(row.slip_file_id || row.slip_sha256), id: row.id, status: row.status };
+      }
     }
   }
 
@@ -355,11 +365,15 @@ export async function loadMemberLessons(
       })
     : [];
 
+  if (historyResult.error && classifyDbError(historyResult.error) !== "schema-outdated") logDbError("member.lessons credit history", historyResult.error);
+  const creditHistory = v2 && !historyResult.error ? ((historyResult.data ?? []) as unknown as RawCreditHistoryRow[]).map(toCreditHistoryRow) : [];
+
   const pendingPayment = enrollments.some((item) => item.status === "pending_payment");
   const paymentSettings = full && pendingPayment ? await loadPaymentSettings(supabase, member.club_id) : null;
 
   return {
     bookings,
+    creditHistory,
     enrollments,
     notes,
     overview: v2 ? (overviewResult.data as MyLessonOverview) : null,
@@ -468,9 +482,16 @@ export function sampleMemberLessons(today: string = bangkokDate()): MemberLesson
     status,
   });
   const history = [past(sampleIdFor(1003), -5, "no_show"), past(sampleIdFor(1002), -9, "closed"), past(sampleIdFor(1001), -14, "attended")];
+  const roundOf = new Map([...current, ...history].map((item) => [item.id, { lesson_date: item.slot.date, start_time: item.slot.startTime, title: item.slot.title }]));
+  const trial = sample.enrollments[1];
+  const creditHistory: CreditHistoryRow[] = [
+    ...sample.txns.map((txn) => ({ ...txn, slot: txn.booking_id ? (roundOf.get(txn.booking_id) ?? null) : null })),
+    { booking_id: null, created_at: trial.starts_at ?? trial.created_at, delta: 1, enrollment_id: trial.enrollment_id, id: sampleIdFor(1901), note: trial.package_name, reason: "purchase" as const, slot: null },
+  ];
 
   return {
     bookings: sortBookings([...current, ...history]),
+    creditHistory,
     enrollments: sample.enrollments,
     notes: sample.coachNotes.map((note) => ({
       bookingId: note.booking_id,
@@ -484,7 +505,7 @@ export function sampleMemberLessons(today: string = bangkokDate()): MemberLesson
     // four open bookings allowed in the preview, so the book buttons show next to the three sample bookings
     overview: { ...sample.overview, max_active_bookings: 4 },
     packages: sample.packages.map((item) => ({ ...item, programName: programName(item.program_id) })),
-    payments: { [sample.enrollments[2].enrollment_id]: { amount: 1400, id: "sample-payment", status: "pending" } },
+    payments: { [sample.enrollments[2].enrollment_id]: { amount: 1400, hasSlip: false, id: "sample-payment", status: "pending" } },
     paymentSettings: {
       accountName: "ชมรมกอล์ฟ กฟภ.",
       autoVerify: false,

@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Check, Clock3, NotebookText, Ticket } from "lucide-react";
+import { ArrowLeft, Check, Clock3, History, NotebookText, Ticket } from "lucide-react";
 
 import { acknowledgeLessonAnnouncement } from "@/app/member/actions";
 import { LessonBookingCountdown } from "@/components/lesson-booking-countdown";
+import { LessonEntitlementHistory } from "@/components/lesson-entitlement-history";
 import { formatTimeRange } from "@/components/lesson-slot-table";
 import { LessonsMemberBookingCard } from "@/components/lessons-member-booking-card";
 import { LessonsMemberCredits, LessonsMemberPackages } from "@/components/lessons-member-credits";
@@ -18,6 +19,7 @@ import { resolveAccess } from "@/lib/auth/access";
 import { formatThaiDateShort, formatThaiDateTime } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { hasLessonAnnouncement, lessonStartAt, needsAnnouncementAck } from "@/lib/lessons/booking";
+import { type EntitlementEvent, loadEntitlementEvents } from "@/lib/lessons/applicant-links";
 import { isUpcomingStatus } from "@/lib/lessons/labels";
 import {
   type BookingEligibility,
@@ -83,6 +85,11 @@ const statusMessages: Record<string, { text: string; tone?: BannerTone }> = {
   "package-closed": { text: "แพ็กเกจนี้ปิดขายแล้ว" },
   "package-failed": { text: "สั่งซื้อไม่สำเร็จ ลองอีกครั้ง" },
   "package-limit": { text: "ใช้สิทธิ์แพ็กเกจนี้ครบแล้ว" },
+  "package-order-cancel-failed": { text: "ยกเลิกคำสั่งซื้อไม่สำเร็จ ลองอีกครั้ง" },
+  "package-order-cancelled": { text: "ยกเลิกคำสั่งซื้อแล้ว ไม่มีค่าใช้จ่าย", tone: "success" },
+  "package-order-closed": { text: "คำสั่งซื้อนี้ยกเลิกไม่ได้แล้ว (ชำระเงินหรือยกเลิกไปแล้ว)", tone: "warning" },
+  "package-order-has-slip": { text: "แนบสลิปไปแล้ว ยกเลิกเองไม่ได้ ติดต่อผู้ดูแลชมรม", tone: "warning" },
+  "package-order-in-review": { text: "ผู้ดูแลกำลังตรวจสลิป ยกเลิกเองไม่ได้ ติดต่อผู้ดูแลชมรม", tone: "warning" },
   "package-pending": { text: "แพ็กเกจนี้รอชำระเงินอยู่แล้ว โอนเงินแล้วแนบสลิปด้านล่าง" },
   "package-requested": { text: "สั่งซื้อแล้ว โอนเงินตามยอดแล้วแนบสลิปด้านล่าง", tone: "info" },
   "package-slip-approved": { text: "ตรวจสลิปผ่านแล้ว เครดิตเข้าแล้ว" },
@@ -120,6 +127,8 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
 
   let member: LessonMember;
   let data: MemberLessonsData | null = null;
+  // The member's own lesson-entitlement history (RLS: own rows only); shown when there is any.
+  let entitlementEvents: EntitlementEvent[] = [];
   let tabModules = { events: true, lessons: true, scores: true };
 
   if (demo) {
@@ -139,7 +148,10 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
     member = row as unknown as LessonMember;
     tabModules = await getClubModules(supabase, member.club_id);
     if (tabModules.lessons) {
-      data = await loadMemberLessons(supabase, member, { scope: "full" });
+      [data, { rows: entitlementEvents }] = await Promise.all([
+        loadMemberLessons(supabase, member, { scope: "full" }),
+        loadEntitlementEvents(supabase, member.id),
+      ]);
     }
   }
 
@@ -445,12 +457,25 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
               courseNames={courseNames}
               demo={demo}
               enrollments={data.enrollments}
+              history={data.creditHistory}
               now={now}
               packages={data.packages}
               paymentSettings={data.paymentSettings}
               payments={data.payments}
               warningDays={rules.credit_expiry_warning_days}
             />
+          </MemberSection>
+        ) : null}
+
+        {entitlementEvents.length ? (
+          <MemberSection
+            className="scroll-mt-4"
+            description="บันทึกทุกครั้งที่สิทธิ์การเรียนของท่านเปลี่ยน รวมถึงสิทธิ์จากการสมัครเรียนก่อนเป็นสมาชิก"
+            icon={History}
+            id="entitlements"
+            title="ประวัติสิทธิ์การเรียน"
+          >
+            <LessonEntitlementHistory events={entitlementEvents} />
           </MemberSection>
         ) : null}
 

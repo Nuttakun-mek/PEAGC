@@ -8,7 +8,8 @@ export const maxDuration = 60;
 
 /**
  * Daily lesson jobs (Vercel Cron, see vercel.json): expire waitlist offers, mark no-shows, expire
- * credits + warn before expiry, queue tomorrow's reminders. Every step is idempotent and runs as
+ * credits + warn before expiry, queue tomorrow's lesson reminders, and tomorrow's event reminders
+ * (it already runs at 18:00 Bangkok, the evening before). Every step is idempotent and runs as
  * the service role (the RPCs treat a call without a user as the system).
  */
 export async function GET(request: Request) {
@@ -26,9 +27,9 @@ export async function GET(request: Request) {
   }
 
   // Before the lessons v2 migration is applied every step fails with "function does not exist".
-  const schemaOutdated = result.steps.every(
-    (step) => !step.ok && classifyDbError({ code: step.code, message: step.error }) === "schema-outdated",
-  );
+  const schemaOutdated = result.steps
+    .filter((step) => !step.skipped)
+    .every((step) => !step.ok && classifyDbError({ code: step.code, message: step.error }) === "schema-outdated");
 
   return NextResponse.json(
     { ...result, ...(schemaOutdated ? { error: "schema-outdated" } : {}) },

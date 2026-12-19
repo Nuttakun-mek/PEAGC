@@ -4,11 +4,12 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import { addDays } from "@/lib/membership/lifecycle";
 import { type MemberListFilters, memberSearchExpression } from "@/lib/membership/member-list";
+import { logDbError } from "@/lib/supabase/errors";
 
 /** Columns of the admin member list. `legacy` = before the membership_points migration. */
 export const memberListColumns = {
   current:
-    "id, member_code, avatar_url, employee_code, employee_match_status, employee_match_detail, employee_directory_id, employee_directory(id, archived_at, employment_status, membership_status), department, affiliation, full_name, nickname, phone, line_id, email, organization, handicap, skill_level, status, joined_at, note, member_type_id, member_types(name), archived_at, updated_at, created_at, membership_expires_at, applicant_type, sponsor_member_id, status_reason, sponsor:members!members_sponsor_member_id_fkey(full_name, member_code)",
+    "id, member_code, avatar_url, employee_code, employee_match_status, employee_match_detail, employee_directory_id, employee_directory(id, archived_at, employment_status, membership_status), department, affiliation, full_name, nickname, phone, line_id, email, organization, handicap, skill_level, status, joined_at, note, member_type_id, member_types(name), archived_at, updated_at, created_at, membership_expires_at, applicant_type, sponsor_member_id, status_reason",
   legacy:
     "id, member_code, avatar_url, employee_code, employee_match_status, employee_match_detail, employee_directory_id, employee_directory(id, archived_at, employment_status, membership_status), department, affiliation, full_name, nickname, phone, line_id, email, organization, handicap, skill_level, status, joined_at, note, member_type_id, member_types(name), archived_at, updated_at, created_at",
 } as const;
@@ -109,4 +110,34 @@ export function applyMemberListFilters<T extends Builder<T>>(query: T, filters: 
       q = q.order("created_at", { ascending: false });
   }
   return q.order("id", { ascending: true });
+}
+
+export type SponsorInfo = { full_name: string; member_code: string | null };
+
+/**
+ * Adds each row's sponsor (name and member number), loaded by id. The list used to embed
+ * `sponsor:members!members_sponsor_member_id_fkey(...)`, but PostgREST cannot resolve that
+ * self-referencing relationship by its constraint name (PGRST200), which emptied the whole admin
+ * member list (pending applicants included) and its export.
+ */
+export async function withSponsors<T extends { sponsor_member_id?: string | null }>(
+  supabase: SupabaseClient,
+  clubId: string,
+  rows: T[],
+): Promise<Array<T & { sponsor: SponsorInfo | null }>> {
+  const ids = [...new Set(rows.map((row) => row.sponsor_member_id).filter((id): id is string => Boolean(id)))];
+  const byId = new Map<string, SponsorInfo>();
+  // Chunked so a full export does not build an over-long URL.
+  for (let index = 0; index < ids.length; index += 150) {
+    const { data, error } = await supabase
+      .from("members")
+      .select("id, full_name, member_code")
+      .eq("club_id", clubId)
+      .in("id", ids.slice(index, index + 150));
+    if (error) logDbError("admin.members sponsors", error);
+    for (const row of (data ?? []) as Array<{ full_name: string; id: string; member_code: string | null }>) {
+      byId.set(row.id, { full_name: row.full_name, member_code: row.member_code ?? null });
+    }
+  }
+  return rows.map((row) => ({ ...row, sponsor: (row.sponsor_member_id && byId.get(row.sponsor_member_id)) || null }));
 }

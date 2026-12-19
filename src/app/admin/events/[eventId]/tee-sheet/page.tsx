@@ -11,10 +11,12 @@ import { eventOperationRoles, getStaffClub } from "@/lib/auth/staff";
 import { UNSET, formatPhone, formatThaiDateLong, formatThaiTime } from "@/lib/display";
 import { selectWithOptional } from "@/lib/events/db";
 import { holdsSeat } from "@/lib/events/pairing";
+import { loadEventTees } from "@/lib/events/tees";
 import { loadClubHandicaps } from "@/lib/scoring/club-handicap";
 import { scoringRoles } from "@/lib/scoring/data";
-import { parseRules } from "@/lib/scoring/engine";
+import { parseRules, playerPlayingHandicap, usesDoublePeoria, usesSystem36 } from "@/lib/scoring/engine";
 import { chooseHandicap, formatHandicap } from "@/lib/scoring/handicap";
+import { playerTeeFor, rulesWithDefaultTee } from "@/lib/scoring/tees";
 
 type PageProps = {
   params: Promise<{ eventId: string }>;
@@ -22,12 +24,16 @@ type PageProps = {
 };
 
 type SheetRow = {
+  /** Playing handicap on the player's own tee (null: no handicap or card-derived method). */
+  courseHandicap: number | null;
   flight: string | null;
   groupNo: number | null;
   handicap: number | null;
   name: string;
   phone: string | null;
   startHole: number | null;
+  /** Tee the player plays ("ทีขาว"), null when the event has no tee. */
+  tee: string | null;
   teeTime: string | null;
 };
 
@@ -36,17 +42,19 @@ type SheetEvent = { event_date: string; name: string; tee_off_time: string | nul
 const sampleEvent: SheetEvent = { event_date: "2026-12-20", name: "ออกรอบประจำเดือน ธันวาคม", tee_off_time: "07:00", venue: "สนามกอล์ฟรอยัล" };
 
 const sampleRows: SheetRow[] = [
-  ["07:00", 1, "A", ["สมชาย ใจดี (ชาย)", 6.4, "0891000001"], ["วิชัย ทองดี", 8.1, "0891000002"], ["ประเสริฐ ศรีสุข (เสริฐ)", 9.0, "0891000003"], ["อนันต์ แก้วมณี", 10.2, null]],
-  ["07:08", 2, "B", ["สุรชัย บุญมา", 14.5, "0891000005"], ["กิตติ พรหมมา (กิต)", 15.8, "0891000006"], ["ธนา วงศ์ใหญ่", 16.0, "0891000007"]],
-  ["07:16", 3, "C", ["มานพ ใจงาม", 22.4, "0891000008"], ["สมศักดิ์ รุ่งเรือง", 24.0, "0891000009"], ["ไพโรจน์ สายทอง", null, "0891000010"]],
+  ["07:00", 1, "A", ["สมชาย ใจดี (ชาย)", 6.4, "0891000001", "ทีขาว", 6], ["วิชัย ทองดี", 8.1, "0891000002", "ทีขาว", 8], ["ประเสริฐ ศรีสุข (เสริฐ)", 9.0, "0891000003", "ทีขาว", 9], ["อนันต์ แก้วมณี", 10.2, null, "ทีขาว", 11]],
+  ["07:08", 2, "B", ["สุรชัย บุญมา", 14.5, "0891000005", "ทีขาว", 15], ["สุนีย์ บุญมา", 15.8, "0891000006", "ทีแดง", 14], ["ธนา วงศ์ใหญ่", 16.0, "0891000007", "ทีขาว", 17]],
+  ["07:16", 3, "C", ["มานพ ใจงาม", 22.4, "0891000008", "ทีขาว", 24], ["สมศรี รุ่งเรือง", 24.0, "0891000009", "ทีแดง", 23], ["ไพโรจน์ สายทอง", null, "0891000010", "ทีขาว", null]],
 ].flatMap(([teeTime, groupNo, flight, ...players]) =>
-  (players as [string, number | null, string | null][]).map(([name, handicap, phone]) => ({
+  (players as [string, number | null, string | null, string, number | null][]).map(([name, handicap, phone, tee, courseHandicap]) => ({
+    courseHandicap,
     flight: flight as string,
     groupNo: groupNo as number,
     handicap,
     name,
     phone,
     startHole: 1,
+    tee,
     teeTime: teeTime as string,
   })),
 );
@@ -109,30 +117,40 @@ export default async function TeeSheetPage({ params, searchParams }: PageProps) 
     };
     const registrations = ((registrationResult.data ?? []) as unknown as Reg[]).filter((row) => holdsSeat(row.status));
     const groups = new Map((groupResult.data ?? []).map((group) => [group.id, group]));
-    const rules = parseRules(competition?.rules ?? null);
-    const handicaps = await loadClubHandicaps(
-      staff.supabase,
-      staff.clubId,
-      registrations.flatMap((row) => (row.member_id ? [{ id: row.member_id, manual: row.members?.handicap ?? null }] : [])),
-      { before: event.event_date },
-    );
+    const [handicaps, eventTees] = await Promise.all([
+      loadClubHandicaps(
+        staff.supabase,
+        staff.clubId,
+        registrations.flatMap((row) => (row.member_id ? [{ id: row.member_id, manual: row.members?.handicap ?? null }] : [])),
+        { before: event.event_date },
+      ),
+      loadEventTees(staff.supabase, staff.clubId, eventId),
+    ]);
+    // Course handicaps: the competition's rules, or the event's tee before rules exist.
+    const teeById = new Map(eventTees.tees.map((tee) => [tee.id, tee]));
+    const rules = rulesWithDefaultTee(competition ? parseRules(competition.rules) : null, teeById.get(eventTees.defaultTeeId ?? ""));
+    const cardHandicap = usesSystem36(rules) || usesDoublePeoria(rules) || rules.handicapSource === "none";
     unpaired = registrations.filter((row) => !row.pairing_group_id || !groups.has(row.pairing_group_id)).length;
     rows = registrations
       .filter((row) => row.pairing_group_id && groups.has(row.pairing_group_id))
       .map((row) => {
         const group = groups.get(row.pairing_group_id!)!;
         const member = row.members;
+        const handicap = chooseHandicap(rules.handicapSource === "official" ? "official" : "club", {
+          club: row.member_id ? (handicaps.get(row.member_id)?.index ?? null) : null,
+          manual: member?.handicap ?? null,
+          official: member?.official_handicap_index ?? null,
+        }).value;
+        const tee = playerTeeFor(rules, teeById.get(eventTees.registrations.get(row.id)?.courseTeeId ?? ""), eventTees.courseId);
         return {
+          courseHandicap: cardHandicap || handicap === null ? null : playerPlayingHandicap(rules, handicap, tee),
           flight: group.flight ?? null,
           groupNo: group.group_no,
-          handicap: chooseHandicap(rules.handicapSource === "official" ? "official" : "club", {
-            club: row.member_id ? (handicaps.get(row.member_id)?.index ?? null) : null,
-            manual: member?.handicap ?? null,
-            official: member?.official_handicap_index ?? null,
-          }).value,
+          handicap,
           name: member ? (member.nickname ? `${member.full_name} (${member.nickname})` : member.full_name) : (row.guest_name ?? "แขก"),
           phone: member?.phone ?? null,
           startHole: group.start_hole,
+          tee: tee?.name ?? rules.teeName,
           teeTime: group.tee_time,
         };
       });
@@ -146,6 +164,7 @@ export default async function TeeSheetPage({ params, searchParams }: PageProps) 
       (a.handicap ?? 99) - (b.handicap ?? 99),
   );
   const groupsInOrder = [...new Set(rows.map((row) => row.groupNo))];
+  const showTee = rows.some((row) => row.tee);
   const backHref = access.isBypass ? "/admin/events?bypass=admin" : `/admin/events/${eventId}#pairing`;
 
   return (
@@ -186,7 +205,9 @@ export default async function TeeSheetPage({ params, searchParams }: PageProps) 
                 <th className="py-1.5 pr-2 font-medium" scope="col">ก๊วน</th>
                 <th className="py-1.5 pr-2 font-medium" scope="col">ไฟลท์</th>
                 <th className="py-1.5 pr-2 font-medium" scope="col">ชื่อ</th>
+                {showTee ? <th className="py-1.5 pr-2 font-medium" scope="col">ที</th> : null}
                 <th className="py-1.5 pr-2 text-right font-medium" scope="col">แต้มต่อ (HC)</th>
+                <th className="py-1.5 pr-2 text-right font-medium" scope="col">แต้มต่อสนาม</th>
                 <th className="py-1.5 font-medium" scope="col">โทร</th>
               </tr>
             </thead>
@@ -200,7 +221,9 @@ export default async function TeeSheetPage({ params, searchParams }: PageProps) 
                     <td className="py-1.5 pr-2 font-semibold tabular-nums">{firstOfGroup ? row.groupNo : ""}</td>
                     <td className="py-1.5 pr-2">{firstOfGroup ? (row.flight ?? "") : ""}</td>
                     <td className="py-1.5 pr-2 font-medium">{row.name}</td>
+                    {showTee ? <td className="py-1.5 pr-2">{row.tee ?? ""}</td> : null}
                     <td className="py-1.5 pr-2 text-right tabular-nums">{formatHandicap(row.handicap, "–")}</td>
+                    <td className="py-1.5 pr-2 text-right font-semibold tabular-nums">{row.courseHandicap ?? "–"}</td>
                     <td className="py-1.5 tabular-nums">{row.phone ? formatPhone(row.phone) : ""}</td>
                   </tr>
                 );

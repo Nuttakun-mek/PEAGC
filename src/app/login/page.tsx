@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { KeyRound, ShieldCheck, UserPlus } from "lucide-react";
+import { KeyRound, Mail, ShieldCheck, UserPlus } from "lucide-react";
 
 import {
+  resendSignupConfirmation,
   signInWithGoogle,
   signInWithPassword,
   signUpWithPassword,
@@ -26,12 +27,13 @@ export const metadata: Metadata = { title: "เข้าสู่ระบบ" }
 
 type LoginPageProps = {
   searchParams: Promise<{
+    confirm?: string;
     error?: string;
     mode?: string;
     next?: string;
+    resend?: string;
     sent?: string;
     signedOut?: string;
-    registered?: string;
     reset?: string;
   }>;
 };
@@ -39,7 +41,9 @@ type LoginPageProps = {
 const errorMessages: Record<string, string> = {
   "invalid-email": "รูปแบบอีเมลไม่ถูกต้อง",
   "invalid-credentials": "อีเมลหรือรหัสผ่านไม่ถูกต้อง",
-  "email-in-use": "อีเมลนี้มีบัญชีแล้ว",
+  "email-in-use": "อีเมลนี้มีบัญชีแล้ว กรุณาเข้าสู่ระบบ หรือกด “ลืมรหัสผ่าน?” ถ้าจำรหัสผ่านไม่ได้",
+  "email-not-confirmed": "อีเมลนี้ยังไม่ได้ยืนยัน กรุณาเปิดลิงก์ยืนยันในอีเมลที่ได้รับตอนสมัครก่อนเข้าสู่ระบบ หรือขอลิงก์ใหม่ด้านล่าง",
+  "rate-limited": "ส่งคำขอบ่อยเกินไป กรุณารอสักครู่แล้วลองใหม่",
   "password-mismatch": "รหัสผ่านทั้งสองช่องไม่ตรงกัน",
   "signup-failed": "สร้างบัญชีไม่สำเร็จ ลองอีกครั้ง",
   "weak-password": "รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร",
@@ -48,6 +52,24 @@ const errorMessages: Record<string, string> = {
   "missing-config": "ยังเชื่อมต่อฐานข้อมูลไม่ได้ กรุณาติดต่อผู้ดูแลชมรม",
   "reset-link-invalid": "ลิงก์ตั้งรหัสผ่านใหม่ไม่ถูกต้องหรือหมดอายุแล้ว กรุณาขอลิงก์ใหม่",
 };
+
+const confirmMessages: Record<string, { text: string; tone: "info" | "success" }> = {
+  sent: {
+    text: "สร้างบัญชีแล้ว เราส่งลิงก์ยืนยันไปที่อีเมลที่สมัคร กรุณาเปิดลิงก์นั้นก่อนเข้าสู่ระบบ ถ้าไม่พบให้ดูในโฟลเดอร์สแปม",
+    tone: "info",
+  },
+  resent: {
+    text: "ถ้าอีเมลนี้สมัครไว้และยังไม่ได้ยืนยัน เราส่งลิงก์ยืนยันใหม่ไปแล้ว กรุณาเปิดลิงก์ในอีเมลล่าสุด",
+    tone: "info",
+  },
+  done: {
+    text: "ยืนยันอีเมลแล้ว กรุณาเข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่สมัครไว้",
+    tone: "success",
+  },
+};
+
+/** Statuses after which a member may still be waiting for a confirmation e-mail. */
+const resendErrors = new Set(["email-not-confirmed", "confirm-failed"]);
 
 const inputClass = fieldInputClass("lg");
 
@@ -60,6 +82,11 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const hasAuthConfig = hasSupabasePublicConfig();
   const googleEnabled = isGoogleAuthEnabled();
   const errorMessage = params.error ? errorMessages[params.error] : null;
+  const confirmMessage = params.confirm ? confirmMessages[params.confirm] : null;
+  const showResend =
+    !isSignup &&
+    hasAuthConfig &&
+    (params.confirm === "sent" || params.confirm === "resent" || Boolean(params.resend) || resendErrors.has(params.error ?? ""));
 
   // Someone who is already signed in goes straight to their page instead of seeing the form again.
   if (hasAuthConfig && !params.error && !params.signedOut) {
@@ -121,7 +148,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             </Link>
           </div>
 
-          {params.registered ? <StatusBanner className="mt-5" tone="success">สร้างบัญชีแล้ว กรุณาเข้าสู่ระบบ</StatusBanner> : null}
+          {confirmMessage ? <StatusBanner className="mt-5" tone={confirmMessage.tone}>{confirmMessage.text}</StatusBanner> : null}
           {params.signedOut ? <StatusBanner className="mt-5" tone="info">ออกจากระบบแล้ว</StatusBanner> : null}
           {params.reset ? <StatusBanner className="mt-5" tone="success">ตั้งรหัสผ่านใหม่แล้ว กรุณาเข้าสู่ระบบด้วยรหัสผ่านใหม่</StatusBanner> : null}
           {errorMessage ? <StatusBanner className="mt-5" tone="error">{errorMessage}</StatusBanner> : null}
@@ -174,6 +201,22 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               </SubmitButton>
             </form>
           )}
+
+          {showResend ? (
+            <form action={resendSignupConfirmation} className="mt-6 space-y-3 rounded-lg border border-line bg-white p-4">
+              <div>
+                <p className="text-sm font-semibold text-ink">ไม่ได้รับอีเมลยืนยัน?</p>
+                <p className="mt-1 text-sm text-ink-muted">ตรวจโฟลเดอร์สแปมก่อน ถ้ายังไม่พบ กรอกอีเมลที่ใช้สมัครเพื่อขอลิงก์ใหม่</p>
+              </div>
+              <label className="block">
+                <span className={fieldLabel}>อีเมลที่ใช้สมัคร</span>
+                <input autoComplete="email" className={inputClass} data-required-message="กรุณากรอกอีเมลที่ใช้สมัคร" name="email" placeholder="name@example.com" required type="email" />
+              </label>
+              <SubmitButton className={`${buttonClass("secondary", "lg")} w-full`} pendingText="กำลังส่งลิงก์...">
+                <Mail className="size-4" aria-hidden="true" /> ส่งลิงก์ยืนยันอีกครั้ง
+              </SubmitButton>
+            </form>
+          ) : null}
 
           {googleEnabled ? (
             <form action={signInWithGoogle} className="mt-3">

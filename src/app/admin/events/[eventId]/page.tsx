@@ -4,6 +4,7 @@ import { ArrowLeft, CalendarDays, CheckCircle2, ChevronDown, Clock, Layers, MapP
 
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { EventsCopyLinkButton } from "@/components/events-copy-link-button";
+import { EventsPlayerTees } from "@/components/events-player-tees";
 import { StatusBanner, toneForStatus } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
 import { PageHeader } from "@/components/ui/page-header";
@@ -35,6 +36,7 @@ import {
   registrationStatusLabels,
   summarizeRegistrations,
 } from "@/lib/events/pairing";
+import { loadEventTees } from "@/lib/events/tees";
 import { appIcons } from "@/lib/icons";
 import { eventStatusLabels } from "@/lib/labels";
 import { loadClubHandicaps } from "@/lib/scoring/club-handicap";
@@ -129,6 +131,14 @@ const statusMessages: Record<string, string> = {
   "players-assigned": "จัดผู้เล่นเข้าก๊วนแล้ว",
   "players-assigned-partial": "จัดผู้เล่นได้บางส่วน ที่ว่างในก๊วนไม่พอ เพิ่มก๊วนแล้วจัดอีกครั้ง",
   "registration-cancelled": "ยกเลิกการสมัครแล้ว ถ้ามีคิวสำรอง คนถัดไปได้ที่นั่งแทน",
+  "tee-mismatch": "ทีที่เลือกไม่ได้อยู่ในสนามของกิจกรรมนี้ เลือกใหม่",
+  "tees-failed": "บันทึกทีไม่สำเร็จ",
+  "tees-female": "ตั้งทีให้ผู้หญิงตามคำนำหน้าแล้ว คนที่ไม่มีคำนำหน้าให้ตั้งเองในรายชื่อ",
+  "tees-no-course": "เลือกสนามและทีของกิจกรรมก่อน แล้วจึงตั้งทีรายคน",
+  "tees-no-female": "ไม่พบผู้เล่นที่คำนำหน้าเป็น นาง หรือ นางสาว ตั้งทีเองในรายชื่อ",
+  "tees-reset": "ทุกคนกลับมาใช้ทีหลักแล้ว",
+  "tees-saved": "บันทึกทีของผู้เล่นแล้ว แต้มต่อสนามและสกอร์สุทธิคิดตามทีใหม่",
+  "tees-unchanged": "ไม่มีทีที่เปลี่ยน",
   "too-many-groups": "จำนวนก๊วนเกินกำหนด (สูงสุด 60 ก๊วน หรือ 36 ก๊วนสำหรับ Shotgun)",
 };
 
@@ -240,12 +250,21 @@ export default async function EventOperationsPage({ params, searchParams }: Page
   const groups = (groupData ?? []) as Group[];
   const registrations = (registrationData ?? []) as unknown as Registration[];
   // แต้มต่อชมรม as of this event (falls back to the handicap the club entered).
-  const clubHandicaps = await loadClubHandicaps(
-    supabase,
-    clubId,
-    registrations.flatMap((row) => (row.member_id && holdsSeat(row.status) ? [{ id: row.member_id, manual: row.members?.handicap ?? null }] : [])),
-    { before: event.event_date },
-  );
+  const [clubHandicaps, eventTees] = await Promise.all([
+    loadClubHandicaps(
+      supabase,
+      clubId,
+      registrations.flatMap((row) => (row.member_id && holdsSeat(row.status) ? [{ id: row.member_id, manual: row.members?.handicap ?? null }] : [])),
+      { before: event.event_date },
+    ),
+    loadEventTees(supabase, clubId, eventId),
+  ]);
+  const teeNames = new Map(eventTees.tees.map((tee) => [tee.id, tee.name]));
+  /** Own tee name ("ทีแดง") when the player does not play the event's tee. */
+  const ownTeeName = (row: Registration) => {
+    const teeId = eventTees.registrations.get(row.id)?.courseTeeId;
+    return teeId && teeId !== eventTees.defaultTeeId ? (teeNames.get(teeId) ?? null) : null;
+  };
   const handicapOf = (row: Registration) => {
     const club = row.member_id ? clubHandicaps.get(row.member_id)?.index : null;
     return club ?? row.members?.handicap ?? null;
@@ -442,6 +461,7 @@ export default async function EventOperationsPage({ params, searchParams }: Page
                       <p className="mt-0.5 text-xs text-ink-subtle">
                         เลขสมาชิก <span className="tabular-nums">{row.members?.member_code ?? UNSET}</span> · แต้มต่อ{" "}
                         <span className="tabular-nums">{handicapText(row)}</span>
+                        {ownTeeName(row) ? <> · {ownTeeName(row)}</> : null}
                       </p>
                     </div>
 
@@ -554,6 +574,15 @@ export default async function EventOperationsPage({ params, searchParams }: Page
             )}
           </ul>
         </section>
+
+        <EventsPlayerTees
+          data={eventTees}
+          eventId={event.id}
+          open={Boolean(query.status?.startsWith("tees-") || query.status === "tee-mismatch")}
+          players={registrations
+            .filter((row) => holdsSeat(row.status))
+            .map((row) => ({ handicap: handicapOf(row), id: row.id, name: playerName(row) }))}
+        />
 
         {/* ---------- pairing ---------- */}
         <section className="mt-8 grid scroll-mt-20 gap-4" id="pairing">
@@ -812,6 +841,7 @@ export default async function EventOperationsPage({ params, searchParams }: Page
                             </p>
                             <p className="text-xs text-ink-subtle">
                               แต้มต่อ <span className="tabular-nums">{handicapText(row)}</span>
+                              {ownTeeName(row) ? <> · {ownTeeName(row)}</> : null}
                               {!isConfirmed(row.status) ? <span className="text-warning"> · ค้างชำระ</span> : null}
                             </p>
                           </div>

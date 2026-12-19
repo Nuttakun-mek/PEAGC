@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { eventOperationRoles, getStaffClub } from "@/lib/auth/staff";
 import { csvResponseInit, toCsv } from "@/lib/csv";
 import { holdsSeat, registrationStatusLabels } from "@/lib/events/pairing";
+import { loadEventTees } from "@/lib/events/tees";
 import { formatBangkokDateTime } from "@/lib/lessons/booking";
 
 const exportRoles = [...eventOperationRoles, "finance_officer", "auditor"];
@@ -96,6 +97,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
   const stamp = event.event_date;
 
   if (type === "pairing") {
+    // Tee per player (own tee, else the event's); empty when the event has no course.
+    const tees = await loadEventTees(staff.supabase, staff.clubId, eventId);
+    const teeName = new Map(tees.tees.map((tee) => [tee.id, tee.name]));
+    const teeOf = (row: Row) => teeName.get(tees.registrations.get(row.id)?.courseTeeId ?? tees.defaultTeeId ?? "") ?? "";
     const seated = rows
       .filter((row) => holdsSeat(row.status))
       .sort((a, b) => {
@@ -104,7 +109,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
         return ga - gb || a.created_at.localeCompare(b.created_at);
       });
     const body = toCsv(
-      ["ก๊วน", "เวลาออกตัว", "หลุมเริ่ม", "ชื่อ-นามสกุล", "ชื่อเล่น", "เลขสมาชิก", "แต้มต่อที่ชมรมตั้ง (HC)", "โทร", "เช็กอิน"],
+      ["ก๊วน", "เวลาออกตัว", "หลุมเริ่ม", "ชื่อ-นามสกุล", "ชื่อเล่น", "เลขสมาชิก", "ที", "แต้มต่อที่ชมรมตั้ง (HC)", "โทร", "เช็กอิน"],
       seated.map((row) => [
         row.event_pairing_groups?.group_no ?? "ยังไม่จัด",
         row.event_pairing_groups?.tee_time?.slice(0, 5) ?? "",
@@ -112,6 +117,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ even
         name(row),
         row.members?.nickname ?? "",
         row.members?.member_code ?? "",
+        teeOf(row),
         row.members?.handicap ?? "",
         row.members?.phone ?? "",
         row.checked_in_at ? formatBangkokDateTime(row.checked_in_at) : "",

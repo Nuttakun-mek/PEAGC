@@ -36,7 +36,7 @@ export const adminNav: NavGroup[] = [
     label: "สมาชิก",
     items: [
       { area: "members", badge: "pendingMembers", href: "/admin/members", icon: "members", label: "รายชื่อสมาชิก", short: "สมาชิก" },
-      { area: "directory", href: "/admin/employees", icon: "directory", label: "ฐานสมาชิกสมาคม", short: "ฐานสมาคม" },
+      { area: "directory", href: "/admin/employees", icon: "directory", label: "ข้อมูลสมาชิก สฟภ.", short: "สมาชิก สฟภ." },
       { area: "points", href: "/admin/points", icon: "points", label: "แต้มสะสม" },
     ],
   },

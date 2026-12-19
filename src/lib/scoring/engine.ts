@@ -15,6 +15,13 @@
 //   double_peoria  derived from 12 hidden holes of the day's card: (sum x 1.5 - par) x 0.8
 //   none           no handicap (net = gross)
 // With a course rating + slope (copied from the tee) an index becomes a course handicap first.
+//
+// Players can play a different tee from the competition's (e.g. ladies on the red tee): their
+// PlayerInput carries that tee, and pars, stroke index, course rating and slope come from it, so
+// their course handicap is index x slope / 113 + (course rating - par) of their own tee. In net
+// stroke play a tee with a different par also moves the handicap by the par difference against
+// the competition's tee (WHS Rule 6.2b), so net scores stay comparable. Stableford needs no
+// adjustment: points are counted against each player's own pars.
 
 export const HOLES = 18;
 
@@ -46,6 +53,8 @@ export type Flight = { maxHandicap: number; minHandicap: number; name: string };
 
 export type CompetitionRules = {
   countback: boolean;
+  /** golf_courses.id of the tee below (null = typed by hand, or rules saved before it existed). */
+  courseId: string | null;
   /** Course + tee the pars/SI/ratings were copied from (null = typed by hand). */
   courseName: string | null;
   /** WHS course rating of the tee played; with slope it turns an index into a course handicap. */
@@ -69,6 +78,7 @@ const basePars = [4, 4, 3, 5, 4, 4, 3, 4, 5, 4, 4, 3, 5, 4, 4, 3, 4, 5];
 
 export const defaultRules: CompetitionRules = {
   countback: true,
+  courseId: null,
   courseName: null,
   courseRating: null,
   courseTeeId: null,
@@ -184,6 +194,7 @@ export function parseRules(value: unknown): CompetitionRules {
   if (format === "system36") handicapSource = "system36";
   return {
     countback: typeof raw.countback === "boolean" ? raw.countback : defaultRules.countback,
+    courseId: textOrNull(raw.courseId),
     courseName: textOrNull(raw.courseName),
     courseRating: numberOrNull(raw.courseRating),
     courseTeeId: textOrNull(raw.courseTeeId),
@@ -204,6 +215,40 @@ export function parseRules(value: unknown): CompetitionRules {
       Array.isArray(raw.strokeIndex) && raw.strokeIndex.length === HOLES ? raw.strokeIndex.map(Number) : [...defaultRules.strokeIndex],
     teeName: textOrNull(raw.teeName),
   };
+}
+
+// ---------- tees ----------
+
+/** A player's own tee when it differs from the competition's tee. */
+export type PlayerTee = {
+  courseRating: number | null;
+  id: string;
+  name: string;
+  pars: number[];
+  slopeRating: number | null;
+  strokeIndex: number[];
+};
+
+/** The rules as one player plays them: pars, SI and ratings of their own tee. */
+export function rulesForTee(rules: CompetitionRules, tee: PlayerTee | null | undefined): CompetitionRules {
+  if (!tee || tee.id === rules.courseTeeId) return rules;
+  return {
+    ...rules,
+    courseRating: tee.courseRating,
+    courseTeeId: tee.id,
+    pars: tee.pars,
+    slopeRating: tee.slopeRating,
+    strokeIndex: tee.strokeIndex,
+    teeName: tee.name,
+  };
+}
+
+/** Strokes added for a tee whose par differs from the competition's tee (net stroke play only). */
+export function parAdjustmentFor(rules: CompetitionRules, tee: PlayerTee | null | undefined) {
+  if (!tee || tee.id === rules.courseTeeId || rules.handicapSource === "none") return 0;
+  if (rules.format !== "stroke_net" && !usesSystem36(rules)) return 0;
+  const sum = (pars: number[]) => pars.reduce((total, value) => total + value, 0);
+  return sum(tee.pars) - sum(rules.pars);
 }
 
 // ---------- handicap ----------
@@ -230,6 +275,15 @@ export function playingHandicapFor(rules: CompetitionRules, handicapIndex: numbe
     return Math.round((courseHandicap(handicapIndex, rules.slopeRating, rules.courseRating, par) * rules.handicapAllowance) / 100);
   }
   return playingHandicap(handicapIndex, rules.handicapAllowance);
+}
+
+/**
+ * Playing handicap of one player: course handicap on their own tee x allowance, plus the par
+ * difference of that tee in net stroke play (card-derived methods take it off the net instead).
+ */
+export function playerPlayingHandicap(rules: CompetitionRules, handicapIndex: number | null | undefined, tee?: PlayerTee | null) {
+  const base = playingHandicapFor(rulesForTee(rules, tee), handicapIndex);
+  return base + (rules.format === "stroke_net" && !usesDoublePeoria(rules) ? parAdjustmentFor(rules, tee) : 0);
 }
 
 /**
@@ -293,6 +347,8 @@ export type PlayerInput = {
   /** Hole picked up / no return. Legal in stableford (0 points); makes stroke cards incomplete. */
   pickups?: boolean[];
   strokes: (number | null)[];
+  /** The player's own tee; missing = the competition's tee. */
+  tee?: PlayerTee | null;
 };
 
 export type PlayerResult = {
@@ -309,11 +365,15 @@ export type PlayerResult = {
   name: string;
   /** Net for stroke_net (gross - playing) and system36 (gross - s36 handicap). */
   net: number | null;
+  /** Strokes added for a tee with a different par (net stroke play); 0 or missing otherwise. */
+  parAdjustment?: number;
   playingHandicap: number;
   points: number | null;
   rank: number | null;
   s36Handicap: number | null;
   strokes: (number | null)[];
+  /** Own tee name when it differs from the competition's tee (missing in older snapshots). */
+  teeName?: string | null;
   /** Which countback step separated this player from the one above, if any. */
   tieBreak: string | null;
   /** The value ranked on (lower is better for stroke formats, higher for stableford). */
@@ -332,13 +392,17 @@ export function scorePlayer(rules: CompetitionRules, player: PlayerInput): Omit<
   const allStrokes = strokes.every((value) => value !== null);
   const system36 = usesSystem36(rules);
   const peoria = usesDoublePeoria(rules);
-  const playing = playingHandicapFor(rules, player.handicapIndex);
-  const received = strokesReceived(playing, rules.strokeIndex);
+  const own = rulesForTee(rules, player.tee);
+  const parAdjustment = parAdjustmentFor(rules, player.tee);
+  // The par difference is part of the playing handicap in net stroke play; card-derived methods
+  // subtract it from the net below instead. Strokes per hole follow the course handicap.
+  const playing = playerPlayingHandicap(rules, player.handicapIndex, player.tee);
+  const received = strokesReceived(playingHandicapFor(own, player.handicapIndex), own.strokeIndex);
 
   const holePoints = strokes.map((value, i) => {
     if (value === null) return pickups[i] && stablefordLike ? 0 : null;
-    if (rules.format === "stableford") return stablefordPoints(value, rules.pars[i], received[i]);
-    if (system36) return system36Points(value, rules.pars[i]);
+    if (rules.format === "stableford") return stablefordPoints(value, own.pars[i], received[i]);
+    if (system36) return system36Points(value, own.pars[i]);
     return null;
   });
 
@@ -348,13 +412,15 @@ export function scorePlayer(rules: CompetitionRules, player: PlayerInput): Omit<
     : null;
   const s36Handicap = system36 && complete && points !== null ? 36 - points : null;
   const peoriaHandicap = peoria && complete
-    ? doublePeoriaHandicap(strokes, pickups, rules.pars, rules.peoriaHoles, rules.peoriaMaxHandicap)
+    ? doublePeoriaHandicap(strokes, pickups, own.pars, rules.peoriaHoles, rules.peoriaMaxHandicap)
     : null;
   const cardHandicap = system36 ? s36Handicap : peoria ? peoriaHandicap : null;
 
   let net: number | null = null;
   if (gross !== null && rules.format === "stroke_net" && !peoria) net = gross - playing;
-  if (gross !== null && (system36 || peoria) && cardHandicap !== null) net = Math.round((gross - cardHandicap) * 10) / 10;
+  if (gross !== null && (system36 || peoria) && cardHandicap !== null) {
+    net = Math.round((gross - cardHandicap - parAdjustment) * 10) / 10;
+  }
 
   let score: number | null = null;
   if (complete) {
@@ -373,11 +439,13 @@ export function scorePlayer(rules: CompetitionRules, player: PlayerInput): Omit<
     id: player.id,
     name: player.name,
     net,
+    parAdjustment,
     playingHandicap: playing,
     points,
     s36Handicap,
     score,
     strokes,
+    teeName: player.tee && player.tee.id !== rules.courseTeeId ? player.tee.name : null,
   };
 }
 
@@ -398,7 +466,9 @@ function segmentValue(rules: CompetitionRules, player: ReturnType<typeof scorePl
     return player.holePoints.slice(from).reduce<number>((sum, value) => sum + (value ?? 0), 0);
   }
   const gross = player.strokes.slice(from).reduce<number>((sum, value) => sum + (value ?? 0), 0);
-  if (usesSystem36(rules) || usesDoublePeoria(rules)) return gross - (player.cardHandicap ?? 0) * share;
+  if (usesSystem36(rules) || usesDoublePeoria(rules)) {
+    return gross - ((player.cardHandicap ?? 0) + (player.parAdjustment ?? 0)) * share;
+  }
   if (rules.format === "stroke_net") return gross - player.playingHandicap * share;
   return gross;
 }

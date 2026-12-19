@@ -43,6 +43,7 @@ function mainScore(rules: CompetitionRules, row: PlayerResult) {
 
 function subline(rules: CompetitionRules, row: PlayerResult) {
   const parts: string[] = [];
+  if (row.teeName) parts.push(row.teeName);
   if (rules.format !== "stroke_gross" && row.gross !== null) parts.push(`สกอร์รวม ${row.gross}`);
   if (usesSystem36(rules) || usesDoublePeoria(rules)) {
     const handicap = row.cardHandicap ?? row.s36Handicap;

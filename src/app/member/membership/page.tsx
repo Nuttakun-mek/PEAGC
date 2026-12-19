@@ -274,7 +274,7 @@ function MembershipBody({ isBypass, today, view }: { isBypass: boolean; today: s
             ) : null}
             <PromptPayPaymentCard amount={Number(pendingTerm?.fee ?? settings.annualFee)} description="ค่าบำรุงสมาชิกรายปี" settings={view.paymentSettings} />
             <form action={payMembershipFee} className="grid gap-3">
-              <PaymentSlipInput disabled={isBypass} required />
+              <PaymentSlipInput disabled={isBypass} purpose="membership_fee" required />
               <SubmitButton className={`${buttonClass("primary", "lg")} w-full sm:w-fit`} disabled={isBypass} pendingText="กำลังส่งสลิป...">
                 <UploadIcon className="size-4" aria-hidden="true" />
                 ส่งสลิปค่าบำรุง
