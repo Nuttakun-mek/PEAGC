@@ -7,6 +7,13 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/events/**": ["./src/app/fonts/Sarabun-Regular.ttf", "./src/app/fonts/Sarabun-SemiBold.ttf", "./public/brand/peagc-crest-256.png"],
   },
+  // The sign-up admin moved from /admin/half-half-69 to /admin/enroll; keep old bookmarks working.
+  async redirects() {
+    return [
+      { destination: "/admin/enroll", permanent: false, source: "/admin/half-half-69" },
+      { destination: "/admin/enroll/:path*", permanent: false, source: "/admin/half-half-69/:path*" },
+    ];
+  },
   experimental: {
     serverActions: {
       // Default is 1 MB, which rejects most phone photos. Payment slips allow 8 MB and
