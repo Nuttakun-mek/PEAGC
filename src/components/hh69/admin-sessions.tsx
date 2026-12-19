@@ -12,6 +12,7 @@ import {
 } from "@/app/admin/enroll/session-actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { StatusBanner } from "@/components/status-banner";
+import { SubmitButton } from "@/components/submit-button";
 import { buttonClass, card, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { formatThaiDateShort } from "@/lib/display";
 import { hh69AddDays, hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
@@ -128,10 +129,10 @@ export function Hh69AdminSessions({
         </div>
         <form action={hh69GenerateSessions}>
           <input name="cohortId" type="hidden" value={cohortId} />
-          <button className={buttonClass(sessionCount ? "secondary" : "primary", "md")} disabled={disabled} type="submit">
+          <SubmitButton className={buttonClass(sessionCount ? "secondary" : "primary", "md")} disabled={disabled} pendingText="กำลังจัดตารางเรียน...">
             <RefreshCw className="size-4" aria-hidden="true" />
             {sessionCount ? "อัปเดตตารางเรียน" : "สร้างตารางเรียน"}
-          </button>
+          </SubmitButton>
         </form>
       </div>
 
@@ -202,14 +203,14 @@ export function Hh69AdminSessions({
                                       <input name="seatId" type="hidden" value={seat.id} />
                                       <input name="mark" type="hidden" value={mark} />
                                       <input name="week" type="hidden" value={week} />
-                                      <button
+                                      <SubmitButton
                                         aria-pressed={seat.status === mark}
                                         className={`${buttonClass(seat.status === mark ? "primary" : "secondary", "sm")} min-w-12`}
                                         disabled={disabled}
-                                        type="submit"
+                                        pendingText="…"
                                       >
                                         {hh69SeatLabels[mark]}
-                                      </button>
+                                      </SubmitButton>
                                     </form>
                                   ))
                                 : null}
@@ -252,9 +253,9 @@ export function Hh69AdminSessions({
                                 ))}
                               </select>
                             </label>
-                            <button className={buttonClass("secondary", "sm")} disabled={disabled || takers.length === 0} type="submit">
+                            <SubmitButton className={buttonClass("secondary", "sm")} disabled={disabled || takers.length === 0} pendingText="กำลังเพิ่ม...">
                               <UserPlus className="size-4" aria-hidden="true" /> เพิ่ม
-                            </button>
+                            </SubmitButton>
                           </form>
                         ) : (
                           <span />
@@ -325,9 +326,9 @@ export function Hh69AdminSessions({
             <span className={fieldLabel}>สถานที่</span>
             <input className={fieldInputClass("sm")} disabled={disabled} maxLength={120} name="location" />
           </label>
-          <button className={`${buttonClass("primary", "sm")} sm:col-span-3 lg:col-span-6 lg:w-fit`} disabled={disabled} type="submit">
+          <SubmitButton className={`${buttonClass("primary", "sm")} sm:col-span-3 lg:col-span-6 lg:w-fit`} disabled={disabled}>
             <CalendarPlus className="size-4" aria-hidden="true" /> เปิดคาบสำรอง
-          </button>
+          </SubmitButton>
         </form>
       </details>
 
@@ -359,9 +360,9 @@ export function Hh69AdminSessions({
                     </option>
                   ))}
                 </select>
-                <button className={buttonClass("secondary", "sm")} disabled={disabled} type="submit">
+                <SubmitButton className={buttonClass("secondary", "sm")} disabled={disabled}>
                   บันทึก
-                </button>
+                </SubmitButton>
               </form>
             </li>
           ))}

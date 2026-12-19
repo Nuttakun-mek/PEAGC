@@ -2,23 +2,21 @@
 
 import { useFormStatus } from "react-dom";
 
-type SubmitButtonProps = {
+type SubmitButtonProps = Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "children" | "type"> & {
   children: React.ReactNode;
-  className?: string;
-  disabled?: boolean;
-  pendingText?: string;
+  /** Shown while the form is being sent; the button is disabled until the server answers. */
+  pendingText?: React.ReactNode;
 };
 
-export function SubmitButton({
-  children,
-  className,
-  disabled,
-  pendingText = "กำลังบันทึก...",
-}: SubmitButtonProps) {
+/**
+ * Submit button that shows at once that the click was received and cannot be pressed twice while
+ * the server is working. Extra props (name, value, aria-*) pass through to the button.
+ */
+export function SubmitButton({ children, disabled, pendingText = "กำลังบันทึก...", ...props }: SubmitButtonProps) {
   const { pending } = useFormStatus();
 
   return (
-    <button className={className} disabled={disabled || pending} type="submit">
+    <button {...props} aria-busy={pending || undefined} disabled={disabled || pending} type="submit">
       {pending ? pendingText : children}
     </button>
   );

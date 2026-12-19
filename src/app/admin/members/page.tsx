@@ -813,7 +813,24 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   } else if (access.clubId) {
     const supabase = await createClient();
     const clubId = access.clubId;
-    const settingsResult = await loadMembershipSettings(supabase, clubId);
+    // Three round trips instead of one per query: what does not depend on the membership
+    // settings runs together with them; the list and the counts (which need the settings) next.
+    const [settingsResult, typeResult, nextCodeResult, leftResult, reservationResult, applicantResult] = await Promise.all([
+      loadMembershipSettings(supabase, clubId),
+      supabase.from("member_types").select("id, name").eq("club_id", clubId).neq("status", "archived").order("name"),
+      // Same function the save uses, so the hint matches the number that will be issued.
+      supabase.rpc("next_member_code", { target_club_id: clubId }),
+      membersQuery(supabase, clubId, "id, full_name, employee_code, member_code, employee_match_detail, status")
+        .is("archived_at", null)
+        .eq("status", "active")
+        .eq("employee_match_detail->>reason", "left_directory")
+        .order("full_name")
+        .range(0, 49),
+      // Reserved member numbers (table from migration 20261219090000; missing until it is applied).
+      supabase.from("member_code_reservations").select("id, member_code, note, created_at").eq("club_id", clubId).order("member_code", { ascending: true }).limit(200),
+      // Lesson applications that partly match a new member (migration 20261219100000).
+      loadApplicantQueue(supabase, clubId),
+    ]);
     settings = settingsResult.settings;
     schemaReady = classifyDbError(settingsResult.error) !== "schema-outdated";
 
@@ -824,25 +841,11 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         filters,
         { legacy, noticeDays: settings.renewalNoticeDays, today },
       ).range(from, from + MEMBERS_PAGE_SIZE - 1);
-
-    let listResult = await listPage(!schemaReady);
-    if (listResult.error && classifyDbError(listResult.error) === "schema-outdated" && schemaReady) {
-      schemaReady = false;
-      listResult = await listPage(true);
-    }
     const ctx = { legacy: !schemaReady, noticeDays: settings.renewalNoticeDays, today };
     const cardKeys: Array<MemberLifecycle | "all"> = ["all", "pending", "active", "expiring", "expired", "suspended"];
 
-    const [typeResult, nextCodeResult, leftResult, requestResult, ...countResults] = await Promise.all([
-      supabase.from("member_types").select("id, name").eq("club_id", clubId).neq("status", "archived").order("name"),
-      // Same function the save uses, so the hint matches the number that will be issued.
-      supabase.rpc("next_member_code", { target_club_id: clubId }),
-      membersQuery(supabase, clubId, "id, full_name, employee_code, member_code, employee_match_detail, status")
-        .is("archived_at", null)
-        .eq("status", "active")
-        .eq("employee_match_detail->>reason", "left_directory")
-        .order("full_name")
-        .range(0, 49),
+    const [firstListResult, requestResult, ...countResults] = await Promise.all([
+      listPage(!schemaReady),
       schemaReady
         ? supabase
             .from("member_data_requests")
@@ -854,6 +857,11 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         : Promise.resolve({ data: [], error: null }),
       ...cardKeys.map((key) => applyLifecycleFilter(membersQuery(supabase, clubId, "id", { count: "exact", head: true }), key, ctx)),
     ]);
+    let listResult = firstListResult;
+    if (listResult.error && classifyDbError(listResult.error) === "schema-outdated" && schemaReady) {
+      schemaReady = false;
+      listResult = await listPage(true);
+    }
 
     loadError = collectLoadErrors("admin.members", [
       { error: typeResult.error, label: "ประเภทสมาชิก" },
@@ -873,20 +881,12 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     }));
     counts = Object.fromEntries(cardKeys.map((key, index) => [key, countResults[index]?.count ?? 0]));
 
-    // Reserved member numbers (table from migration 20261219090000; missing until it is applied).
-    const reservationResult = await supabase
-      .from("member_code_reservations")
-      .select("id, member_code, note, created_at")
-      .eq("club_id", clubId)
-      .order("member_code", { ascending: true })
-      .limit(200);
     if (reservationResult.error) {
       reservationsAvailable = classifyDbError(reservationResult.error) !== "schema-outdated";
       if (reservationsAvailable) logDbError("admin.members reservations", reservationResult.error);
     }
     reservations = (reservationResult.data ?? []) as MemberCodeReservation[];
-    // Lesson applications that partly match a new member (migration 20261219100000).
-    applicantQueue = (await loadApplicantQueue(supabase, clubId)).rows;
+    applicantQueue = applicantResult.rows;
 
     // The member just saved (or opened from the detail page) may not be on this page of the list.
     if (params.member && !members.some((member) => member.id === params.member) && /^[0-9a-f-]{36}$/i.test(params.member)) {

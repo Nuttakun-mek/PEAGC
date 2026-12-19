@@ -67,8 +67,8 @@ Open [http://localhost:3555](http://localhost:3555).
 | Command | What it checks | Where it runs | Writes data? |
 |---|---|---|---|
 | `npm test` | Unit tests (Vitest, `src/**/*.test.ts`) | Local | No |
-| `npm run test:smoke` | Live site: public pages, login redirects, the deployed commit, and admin pages behind login | Production (`SMOKE_BASE_URL`, default `https://peagc.vercel.app`) | No (signs in and opens pages only) |
-| `npm run test:e2e` | Sign-up → staff approval → member number PEAGC-0100 → link to the earlier hh69 lesson application → entitlement history; staff password reset; pair lessons (schedule, coach check-in, cancel/refill, make-up, instructor role); access control (members and visitors refused by staff pages and staff-only database functions) | Local Supabase only | Yes, local only |
+| `npm run test:smoke` | Live site: public pages, login redirects, the deployed commit, security headers, admin pages behind login, and a speed budget per page (logged on every run) | Production (`SMOKE_BASE_URL`, default `https://peagc.vercel.app`) | No (signs in and opens pages only) |
+| `npm run test:e2e` | Sign-up → staff approval → member number PEAGC-0100 → link to the earlier hh69 lesson application → entitlement history; staff password reset; pair lessons (schedule, coach check-in, cancel/refill, make-up, instructor role); access control (members and visitors refused by staff pages and staff-only database functions); concurrency (two staff booking, cancelling or checking in at the same moment: no double seat, no credit spent twice) | Local Supabase only | Yes, local only |
 
 **Smoke test after each deploy.** `.github/workflows/smoke.yml` runs on every push to `main`. It
 waits until `/api/version` on production reports that commit (a branch push creates a separate
@@ -78,6 +78,9 @@ Admin pages need these repository secrets (GitHub → Settings → Secrets and v
 - `SMOKE_ADMIN_EMAIL`, `SMOKE_ADMIN_PASSWORD`: a dedicated test admin, used for nothing else.
   Without them only the public checks run.
 - Optional repository variable `SMOKE_ENROLL_SLUG`: a published hh69 project, to check its sign-up page.
+- Speed budget: each page's HTML must arrive within 3 s and the page must finish loading within 6 s
+  (measured from the GitHub runner in the US; the site runs in Tokyo). Every run prints a
+  `[timing]` line per page. Override with `SMOKE_BUDGET_SERVER_MS` / `SMOKE_BUDGET_LOAD_MS`.
 
 **E2E flow (local only).** It refuses to run unless the Supabase API and the database are on
 this machine (`e2e/support/local-env.ts`), so it can never touch UAT or production.

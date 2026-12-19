@@ -2,6 +2,7 @@ import { GraduationCap } from "lucide-react";
 
 import { decideCoachRequest } from "@/app/admin/members/coach-actions";
 import { StatusBanner } from "@/components/status-banner";
+import { SubmitButton } from "@/components/submit-button";
 import { buttonClass, card } from "@/components/ui/styles";
 import { formatThaiDateTime } from "@/lib/display";
 import { classifyDbError } from "@/lib/supabase/errors";
@@ -58,13 +59,13 @@ export async function MemberCoachRole({ isBypass, memberId, status }: { isBypass
       {isCoach || state === "approved" ? null : (
         <form action={decideCoachRequest} className="mt-3 flex flex-wrap gap-2">
           <input name="memberId" type="hidden" value={memberId} />
-          <button className={buttonClass("primary", "sm")} disabled={isBypass} name="decision" type="submit" value="approve">
+          <SubmitButton className={buttonClass("primary", "sm")} disabled={isBypass} name="decision" value="approve">
             {state === "requested" ? "ยืนยันเป็นผู้สอน" : "ตั้งเป็นผู้สอน"}
-          </button>
+          </SubmitButton>
           {state === "requested" ? (
-            <button className={buttonClass("secondary", "sm")} disabled={isBypass} name="decision" type="submit" value="reject">
+            <SubmitButton className={buttonClass("secondary", "sm")} disabled={isBypass} name="decision" value="reject">
               ไม่อนุมัติ
-            </button>
+            </SubmitButton>
           ) : null}
         </form>
       )}
@@ -105,12 +106,12 @@ export async function CoachRequestQueue({ clubId, isBypass }: { clubId: string |
             <form action={decideCoachRequest} className="flex gap-2">
               <input name="memberId" type="hidden" value={row.id as string} />
               <input name="returnTo" type="hidden" value="list" />
-              <button className={buttonClass("primary", "sm")} name="decision" type="submit" value="approve">
+              <SubmitButton className={buttonClass("primary", "sm")} name="decision" value="approve">
                 ยืนยันเป็นผู้สอน
-              </button>
-              <button className={buttonClass("secondary", "sm")} name="decision" type="submit" value="reject">
+              </SubmitButton>
+              <SubmitButton className={buttonClass("secondary", "sm")} name="decision" value="reject">
                 ไม่อนุมัติ
-              </button>
+              </SubmitButton>
             </form>
           </li>
         ))}

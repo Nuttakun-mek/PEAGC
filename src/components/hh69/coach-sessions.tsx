@@ -3,6 +3,7 @@ import { Users } from "lucide-react";
 import { hh69CoachMarkAttendance } from "@/app/coach/actions";
 import { MemberSection } from "@/components/member-section";
 import { StatusBanner } from "@/components/status-banner";
+import { SubmitButton } from "@/components/submit-button";
 import { buttonClass } from "@/components/ui/styles";
 import { formatThaiDateShort } from "@/lib/display";
 import { hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
@@ -106,13 +107,13 @@ export async function Hh69CoachSessions({ coachId, isBypass, status }: { coachId
                                     <input name="seatId" type="hidden" value={seat.id} />
                                     <input name="mark" type="hidden" value={mark} />
                                     {coachId ? <input name="coach" type="hidden" value={coachId} /> : null}
-                                    <button
+                                    <SubmitButton
                                       aria-pressed={seat.status === mark}
                                       className={`${buttonClass(seat.status === mark ? "primary" : "secondary", "sm")} min-w-12`}
-                                      type="submit"
+                                      pendingText="…"
                                     >
                                       {hh69SeatLabels[mark]}
-                                    </button>
+                                    </SubmitButton>
                                   </form>
                                 ))}
                               </span>

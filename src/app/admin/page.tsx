@@ -155,10 +155,10 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
     searchParams: params,
   });
   await requireAdminArea("dashboard", access);
-  const overview = access.isBypass || !access.clubId ? sampleOverview : await getOverview(access.clubId);
-  const moduleState = access.isBypass
-    ? defaultModuleState
-    : await getClubModules(await createClient(), access.clubId);
+  const [overview, moduleState] = await Promise.all([
+    access.isBypass || !access.clubId ? sampleOverview : getOverview(access.clubId),
+    access.isBypass ? defaultModuleState : createClient().then((supabase) => getClubModules(supabase, access.clubId)),
+  ]);
   // Cards and lists only link to pages this person's roles may open (e.g. finance sees slips, not members).
   const roleKeys = access.isBypass ? null : await getSessionRoleKeys(access.clubId);
   const allowed = (area: AdminArea) => !roleKeys || canAccessArea(roleKeys, area);

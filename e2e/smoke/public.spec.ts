@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { watchPageErrors } from "./watch";
+import { budget, pageTiming, watchPageErrors } from "./watch";
 
 /** Public pages and login redirects of the live site. Read-only. */
 
@@ -19,6 +19,11 @@ for (const { heading, path } of pages) {
     await expect(page.getByRole("heading", { level: 1, name: heading })).toBeVisible();
     await expect(page.getByText("เกิดข้อผิดพลาดชั่วคราว")).toHaveCount(0);
     expect(errors).toEqual([]);
+
+    const timing = await pageTiming(page);
+    expect(timing, "navigation timing").not.toBeNull();
+    expect(timing!.serverMs, `${path}: HTML from the server`).toBeLessThan(budget.serverMs);
+    expect(timing!.loadMs, `${path}: page load`).toBeLessThan(budget.loadMs);
   });
 }
 

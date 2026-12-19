@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { watchPageErrors } from "./watch";
+import { budget, pageTiming, watchPageErrors } from "./watch";
 
 /**
  * Admin pages behind login on the live site, with a dedicated test admin account. Read-only: the
@@ -45,6 +45,11 @@ test.describe("admin pages", () => {
       await expect(page.getByText("โหลดข้อมูลบางส่วนไม่สำเร็จ")).toHaveCount(0);
       await expect(page.getByText("เกิดข้อผิดพลาดชั่วคราว")).toHaveCount(0);
       expect(errors).toEqual([]);
+
+      const timing = await pageTiming(page);
+      expect(timing, "navigation timing").not.toBeNull();
+      expect(timing!.serverMs, `${path}: HTML from the server`).toBeLessThan(budget.serverMs);
+      expect(timing!.loadMs, `${path}: page load`).toBeLessThan(budget.loadMs);
     });
   }
 });
