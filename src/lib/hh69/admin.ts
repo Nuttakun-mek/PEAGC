@@ -23,7 +23,7 @@ export const hh69AdminTabs = [
   { key: "overview", label: "ภาพรวม" },
   { key: "rounds", label: "กลุ่มเรียน" },
   { key: "bookings", label: "ผู้สมัคร" },
-  { key: "sessions", label: "ตารางเรียน" },
+  { key: "sessions", label: "คาบเรียน" },
   { key: "credits", label: "ชั่วโมงเรียน" },
   { key: "settings", label: "ตั้งค่าโครงการ" },
   { key: "pdpa", label: "ข้อมูลส่วนบุคคล" },
@@ -153,7 +153,6 @@ export function hh69WithStatus(path: string, status: string) {
 
 export const HH69_BANGKOK_OFFSET = "+07:00";
 const OFFSET_MS = 7 * 3_600_000;
-const DAY_MS = 86_400_000;
 
 const pad = (value: number, width = 2) => String(value).padStart(width, "0");
 
@@ -229,12 +228,6 @@ export function hh69BangkokClock(value: string | null | undefined, { seconds = f
 export function hh69BangkokStamp(value: string | null | undefined) {
   const p = bangkokParts(value);
   return p ? `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}:${p.second}.${p.milli}` : "";
-}
-
-/** Same instant `days` later (Bangkok has no DST, so the wall time stays the same). */
-export function hh69AddDays(value: string, days: number) {
-  const ms = toMs(value);
-  return ms === null ? null : hh69ToBangkokIso(ms + days * DAY_MS);
 }
 
 /** A class group by its weekly slot: "ทุกวันจันทร์และวันพฤหัสบดี 16:30–17:30 น. (เริ่ม 5 ม.ค. 70)". */

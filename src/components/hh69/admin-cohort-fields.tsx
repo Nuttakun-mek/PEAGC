@@ -78,7 +78,7 @@ export function Hh69SessionCountField({ defaultValue, disabled }: { defaultValue
         </button>
         <span className="relative block w-28">
           <input
-            className={`${fieldInputClass("md", { margin: false })} pr-12 text-center text-lg font-semibold tabular-nums`}
+            className={`${fieldInputClass("md", { margin: false })} max-w-none pr-12 text-center text-lg font-semibold tabular-nums`}
             disabled={disabled}
             id="hh69-session-count"
             inputMode="numeric"

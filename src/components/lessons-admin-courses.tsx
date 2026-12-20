@@ -94,7 +94,7 @@ function ProgramList({ props }: { props: CoursesProps }) {
       <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h2 className={sectionTitle}>คอร์สเรียน {programs.length} คอร์ส</h2>
-          <p className="mt-1 text-sm text-ink-muted">เพิ่มคอร์สก่อน แล้วจึงสร้างรอบเรียนของคอร์สนั้นในแท็บ &quot;ปฏิทิน&quot;</p>
+          <p className="mt-1 text-sm text-ink-muted">เพิ่มคอร์สก่อน แล้วจึงสร้างรอบเรียนของคอร์สนั้นที่เมนู &quot;ปฏิทินและเช็กชื่อ&quot;</p>
         </div>
         <CreateDrawer failed={props.failed} hint="ชื่อคอร์ส ระดับ ผู้สอน ราคา" label="เพิ่มคอร์ส" title="เพิ่มคอร์สเรียน" version={props.version}>
           <ProgramForm coaches={coaches} disabled={props.bypass} v2={props.v2} venues={venues} />

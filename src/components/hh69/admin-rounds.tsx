@@ -74,9 +74,9 @@ function CoachPlaceSeats({ disabled, round }: { disabled: boolean; round: Hh69Ro
             รับได้
             <Hh69Required />
           </span>
-          <span className="relative mt-1.5 block">
+          <span className="relative mt-1.5 block max-w-44">
             <input
-              className={`${fieldInputClass("md", { margin: false })} pr-10 tabular-nums`}
+              className={`${fieldInputClass("md", { margin: false })} max-w-none pr-10 tabular-nums`}
               defaultValue={round?.capacity ?? ""}
               disabled={disabled}
               inputMode="numeric"

@@ -118,6 +118,27 @@ button {
   cursor: pointer;
 }
 
+@layer base {
+  /*
+   * A grid without columns gets one "auto" column, which grows to its widest child: a long table or
+   * a scrolling row of chips then pushes the whole page wider than a phone. One column that may
+   * shrink keeps the scrolling inside the child. Any grid-cols-* class still wins.
+   */
+  :where(.grid:not(.grid-flow-col)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* sr-only text is absolutely positioned: without this it escapes the scrolling box and widens the page. */
+  :where(.overflow-x-auto) {
+    position: relative;
+  }
+
+  /* A number box is as wide as a number, not as the column. With a unit inside: max-w-none. */
+  :where(input[type="number"]) {
+    max-width: 9rem;
+  }
+}
+
 .bg-peagc-purple {
   background-color: var(--peagc-purple) !important;
 }

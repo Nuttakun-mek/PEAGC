@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BadgeCheck, Eye, History, KeyRound } from "lucide-react";
+import { BadgeCheck, ChevronDown, Eye, History, KeyRound } from "lucide-react";
 
 import { LessonApplicantMemberPanel } from "@/components/lesson-applicant-member-panel";
 import { MemberCoachRole } from "@/components/member-coach-role";
@@ -76,11 +76,11 @@ const subTitle = "mt-5 text-sm font-semibold text-ink-muted";
 const emptyText = "mt-3 text-sm text-ink-muted";
 const link = "font-medium text-brand-600 underline-offset-2 hover:underline";
 
-type Column = { align?: "right"; label: string };
+type Column = { align?: "right"; label: string; /** phones: the value needs its label to make sense */ named?: boolean };
 
 /**
- * Rows with a column header on wider screens; on phones each value carries its own small label
- * (the header row is visual only, screen readers get the per-cell label).
+ * Rows with a column header on wider screens; on phones the values sit two to a line, and only
+ * those that need it carry a label (the header row is visual, screen readers get every label).
  */
 function RowList({ columns, grid, rows }: { columns: Column[]; grid: string; rows: Array<{ cells: React.ReactNode[]; key: string }> }) {
   return (
@@ -94,11 +94,11 @@ function RowList({ columns, grid, rows }: { columns: Column[]; grid: string; row
       </div>
       <ul className="divide-y divide-line">
         {rows.map((row) => (
-          <li className={`grid gap-1.5 py-3 md:items-start md:gap-4 ${grid}`} key={row.key}>
+          <li className={`grid grid-cols-2 gap-x-4 gap-y-1.5 py-2.5 md:items-start md:gap-4 md:py-3 ${grid}`} key={row.key}>
             {row.cells.map((cell, index) => (
-              <div className={`flex gap-2 text-sm md:block ${columns[index]?.align === "right" ? "md:text-right" : ""}`} key={columns[index]?.label ?? index}>
-                <span className="w-20 shrink-0 text-ink-subtle md:sr-only">{columns[index]?.label}</span>
-                <div className="min-w-0 text-ink">{cell}</div>
+              <div className={`min-w-0 text-sm ${columns[index]?.align === "right" ? "md:text-right" : ""}`} key={columns[index]?.label ?? index}>
+                <span className={columns[index]?.named ? "block text-xs text-ink-subtle md:sr-only" : "sr-only"}>{columns[index]?.label}</span>
+                <div className="min-w-0 break-words text-ink">{cell}</div>
               </div>
             ))}
           </li>
@@ -177,22 +177,24 @@ function ProfileCard({ data }: { data: Member360Data }) {
           </p>
         </div>
       </div>
-      <dl className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 xl:grid-cols-4">
         <Detail label="เลขสมาชิก" value={<span className="tabular-nums">{orUnset(member.member_code)}</span>} />
         <Detail label="รหัสพนักงาน" value={<span className="tabular-nums">{orUnset(member.employee_code)}</span>} />
         <Detail label="เบอร์โทร" value={<PhoneValue phone={member.phone} />} />
-        <Detail
-          label="อีเมล"
-          value={
-            member.email ? (
-              <a className={`${link} break-all`} href={`mailto:${member.email}`}>
-                {member.email}
-              </a>
-            ) : (
-              UNSET
-            )
-          }
-        />
+        <div className="col-span-2 xl:col-span-1">
+          <Detail
+            label="อีเมล"
+            value={
+              member.email ? (
+                <a className={`${link} break-all`} href={`mailto:${member.email}`}>
+                  {member.email}
+                </a>
+              ) : (
+                UNSET
+              )
+            }
+          />
+        </div>
         <Detail label="LINE ID" value={orUnset(member.line_id)} />
         <Detail label="หน่วยงาน" value={orUnset(member.department || member.organization)} />
         <Detail label="สังกัด" value={orUnset(member.affiliation)} />
@@ -207,10 +209,14 @@ function MemberPreview({ data }: { data: Member360Data }) {
   const firstName = member.nickname || member.full_name.trim().split(/\s+/)[0] || member.full_name;
   return (
     <section aria-labelledby="member-view-title" className={card} id="member-view">
-      <h2 className={sectionTitle} id="member-view-title">
-        <Eye className="size-5 text-brand-600" aria-hidden="true" />
-        สิ่งที่สมาชิกเห็น
-      </h2>
+      <details className="group/view">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 [&::-webkit-details-marker]:hidden">
+        <h2 className={sectionTitle} id="member-view-title">
+          <Eye className="size-5 text-brand-600" aria-hidden="true" />
+          สิ่งที่สมาชิกเห็น
+        </h2>
+        <ChevronDown className="size-4 shrink-0 text-ink-subtle transition group-open/view:rotate-180" aria-hidden="true" />
+      </summary>
       <p className="mt-1 text-sm text-ink-muted">ตัวอย่างหน้าแรกของสมาชิกคนนี้ ดูได้อย่างเดียว ไม่ได้เข้าระบบแทนสมาชิก</p>
 
       <div className="mx-auto mt-4 max-w-sm rounded-[1.75rem] border-[6px] border-neutral-bg bg-canvas p-3">
@@ -248,6 +254,7 @@ function MemberPreview({ data }: { data: Member360Data }) {
           <p className="mt-2 rounded-xl border border-line bg-white px-3 py-4 text-center text-sm text-ink-muted">ตอนนี้ไม่มีนัดหรือเรื่องที่ต้องทำ</p>
         )}
       </div>
+      </details>
     </section>
   );
 }
@@ -450,7 +457,7 @@ function LessonsSection({ data }: { data: Member360Data }) {
 
 function EventsSection({ data, suffix }: { data: Member360Data; suffix: string }) {
   const { events } = data;
-  const columns: Column[] = [{ label: "วันที่" }, { label: "กิจกรรม" }, { label: "สถานะ" }, { label: "เช็กอิน · สกอร์" }];
+  const columns: Column[] = [{ label: "วันที่" }, { label: "กิจกรรม" }, { label: "สถานะ" }, { label: "เช็กอิน · สกอร์", named: true }];
   const grid = "md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)_9rem_minmax(0,1.2fr)]";
   const toRows = (rows: Member360Data["events"]["upcoming"]) =>
     rows.map((row) => ({
@@ -509,7 +516,7 @@ function EventsSection({ data, suffix }: { data: Member360Data; suffix: string }
 
 function PaymentsSection({ data, suffix }: { data: Member360Data; suffix: string }) {
   const { payments } = data;
-  const columns: Column[] = [{ label: "วันที่" }, { label: "รายการ" }, { align: "right", label: "ยอดเงิน" }, { label: "สถานะ" }, { label: "ตรวจเมื่อ" }];
+  const columns: Column[] = [{ label: "วันที่" }, { label: "รายการ" }, { align: "right", label: "ยอดเงิน" }, { label: "สถานะ" }, { label: "ตรวจเมื่อ", named: true }];
   const grid = "md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.5fr)_7rem_8rem_minmax(0,1fr)]";
   const waiting = payments.rows.some((row) => row.status === "review" || (row.status === "pending" && row.hasSlip));
   return (
@@ -607,7 +614,7 @@ function NotificationsSection({ data }: { data: Member360Data }) {
 }
 
 function AuditSection({ data, suffix }: { data: Member360Data; suffix: string }) {
-  const columns: Column[] = [{ label: "เวลา" }, { label: "รายการ" }, { label: "โดย" }, { label: "ก่อน → หลัง" }];
+  const columns: Column[] = [{ label: "เวลา" }, { label: "รายการ" }, { label: "โดย", named: true }, { label: "ก่อน → หลัง", named: true }];
   const grid = "md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.3fr)_minmax(0,0.9fr)_minmax(0,1.8fr)]";
   return (
     <Section
@@ -727,9 +734,9 @@ export default async function Member360Page({ params, searchParams }: PageProps)
           <ProfileCard data={data} />
         </div>
 
-        <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="mt-4 grid items-start gap-4 lg:mt-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-6">
           {/* Phones: the member's view and status come first; desktop: a side column. */}
-          <div className="grid gap-6 lg:order-2">
+          <div className="grid gap-4 lg:order-2 lg:gap-6">
             {canResetPassword ? <MemberPasswordReset disabled={access.isBypass} hasLogin={Boolean(member.user_id)} memberId={member.id} /> : null}
             <MemberPreview data={data} />
             <DirectoryCard data={data} suffix={suffix} />
@@ -737,7 +744,7 @@ export default async function Member360Page({ params, searchParams }: PageProps)
             <MembershipCard data={data} />
             <PointsCard data={data} />
           </div>
-          <div className="grid min-w-0 gap-6 lg:order-1">
+          <div className="grid min-w-0 gap-4 lg:order-1 lg:gap-6">
             <LessonsSection data={data} />
             <LessonApplicantMemberPanel clubId={access.clubId} isBypass={access.isBypass} memberId={member.id} query={query} />
             <EventsSection data={data} suffix={suffix} />

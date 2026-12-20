@@ -4,7 +4,7 @@
  */
 
 const cell =
-  "input-compact h-9 w-full min-w-0 rounded border border-line bg-white text-center text-sm tabular-nums text-ink outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/15 disabled:bg-canvas disabled:text-ink-muted";
+  "input-compact h-9 w-full min-w-0 px-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none rounded border border-line bg-white text-center text-sm tabular-nums text-ink outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-600/15 disabled:bg-canvas disabled:text-ink-muted";
 
 export function HoleGrid({
   disabled,
@@ -26,11 +26,11 @@ export function HoleGrid({
           <table className="w-full table-fixed text-center text-sm" key={start}>
             <caption className="sr-only">{start === 0 ? "หลุม 1-9" : "หลุม 10-18"}</caption>
             <colgroup>
-              <col className="w-14" />
+              <col className="w-9 sm:w-14" />
               {holes.map((index) => (
                 <col key={index} />
               ))}
-              <col className="w-12" />
+              <col className="w-8 sm:w-12" />
             </colgroup>
             <thead>
               <tr className="text-xs text-ink-subtle">
@@ -47,7 +47,7 @@ export function HoleGrid({
               <tr>
                 <th className="pr-1 text-left text-xs font-medium text-ink-subtle" scope="row">พาร์</th>
                 {holes.map((index) => (
-                  <td className="px-0.5 py-0.5" key={index}>
+                  <td className="px-px py-0.5 sm:px-0.5" key={index}>
                     <input
                       aria-label={`พาร์หลุม ${index + 1}`}
                       className={cell}
@@ -70,7 +70,7 @@ export function HoleGrid({
                   <abbr className="no-underline" title="ลำดับความยากของหลุม (Stroke index) 1 = ยากที่สุด">SI</abbr>
                 </th>
                 {holes.map((index) => (
-                  <td className="px-0.5 py-0.5" key={index}>
+                  <td className="px-px py-0.5 sm:px-0.5" key={index}>
                     <input
                       aria-label={`ลำดับความยาก (SI) หลุม ${index + 1}`}
                       className={cell}

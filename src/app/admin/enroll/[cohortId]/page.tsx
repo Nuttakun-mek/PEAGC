@@ -173,7 +173,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         sessionCount = countOfSessions.count;
         coaches = coachList;
         if (!roundsWithCoach.error) rounds = (roundsWithCoach.data ?? []) as Hh69Round[];
-        issues.push({ error: sessionResult.error, label: "ตารางเรียน" });
+        issues.push({ error: sessionResult.error, label: "คาบเรียน" });
       }
     }
   }

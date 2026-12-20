@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { cleanup, createAdmin, createLogin, ensureClub, seedPairs, withDb } from "../support/local-db";
+import { cleanup, createAdmin, createLogin, ensureClub, PAIRS, seedPairs, withDb } from "../support/local-db";
 import { pickTime } from "../support/pickers";
 
 /**
@@ -63,6 +63,22 @@ test("staff generate the schedule: every learner is seated in their group's sess
   );
   // 2 groups × 4 sessions; group A has 2 learners, group B 1.
   expect(counts).toEqual({ seats: 4 * 2 + 4 * 1, sessions: 8 });
+});
+
+test("the lesson calendar shows the project's classes and opens them on the project's page", async ({ page }) => {
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+  const [first] = await query<{ day: string; id: string }>(
+    "select id, to_char(starts_at at time zone 'Asia/Bangkok', 'YYYY-MM-DD') as day from hh69.sessions where cohort_id = $1 order by starts_at limit 1",
+    [ids.cohortId],
+  );
+  await page.goto(`/admin/lessons?date=${first.day}`);
+  // The week grid and the phone list are both in the page; only one is visible at this width.
+  const entry = page.locator(`a[href*="#session-${first.id}"]:visible`);
+  await expect(entry).toContainText(PAIRS.cohortTitle);
+  await entry.click();
+  await expect(page).toHaveURL(new RegExp(`/admin/enroll/${ids.cohortId}\\?tab=sessions&week=`));
+  await expect(page.locator(`#session-${first.id}`)).toBeVisible();
 });
 
 test("the instructor checks learners in from the coach portal", async ({ page }) => {

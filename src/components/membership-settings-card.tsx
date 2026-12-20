@@ -89,9 +89,9 @@ export async function MembershipSettingsCard({
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block">
             <span className={fieldLabel}>ค่าบำรุงรายปี</span>
-            <span className="relative block">
+            <span className="relative block max-w-44">
               <input
-                className={`${input} pr-12 tabular-nums`}
+                className={`${input} max-w-none pr-12 tabular-nums`}
                 defaultValue={settings.annualFee > 0 ? String(settings.annualFee) : ""}
                 disabled={disabled}
                 inputMode="decimal"

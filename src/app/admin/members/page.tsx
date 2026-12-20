@@ -25,6 +25,8 @@ import { MemberAvatar } from "@/components/member-avatar";
 import { MembersBulkApproveBar } from "@/components/members-bulk-approve-bar";
 import { LoadErrorBanner, StatusBanner, toneForStatus } from "@/components/status-banner";
 import { DateField } from "@/components/ui/date-fields";
+import { FilterSelect } from "@/components/ui/filter-select";
+import { MoreSettings } from "@/components/ui/more-settings";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
@@ -404,11 +406,15 @@ function MatchedMark() {
 
 const memberRowGrid =
   "xl:grid-cols-[minmax(0,1.9fr)_minmax(0,1.15fr)_minmax(0,1.2fr)_minmax(0,1.1fr)_minmax(0,0.8fr)_6.5rem]";
-/** Label in front of each value on phones; read out by screen readers on desktop (header row is visual). */
-const cellLabel = "w-20 shrink-0 text-ink-subtle xl:sr-only";
-const cellWrap = "flex gap-2 pl-12 text-sm xl:block xl:pl-0";
+/** Read out with each value (the header row is visual). Phones show a few short lines per member instead of a labelled table. */
+const cellLabel = "sr-only";
+const cellWrap = "pl-12 text-sm md:pl-0";
+/** Tablet: name on the left, buttons on the right, the four facts two by two between them. */
+const tabletRowGrid = "md:max-xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] md:max-xl:gap-x-4";
+/** Changing a filter goes back to the first page and closes the open row. */
+const filterResets = ["page", "member", "panel"];
 const searchInput =
-  "mt-1.5 h-10 w-full rounded-lg border border-line bg-white pl-10 pr-3 text-ink outline-none transition focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10";
+  "h-10 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-ink outline-none transition focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10";
 
 const lifecycleFilterOptions: Array<MemberLifecycle | "all"> = [
   "all",
@@ -507,10 +513,6 @@ function MemberForm({
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="block">
-          <span className={fieldLabel}>ชื่อเล่น</span>
-          <input className={fieldInput} defaultValue={member?.nickname ?? ""} disabled={disabled} name="nickname" />
-        </label>
-        <label className="block">
           <span className={fieldLabel}>เบอร์โทร</span>
           <input
             autoComplete="off"
@@ -539,33 +541,6 @@ function MemberForm({
           />
         </label>
         <label className="block">
-          <span className={fieldLabel}>ไอดีไลน์</span>
-          <input className={fieldInput} defaultValue={member?.line_id ?? ""} disabled={disabled} name="lineId" />
-        </label>
-      </div>
-
-      {/* Three similar-sounding fields: say which one is for whom. */}
-      <fieldset className="grid gap-4 rounded-lg border border-line bg-white p-4 sm:grid-cols-3">
-        <legend className="px-1 text-sm font-semibold text-ink">หน่วยงาน</legend>
-        <label className="block">
-          <span className={fieldLabel}>หน่วยงาน (กอง)</span>
-          <input className={fieldInput} defaultValue={member?.department ?? ""} disabled={disabled} name="department" />
-          <span className={fieldHint}>พนักงาน PEA: ตามฐานสมาชิกสมาคม เช่น กองบริการ</span>
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>สังกัด (สายงาน / สำนัก)</span>
-          <input className={fieldInput} defaultValue={member?.affiliation ?? ""} disabled={disabled} name="affiliation" />
-          <span className={fieldHint}>พนักงาน PEA: ตามฐานสมาชิกสมาคม</span>
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>หน่วยงาน / บริษัท</span>
-          <input className={fieldInput} defaultValue={member?.organization ?? ""} disabled={disabled} name="organization" />
-          <span className={fieldHint}>บุคคลภายนอก: ชื่อบริษัทหรือหน่วยงานที่สังกัด</span>
-        </label>
-      </fieldset>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <label className="block">
           <span className={fieldLabel}>ประเภทสมาชิก</span>
           <select
             className={fieldInput}
@@ -593,10 +568,40 @@ function MemberForm({
           </select>
           {member ? <span className={fieldHint}>ระงับหรือพ้นสภาพพร้อมเหตุผล ใช้กล่อง &quot;สถานะสมาชิกภาพ&quot; ด้านบน</span> : null}
         </label>
-        <DateField defaultValue={member?.joined_at} disabled={disabled} label="วันที่เข้าร่วม" name="joinedAt" />
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <MoreSettings hint="ชื่อเล่น ไลน์ หน่วยงาน วันที่เข้าร่วม แต้มต่อ หมายเหตุ" title="ข้อมูลเพิ่มเติม">
+        <div className="grid gap-4 @md:grid-cols-2 @2xl:grid-cols-3">
+        <label className="block">
+          <span className={fieldLabel}>ชื่อเล่น</span>
+          <input className={fieldInput} defaultValue={member?.nickname ?? ""} disabled={disabled} name="nickname" />
+        </label>
+        <label className="block">
+          <span className={fieldLabel}>ไอดีไลน์</span>
+          <input className={fieldInput} defaultValue={member?.line_id ?? ""} disabled={disabled} name="lineId" />
+        </label>
+        <DateField defaultValue={member?.joined_at} disabled={disabled} label="วันที่เข้าร่วม" name="joinedAt" />
+        </div>
+      {/* Three similar-sounding fields: say which one is for whom. */}
+      <fieldset className="grid gap-4 rounded-lg border border-line bg-white p-4 @2xl:grid-cols-3">
+        <legend className="px-1 text-sm font-semibold text-ink">หน่วยงาน</legend>
+        <label className="block">
+          <span className={fieldLabel}>หน่วยงาน (กอง)</span>
+          <input className={fieldInput} defaultValue={member?.department ?? ""} disabled={disabled} name="department" />
+          <span className={fieldHint}>พนักงาน PEA: ตามฐานสมาชิกสมาคม เช่น กองบริการ</span>
+        </label>
+        <label className="block">
+          <span className={fieldLabel}>สังกัด (สายงาน / สำนัก)</span>
+          <input className={fieldInput} defaultValue={member?.affiliation ?? ""} disabled={disabled} name="affiliation" />
+          <span className={fieldHint}>พนักงาน PEA: ตามฐานสมาชิกสมาคม</span>
+        </label>
+        <label className="block">
+          <span className={fieldLabel}>หน่วยงาน / บริษัท</span>
+          <input className={fieldInput} defaultValue={member?.organization ?? ""} disabled={disabled} name="organization" />
+          <span className={fieldHint}>บุคคลภายนอก: ชื่อบริษัทหรือหน่วยงานที่สังกัด</span>
+        </label>
+      </fieldset>
+        <div className="grid gap-4 @md:grid-cols-2 @2xl:grid-cols-3">
         <label className="block">
           <span className={fieldLabel}>แต้มต่อ</span>
           <input
@@ -624,7 +629,8 @@ function MemberForm({
           <span className={fieldLabel}>หมายเหตุ</span>
           <input className={fieldInput} defaultValue={member?.note ?? ""} disabled={disabled} name="note" />
         </label>
-      </div>
+        </div>
+      </MoreSettings>
 
       <button className={`${buttonClass("primary")} w-full sm:w-fit`} disabled={disabled} type="submit">
         {member ? <SaveIcon className="size-4" aria-hidden="true" /> : <AddIcon className="size-4" aria-hidden="true" />}
@@ -1080,9 +1086,9 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       ) : null;
 
     return (
-      <li className={`scroll-mt-20 px-5 py-4 ${open ? "bg-brand-50/40" : ""}`} id={`member-${member.id}`} key={member.id}>
-        <div className={`grid gap-2 xl:items-start xl:gap-4 ${memberRowGrid}`}>
-          <div className="flex min-w-0 items-start gap-3">
+      <li className={`scroll-mt-20 px-4 py-3 sm:px-5 xl:py-4 ${open ? "bg-brand-50/40" : ""}`} id={`member-${member.id}`} key={member.id}>
+        <div className={`grid gap-1 md:items-start xl:gap-4 ${tabletRowGrid} ${memberRowGrid}`}>
+          <div className="flex min-w-0 items-start gap-3 md:max-xl:row-span-2">
             {selectBox("mt-2.5 size-5 shrink-0 accent-brand-600")}
             <MemberAvatar avatarUrl={member.avatar_url} displayName={member.full_name} seed={member.member_code ?? member.id} size="xs" />
             <div className="min-w-0">
@@ -1115,15 +1121,18 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
               ) : (
                 <p className="tabular-nums text-ink">{formatPhone(member.phone)}</p>
               )}
-              {member.email ? <p className="break-all text-ink-muted">{member.email}</p> : null}
+              {member.email ? <p className="hidden break-all text-ink-muted xl:block">{member.email}</p> : null}
             </div>
           </div>
 
           <div className={cellWrap}>
             <span className={cellLabel}>ประเภท</span>
             <div className="min-w-0">
-              <p className="text-ink">{member.applicant_type === "external" ? "บุคคลภายนอก" : (member.member_types?.name ?? "ยังไม่ระบุประเภท")}</p>
-              {unit ? <p className="text-ink-muted">{unit}</p> : null}
+              <p className="text-ink">
+                {member.applicant_type === "external" ? "บุคคลภายนอก" : (member.member_types?.name ?? "ยังไม่ระบุประเภท")}
+                {unit ? <span className="text-ink-muted xl:hidden"> · {unit}</span> : null}
+              </p>
+              {unit ? <p className="hidden text-ink-muted xl:block">{unit}</p> : null}
               {member.sponsor ? (
                 <p className="text-ink-muted">
                   รับรองโดย {member.sponsor.full_name}
@@ -1145,12 +1154,12 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
             </div>
           </div>
 
-          <div className={cellWrap}>
+          <div className={`${cellWrap} ${member.membership_expires_at ? "" : "hidden xl:block"}`}>
             <span className={cellLabel}>ใช้ได้ถึง</span>
             <div className="min-w-0">
               {member.membership_expires_at ? (
                 <>
-                  <p className="tabular-nums text-ink">{formatThaiDateShort(member.membership_expires_at)}</p>
+                  <p className="tabular-nums text-ink"><span className="text-ink-muted xl:hidden">ใช้ได้ถึง </span>{formatThaiDateShort(member.membership_expires_at)}</p>
                   {daysLeft !== null && daysLeft >= 0 && lifecycle === "expiring" ? <p className="text-xs text-warning">อีก {daysLeft} วัน</p> : null}
                 </>
               ) : (
@@ -1159,7 +1168,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2 pl-12 xl:flex-col xl:pl-0">
+          <div className="mt-1 flex flex-wrap gap-2 pl-12 md:mt-0 md:flex-col md:pl-0 md:max-xl:col-start-4 md:max-xl:row-span-2 md:max-xl:row-start-1">
             {canApprove ? (
               <form action={approveMember}>
                 <input name="memberId" type="hidden" value={member.id} />
@@ -1244,7 +1253,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
           </StatusBanner>
         ) : null}
 
-        <nav aria-label="กรองตามสถานะ" className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <nav aria-label="กรองตามสถานะ" className="mt-6 grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-6">
           {filterCards.map((item) => {
             const current = filters.lifecycle === item.filter;
             const value = counts[item.filter] ?? 0;
@@ -1252,13 +1261,13 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
             return (
               <Link
                 aria-current={current ? "page" : undefined}
-                className={`rounded-xl border bg-white px-4 py-3 shadow-card transition hover:border-brand-600 ${
+                className={`rounded-xl border bg-white px-3 py-2 shadow-card transition hover:border-brand-600 sm:px-4 sm:py-3 ${
                   current ? "border-brand-600 ring-2 ring-brand-600/15" : "border-line"
                 }`}
                 href={href({ lifecycle: item.filter })}
                 key={item.filter}
               >
-                <span className="block text-sm font-medium text-ink-muted">{item.label}</span>
+                <span className="block truncate text-sm font-medium text-ink-muted">{item.label}</span>
                 <span className={`mt-0.5 block text-h2 font-semibold tabular-nums ${attention ? "text-warning" : "text-ink"}`}>
                   {value.toLocaleString("th-TH")}
                   <span className="ml-1 text-sm font-medium text-ink-subtle">คน</span>
@@ -1388,7 +1397,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         ) : null}
 
         <section aria-labelledby="member-list-title" className="mt-6 rounded-xl border border-line bg-white shadow-card">
-          <div className="border-b border-line p-5">
+          <div className="border-b border-line p-4 sm:p-5">
             <h2 className="scroll-mt-20 text-h3 font-semibold text-ink" id="member-list-title">
               {showArchived
                 ? "สมาชิกที่เก็บถาวร"
@@ -1397,72 +1406,65 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
                   : `สมาชิก${memberLifecycleLabels[filters.lifecycle]}`}{" "}
               <span className="tabular-nums">{totalCount.toLocaleString("th-TH")}</span> คน
             </h2>
-            <form
-              className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-[minmax(0,1fr)_10rem_12.5rem_10rem_9.5rem_auto] xl:items-end"
-              role="search"
-            >
-              {access.isBypass ? <input name="bypass" type="hidden" value="admin" /> : null}
-              <label className="block sm:col-span-2 lg:col-span-3 xl:col-span-1">
-                <span className={fieldLabel}>ค้นหา</span>
-                <span className="relative block">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 mt-0.75 size-4 -translate-y-1/2 text-ink-subtle" aria-hidden="true" />
-                  <input className={searchInput} defaultValue={filters.q} name="q" placeholder="ชื่อ เลขสมาชิก รหัสพนักงาน เบอร์โทร อีเมล" type="search" />
-                </span>
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>สถานะ</span>
-                <select className={fieldInputClass("sm")} defaultValue={filters.lifecycle} name="filter">
-                  {lifecycleFilterOptions.map((value) => (
-                    <option key={value} value={value}>
-                      {value === "all" ? "ทุกสถานะ" : memberLifecycleLabels[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>เหตุผลที่ไม่ตรงฐาน</span>
-                <select className={fieldInputClass("sm")} defaultValue={filters.reason} name="reason">
-                  <option value="all">ทุกเหตุผล</option>
-                  {matchReasons.map((value) => (
-                    <option key={value} value={value}>
-                      {matchReasonLabels[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>ประเภทสมาชิก</span>
-                <select className={fieldInputClass("sm")} defaultValue={filters.type} name="type">
-                  <option value="all">ทุกประเภท</option>
-                  {memberTypes.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className={fieldLabel}>เรียงตาม</span>
-                <select className={fieldInputClass("sm")} defaultValue={filters.sort} name="sort">
-                  {memberSortOptions.map((value) => (
-                    <option key={value} value={value}>
-                      {memberSortLabels[value]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
-                <button className={`${buttonClass("primary")} flex-1 xl:flex-none`} type="submit">
-                  <Search className="size-4" aria-hidden="true" />
+            {/* The search has a button; the filters apply as soon as they are changed. */}
+            <div className="mt-3 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
+              <form className="flex min-w-0 gap-2 lg:w-96" role="search">
+                {access.isBypass ? <input name="bypass" type="hidden" value="admin" /> : null}
+                {filters.lifecycle !== "all" ? <input name="filter" type="hidden" value={filters.lifecycle} /> : null}
+                {filters.reason !== "all" ? <input name="reason" type="hidden" value={filters.reason} /> : null}
+                {filters.type !== "all" ? <input name="type" type="hidden" value={filters.type} /> : null}
+                {filters.sort !== memberSortOptions[0] ? <input name="sort" type="hidden" value={filters.sort} /> : null}
+                <label className="relative block min-w-0 flex-1">
+                  <span className="sr-only">ค้นหาด้วยชื่อ เลขสมาชิก รหัสพนักงาน เบอร์โทร หรืออีเมล</span>
+                  <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" aria-hidden="true" />
+                  <input className={searchInput} defaultValue={filters.q} name="q" placeholder="ชื่อ เลข รหัส หรือเบอร์โทร" type="search" />
+                </label>
+                <button className={buttonClass("primary")} type="submit">
                   ค้นหา
                 </button>
+              </form>
+              <div className="flex items-center gap-2 overflow-x-auto lg:flex-wrap lg:overflow-visible">
+                <FilterSelect
+                  allLabel="ทุกสถานะ"
+                  label="สถานะ"
+                  name="filter"
+                  options={lifecycleFilterOptions.flatMap((value) => (value === "all" ? [] : [{ label: memberLifecycleLabels[value], value }]))}
+                  resets={filterResets}
+                  value={filters.lifecycle === "all" ? "" : filters.lifecycle}
+                />
+                {memberTypes.length > 1 ? (
+                  <FilterSelect
+                    allLabel="ทุกประเภท"
+                    label="ประเภทสมาชิก"
+                    name="type"
+                    options={memberTypes.map((item) => ({ label: item.name, value: item.id }))}
+                    resets={filterResets}
+                    value={filters.type === "all" ? "" : filters.type}
+                  />
+                ) : null}
+                <FilterSelect
+                  allLabel="ฐานสมาคม: ทั้งหมด"
+                  label="เหตุผลที่ไม่ตรงฐาน"
+                  name="reason"
+                  options={matchReasons.map((value) => ({ label: matchReasonLabels[value], value }))}
+                  resets={filterResets}
+                  value={filters.reason === "all" ? "" : filters.reason}
+                />
+                <FilterSelect
+                  allLabel={`เรียง: ${memberSortLabels[memberSortOptions[0]]}`}
+                  label="เรียงตาม"
+                  name="sort"
+                  options={memberSortOptions.slice(1).map((value) => ({ label: `เรียง: ${memberSortLabels[value]}`, value }))}
+                  resets={filterResets}
+                  value={filters.sort === memberSortOptions[0] ? "" : filters.sort}
+                />
                 {hasFilters ? (
-                  <Link className={buttonClass("ghost")} href={clearHref}>
+                  <Link className={`${buttonClass("ghost")} shrink-0`} href={clearHref}>
                     ล้างตัวกรอง
                   </Link>
                 ) : null}
               </div>
-            </form>
+            </div>
           </div>
 
           {pendingOnPage.length ? (

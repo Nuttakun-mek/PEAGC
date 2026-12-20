@@ -16,6 +16,8 @@ export type NavItem = {
   label: string;
   /** Shorter label for the phone tab bar. */
   short?: string;
+  /** ?tab= values of `href`'s page that belong to this item, when several items share one page. */
+  tabs?: readonly string[];
 };
 
 export type NavGroup = { items: NavItem[]; label: string };
@@ -41,13 +43,22 @@ export const adminNav: NavGroup[] = [
     ],
   },
   {
-    label: "เรียนและกิจกรรม",
+    // In the order the work is done: today's classes, who is coming in, then what is set up once.
+    label: "การเรียน",
     items: [
-      { area: "lessons", href: "/admin/lessons", icon: "lessons", label: "ตารางเรียน", short: "เรียน" },
+      { area: "lessons", href: "/admin/lessons", icon: "calendar", label: "ปฏิทินและเช็กชื่อ", short: "เรียน" },
       // Public first-come sign-up (no login), schema hh69; same staff as the lessons area.
-      { area: "lessons", href: "/admin/enroll", icon: "lessons", label: "รับสมัครเรียน" },
+      { area: "lessons", href: "/admin/enroll", icon: "enroll", label: "รับสมัครและผู้เรียน", short: "รับสมัคร" },
+      { area: "lessons", href: "/admin/lessons?tab=courses", icon: "lessons", label: "คอร์สและแพ็กเกจ", tabs: ["courses", "packages", "credits"] },
+      { area: "lessons", href: "/admin/lessons?tab=coaches", icon: "coach", label: "ผู้สอนและสถานที่", tabs: ["coaches", "venues"] },
+      { area: "lessons", href: "/admin/lessons?tab=settings", icon: "rules", label: "กติกาและประกาศ", tabs: ["settings", "rules", "announcement"] },
       // The coach portal (outside /admin) as staff see it: pick a coach, roster, check-in.
-      { area: "lessons", href: "/coach", icon: "coach", label: "ตารางสอนผู้สอน" },
+      { area: "lessons", href: "/coach", icon: "checkIn", label: "มุมมองผู้สอน" },
+    ],
+  },
+  {
+    label: "กิจกรรม",
+    items: [
       { area: "events", href: "/admin/events", icon: "events", label: "กิจกรรมออกรอบ", short: "กิจกรรม" },
     ],
   },
@@ -76,6 +87,16 @@ export const adminTabBar: NavItem[] = [
 
 export function isNavActive(pathname: string, href: string) {
   return href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+/**
+ * The one menu item to highlight. Items that share a page differ by ?tab=: the item listing the
+ * tab wins, and the plain link of the page takes every other tab.
+ */
+export function activeNavHref(items: readonly NavItem[], pathname: string, tab: string | null): string | null {
+  const here = items.filter((item) => isNavActive(pathname, item.href.split("?")[0]));
+  const byTab = tab ? here.find((item) => item.tabs?.includes(tab)) : undefined;
+  return (byTab ?? here.find((item) => !item.tabs))?.href ?? null;
 }
 
 /** Area of a menu item: its own `area`, else the area whose landing page is the longest prefix of `href`. */

@@ -22,6 +22,18 @@ export const lessonsAdminTabs = [
 
 export type LessonsAdminTab = (typeof lessonsAdminTabs)[number]["key"] | "create";
 
+/** The page shows one job at a time, each with its own item in the side menu (src/lib/nav.ts). */
+export const lessonsAdminSections: ReadonlyArray<{ description: string; tabs: readonly LessonsAdminTab[]; title: string }> = [
+  { description: "แตะช่องว่างเพื่อเพิ่มรอบ แตะรอบเพื่อเช็กชื่อ ย้าย หรือยกเลิก", tabs: ["calendar", "create"], title: "ปฏิทินและเช็กชื่อ" },
+  { description: "คอร์สที่เปิดสอน แพ็กเกจที่ขาย และเครดิตของสมาชิก", tabs: ["courses", "packages"], title: "คอร์สและแพ็กเกจ" },
+  { description: "รายชื่อผู้สอน บัญชีเข้าใช้งาน และสถานที่เรียน", tabs: ["coaches"], title: "ผู้สอนและสถานที่" },
+  { description: "ช่วงเปิดจอง เงื่อนไขการจอง และประกาศที่สมาชิกต้องรับทราบ", tabs: ["settings", "announcement"], title: "กติกาและประกาศ" },
+];
+
+export function lessonsAdminSection(tab: LessonsAdminTab) {
+  return lessonsAdminSections.find((section) => section.tabs.includes(tab)) ?? lessonsAdminSections[0];
+}
+
 /** Old and friendly keys still in links (dashboard, palette, audit log, older redirects). */
 const tabAliases: Record<string, LessonsAdminTab> = {
   announcement: "announcement",

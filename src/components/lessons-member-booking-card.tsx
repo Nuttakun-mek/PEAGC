@@ -74,9 +74,11 @@ export function LessonsMemberBookingCard({
           {bookingBadgeLabel(booking)}
         </StatusBadge>
       </div>
-      <p className="mt-2 text-h3 font-semibold text-ink">{formatThaiDateLong(slot.date)}</p>
-      <p className="text-h3 font-semibold tabular-nums text-brand-600">{timeRange}</p>
-      <div className="mt-2 grid gap-1 text-base text-ink-muted">
+      <p className="mt-2 flex flex-wrap gap-x-3 text-h3 font-semibold text-ink">
+        <span>{formatThaiDateLong(slot.date)}</span>
+        <span className="tabular-nums text-brand-600">{timeRange}</span>
+      </p>
+      <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-base text-ink-muted">
         <p className="flex items-start gap-2">
           <MapPin className="mt-1 size-4 shrink-0 text-ink-subtle" aria-hidden="true" />
           <span>
@@ -117,26 +119,26 @@ export function LessonsMemberBookingCard({
       ) : null}
 
       {actions.canChange || actions.canCancel || showCalendar ? (
-        <div className="mt-4 grid gap-2 sm:flex sm:flex-wrap">
+        <div className="mt-4 flex flex-wrap gap-2">
           {actions.canChange && changeHref ? (
-            <Link className={`${buttonClass("secondary", "lg")} w-full sm:w-auto`} href={changeHref}>
+            <Link className={`${buttonClass("secondary", "md")} min-h-11 grow sm:grow-0`} href={changeHref}>
               <RescheduleIcon className="size-4" aria-hidden="true" />
               เปลี่ยนรอบ
             </Link>
           ) : null}
           {showCalendar ? (
-            <a className={`${buttonClass("secondary", "lg")} w-full sm:w-auto`} href={`/api/calendar/lesson/${booking.id}`}>
+            <a className={`${buttonClass("secondary", "md")} min-h-11 grow sm:grow-0`} href={`/api/calendar/lesson/${booking.id}`}>
               <CalendarPlus className="size-4" aria-hidden="true" />
               เพิ่มลงปฏิทิน
             </a>
           ) : null}
           {actions.canCancel ? (
-            <form action={cancelLessonBooking} className="w-full sm:w-auto">
+            <form action={cancelLessonBooking} className="grow sm:grow-0">
               <input name="bookingId" type="hidden" value={booking.id} />
               <input name="returnTo" type="hidden" value="/member/lessons" />
               {actions.lateCancel ? <input name="acceptLate" type="hidden" value="on" /> : null}
               <ConfirmSubmitButton
-                className={`${buttonClass("danger", "lg")} w-full`}
+                className={`${buttonClass("danger", "md")} min-h-11 w-full`}
                 confirmLabel={actions.lateCancel ? "ยกเลิก ไม่คืนเครดิต" : cancelLabel}
                 details={cancelDetails}
                 disabled={demo}

@@ -60,9 +60,9 @@ export function PaymentDecisionFields({
       <div className="grid gap-4 sm:grid-cols-2">
         <label className="block">
           <span className={fieldLabel}>ยอดที่ได้รับ</span>
-          <span className="relative mt-1.5 block">
+          <span className="relative mt-1.5 block max-w-44">
             <input
-              className={`${fieldInputClass("md", { margin: false })} pr-12 tabular-nums`}
+              className={`${fieldInputClass("md", { margin: false })} max-w-none pr-12 tabular-nums`}
               defaultValue={defaultAmount}
               inputMode="decimal"
               min="0"

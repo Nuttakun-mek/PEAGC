@@ -219,9 +219,9 @@ function BahtInput({
   return (
     <label className="block">
       <span className={fieldLabel}>{label}</span>
-      <span className="relative mt-1.5 block">
+      <span className="relative mt-1.5 block max-w-44">
         <input
-          className={`${fieldInputClass("md", { margin: false })} pr-14 tabular-nums`}
+          className={`${fieldInputClass("md", { margin: false })} max-w-none pr-14 tabular-nums`}
           // Empty is saved as 0 (free), so a free event shows the placeholder instead of a 0.
           defaultValue={defaultValue ? defaultValue : ""}
           disabled={disabled}
@@ -318,9 +318,9 @@ function EventForm({
       <div className="grid gap-4 sm:grid-cols-3">
         <label className="block">
           <span className={fieldLabel}>จำนวนรับ</span>
-          <span className="relative mt-1.5 block">
+          <span className="relative mt-1.5 block max-w-44">
             <input
-              className={`${fieldInputClass("md", { margin: false })} pr-12 tabular-nums`}
+              className={`${fieldInputClass("md", { margin: false })} max-w-none pr-12 tabular-nums`}
               defaultValue={event?.capacity ?? ""}
               disabled={disabled}
               inputMode="numeric"

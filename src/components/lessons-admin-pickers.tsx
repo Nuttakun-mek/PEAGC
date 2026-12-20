@@ -57,7 +57,7 @@ export function LessonsAdminCoachPicker({
           ))}
           <option value={OTHER}>พิมพ์ชื่อเอง…</option>
         </select>
-        {!options.length ? <span className={fieldHint}>ยังไม่มีรายชื่อผู้สอน เพิ่มได้ที่แท็บ &quot;ผู้สอนและสถานที่&quot;</span> : null}
+        {!options.length ? <span className={fieldHint}>ยังไม่มีรายชื่อผู้สอน เพิ่มได้ที่เมนู &quot;ผู้สอนและสถานที่&quot;</span> : null}
       </label>
       {coachId === OTHER ? (
         <label className="block">

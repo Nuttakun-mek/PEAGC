@@ -5,12 +5,14 @@ import {
   type CourseExtras,
   type LessonsBase,
   type LoadIssue,
+  type LoginOption,
   type StaffName,
   countAnnouncementAcks,
   loadClosures,
   loadCoachRequests,
   loadCourseExtras,
   loadLessonsBase,
+  loadMemberLogins,
   loadRoster,
   loadSlot,
   loadSlotList,
@@ -34,6 +36,8 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonPrimary, buttonSecondary, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
+import { hh69SchemaMissing } from "@/lib/hh69/admin";
+import { hh69LoadClubSessions } from "@/lib/hh69/sessions";
 import { appIcons } from "@/lib/icons";
 import {
   type AdminLessonSlot,
@@ -44,6 +48,7 @@ import {
   coachHours,
   generatedStatusMessage,
   lessonsAdminHref,
+  lessonsAdminSection,
   lessonsAdminTabs,
   moveTargets,
   parseCalendarQuery,
@@ -61,6 +66,7 @@ import {
   sampleCoachRequests,
 } from "@/lib/lessons/coach-requests";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
+import { type ProjectSession, sampleProjectSessions, toProjectSession } from "@/lib/lessons/project-sessions";
 import { defaultLessonRules } from "@/lib/lessons/rules";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
 import type { LessonClosure, LessonRosterRow } from "@/lib/lessons/types";
@@ -251,8 +257,10 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   };
   let hours = new Map<string, { hours: number; rounds: number }>();
   let staffNames = new Map<string, StaffName>();
+  let logins: LoginOption[] = [];
   let acks: number | null = null;
   let coachRequests: CoachRequestRow[] = [];
+  let projectSessions: ProjectSession[] = [];
 
   if (bypass) {
     const sample = lessonSampleData(today);
@@ -295,6 +303,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
       pendingEnrollments: sample.enrollments.filter((row) => row.status === "pending_payment").map((row) => ({ ...row, member_name: "สมชาย ใจงาม (ชาย)" })),
     };
     hours = coachHours(slots);
+    projectSessions = sampleProjectSessions(today);
   } else if (access.clubId) {
     const supabase = await createClient();
     const clubId = access.clubId;
@@ -310,10 +319,14 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         listFrom = list.from;
         issues.push({ error: list.error, label: "รอบเรียน" });
       } else {
-        const [loaded, closureResult] = await Promise.all([
+        const [loaded, closureResult, projectResult] = await Promise.all([
           loadSlotsBetween(supabase, clubId, range.from, range.to, base.v2),
           base.v2 ? loadClosures(supabase, clubId, range.from, range.to) : Promise.resolve({ closures: [], error: null }),
+          hh69LoadClubSessions(supabase.schema("hh69"), clubId, `${range.from}T00:00:00+07:00`, `${addDays(range.to, 1)}T00:00:00+07:00`),
         ]);
+        projectSessions = projectResult.data.map((row) => toProjectSession(row));
+        // Without the sign-up schema there are no project classes to show.
+        if (!hh69SchemaMissing(projectResult.error)) issues.push({ error: projectResult.error, label: "คาบเรียนของโครงการรับสมัคร" });
         calendarSlots = loaded.slots;
         closures = closureResult.closures;
         issues.push({ error: loaded.error, label: "รอบเรียน" }, { error: closureResult.error, label: "วันงดเรียน" });
@@ -347,12 +360,15 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
 
     if (tab === "coaches" && base.v2) {
       const month = monthRange(today);
-      const [monthSlots, names] = await Promise.all([
+      const [monthSlots, names, memberLogins] = await Promise.all([
         loadSlotsBetween(supabase, clubId, `${today.slice(0, 7)}-01`, month.lastOfMonth, true),
         loadStaffNames(supabase, clubId),
+        loadMemberLogins(supabase, clubId),
       ]);
       hours = coachHours(monthSlots.slots);
       staffNames = names.names;
+      logins = memberLogins.logins;
+      if (memberLogins.error) logDbError("admin.lessons member logins", memberLogins.error);
       issues.push({ error: monthSlots.error, label: "ชั่วโมงสอน" });
       if (names.error) logDbError("admin.lessons staff names", names.error);
     }
@@ -378,7 +394,9 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   const usesCredits = base.programs.some((program) => program.requires_package);
   const shownSlots = filterSlots(calendarSlots, query);
 
-  const notBookableYet = bookingPhase !== "open" ? " · สมาชิกยังจองไม่ได้จนกว่าจะเปิดจอง (ตั้งได้ที่แท็บ \"กติกา\")" : "";
+  const section = lessonsAdminSection(tab);
+  const sectionTabs = tab === "create" ? [] : lessonsAdminTabs.filter((item) => section.tabs.includes(item.key));
+  const notBookableYet = bookingPhase !== "open" ? " · สมาชิกยังจองไม่ได้จนกว่าจะเปิดจอง (ตั้งได้ที่เมนู \"กติกาและประกาศ\")" : "";
   const statusMessage = params.status ? statusText(params.status, notBookableYet) : null;
   const tabHref = (key: LessonsAdminTab, hash?: string) => lessonsAdminHref({ bypass, hash, tab: key });
   const tabCounts: Partial<Record<LessonsAdminTab, number>> = { coaches: v2 ? base.coaches.length : undefined, courses: base.programs.length };
@@ -412,8 +430,8 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               </Link>
             ) : null
           }
-          description="ปฏิทินรอบเรียน คอร์สและแพ็กเกจ ผู้สอน สถานที่ และกติกาการจอง"
-          title="ตารางเรียน"
+          description={tab === "create" ? "สร้างรอบซ้ำทุกสัปดาห์ในครั้งเดียว เห็นทุกรอบก่อนบันทึก" : section.description}
+          title={tab === "create" ? "สร้างรอบเรียน" : section.title}
         />
 
         {statusMessage && params.status ? (
@@ -430,9 +448,9 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
           </StatusBanner>
         ) : null}
 
-        <nav aria-label="ส่วนของหน้าตารางเรียน" className="-mx-4 mt-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        {sectionTabs.length > 1 ? <nav aria-label={`ส่วนของหน้า${section.title}`} className="-mx-4 mt-6 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <ul className="flex min-w-max gap-1 border-b border-line">
-            {lessonsAdminTabs.map((item) => {
+            {sectionTabs.map((item) => {
               const active = item.key === tab;
               const count = tabCounts[item.key];
               return (
@@ -451,7 +469,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               );
             })}
           </ul>
-        </nav>
+        </nav> : null}
 
         {tab === "calendar" ? (
           <div className="mt-6 grid gap-4">
@@ -489,6 +507,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
                 coachFlags={coachFlags}
                 coaches={base.coaches}
                 programs={base.programs}
+                projectSessions={projectSessions}
                 query={query}
                 returnTo={calendarReturnTo}
                 slots={shownSlots}
@@ -571,7 +590,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               <p className="text-sm text-ink-muted">ต้องมีคอร์สที่สถานะ &quot;ใช้งาน&quot; อย่างน้อย 1 คอร์สก่อน จึงจะสร้างรอบเรียนได้</p>
               <Link className={`${buttonPrimary} mt-3`} href={tabHref("courses")}>
                 <GraduationCap className="size-4" aria-hidden="true" />
-                ไปที่แท็บคอร์ส
+                เพิ่มคอร์ส
               </Link>
             </section>
           )
@@ -587,6 +606,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
             bypass={bypass}
             coaches={base.coaches}
             hours={hours}
+            logins={logins}
             monthLabel={`เดือน${formatMonthLabel(today)}`}
             staffNames={staffNames}
             v2={v2}

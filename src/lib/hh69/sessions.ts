@@ -4,6 +4,7 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import type { Hh69Db } from "./admin-data";
 import type { Hh69SeatStatus } from "./session-plan";
+import type { ProjectSessionRow } from "../lessons/project-sessions";
 
 /** Pair-lesson sessions and seats (migration 20261219110000), read through the caller's session (RLS). */
 
@@ -99,4 +100,17 @@ export async function hh69LoadCoaches(supabase: SupabaseClient, clubId: string |
   if (!clubId) return [];
   const { data } = await supabase.from("lesson_coaches").select("id, full_name, nickname").eq("club_id", clubId).eq("status", "active").order("full_name");
   return (data ?? []) as Hh69Coach[];
+}
+
+/** Classes of every project of the club starting in [from, to), for the lesson calendar (counts only, no names). */
+export async function hh69LoadClubSessions(db: Hh69Db, clubId: string, from: string, to: string): Promise<Loaded<ProjectSessionRow[]>> {
+  const { data, error } = await db
+    .from("sessions")
+    .select("id, cohort_id, kind, starts_at, ends_at, capacity, coach_name, status, cohorts!inner(title, club_id), seats(status)")
+    .eq("cohorts.club_id", clubId)
+    .gte("starts_at", from)
+    .lt("starts_at", to)
+    .order("starts_at", { ascending: true })
+    .limit(500);
+  return { data: (data ?? []) as unknown as ProjectSessionRow[], error };
 }

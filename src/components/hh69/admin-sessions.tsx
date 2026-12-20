@@ -123,7 +123,7 @@ export function Hh69AdminSessions({
 
       <div className={`${card} flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between`}>
         <div>
-          <h2 className="text-h3 font-semibold text-ink">ตารางเรียน</h2>
+          <h2 className="text-h3 font-semibold text-ink">คาบเรียน</h2>
           <p className="mt-0.5 text-sm text-ink-muted">
             {sessionCount
               ? `มีคาบในระบบ ${sessionCount} คาบ กดอัปเดตเมื่อเพิ่มกลุ่มหรือผู้สมัคร (คาบที่มีอยู่แล้วไม่ถูกแก้ไข)`

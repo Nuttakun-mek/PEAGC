@@ -9,7 +9,7 @@ import {
   saveLessonVenue,
   unlinkLessonCoachLogin,
 } from "@/app/admin/lessons/catalog-actions";
-import type { StaffName } from "@/app/admin/lessons/data";
+import type { LoginOption, StaffName } from "@/app/admin/lessons/data";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreateDrawer } from "@/components/create-drawer";
 import { Required, UnitInput, cardFlat, sectionTitle } from "@/components/lessons-admin-fields";
@@ -31,6 +31,8 @@ type CoachesProps = {
   /** the status shown on the page is an error (keeps a submitted add panel open) */
   failed: boolean;
   hours: Map<string, { hours: number; rounds: number }>;
+  /** members with a login, suggested when linking an instructor */
+  logins: LoginOption[];
   monthLabel: string;
   staffNames: Map<string, StaffName>;
   v2: boolean;
@@ -79,6 +81,8 @@ function CoachForm({ coach, disabled }: { coach?: LessonCoach; disabled: boolean
   );
 }
 
+const LOGIN_LIST_ID = "coach-login-options";
+
 function CoachLogin({ coach, disabled, staff }: { coach: LessonCoach; disabled: boolean; staff: StaffName | undefined }) {
   const CoachIcon = appIcons.coach;
   if (coach.user_id) {
@@ -103,11 +107,11 @@ function CoachLogin({ coach, disabled, staff }: { coach: LessonCoach; disabled: 
   return (
     <form action={linkLessonCoachLogin} className="@container grid gap-3 rounded-lg border border-line bg-white p-4">
       <input name="coachId" type="hidden" value={coach.id} />
-      <p className="text-sm text-ink-muted">ให้ผู้สอนสมัครบัญชีด้วยอีเมลของตัวเองก่อน แล้วใส่อีเมลนั้นที่นี่ ผู้สอนจะได้สิทธิ์ &quot;ผู้สอน&quot; ของชมรมนี้อย่างเดียว</p>
+      <p className="text-sm text-ink-muted">เลือกบัญชีของผู้สอนคนนี้ แล้วผู้สอนจะเช็กชื่อผู้เรียนของตัวเองได้ ถ้ายังไม่มีบัญชี ให้ผู้สอนสมัครที่หน้าเข้าสู่ระบบก่อน</p>
       <div className="flex flex-col gap-2 @md:flex-row @md:items-end">
         <label className="block min-w-0 flex-1">
           <span className={fieldLabel}>อีเมลบัญชีของผู้สอน<Required /></span>
-          <input autoComplete="off" className={fieldInput} disabled={disabled} name="email" placeholder="name@example.com" required type="email" />
+          <input autoComplete="off" className={fieldInput} disabled={disabled} list={LOGIN_LIST_ID} name="email" placeholder="พิมพ์ชื่อหรืออีเมล" required type="email" />
         </label>
         <button className={buttonClass("secondary")} disabled={disabled} type="submit">
           <CoachIcon className="size-4" aria-hidden="true" />
@@ -181,6 +185,15 @@ export function LessonsAdminCoaches(props: CoachesProps) {
             <CoachForm disabled={props.bypass} />
           </CreateDrawer>
         </div>
+        <datalist id={LOGIN_LIST_ID}>
+          {props.logins
+            .filter((login) => !props.coaches.some((coach) => coach.user_id === login.userId))
+            .map((login) => (
+              <option key={login.userId} value={login.email}>
+                {login.name}
+              </option>
+            ))}
+        </datalist>
         {props.coaches.length ? (
           <div className="divide-y divide-line">
             {props.coaches.map((coach) => {
@@ -197,7 +210,9 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                         </p>
                         <StatusBadge tone={coach.status === "active" ? "success" : "neutral"}>{lessonCoachStatusLabels[coach.status] ?? coach.status}</StatusBadge>
                       </div>
-                      <p className="mt-0.5 text-sm text-ink-muted">{coach.user_id ? "มีบัญชีเข้าใช้งาน" : "ยังไม่มีบัญชีเข้าใช้งาน"}</p>
+                      <p className={`mt-0.5 text-sm ${coach.user_id || coach.status !== "active" ? "text-ink-muted" : "font-medium text-warning"}`}>
+                        {coach.user_id ? `บัญชี: ${props.staffNames.get(coach.user_id)?.display_name ?? "เชื่อมแล้ว"}` : "ยังไม่เชื่อมบัญชี เช็กชื่อเองไม่ได้"}
+                      </p>
                     </div>
                     <p className="text-sm text-ink">
                       <span className="text-ink-subtle md:hidden">โทร </span>

@@ -20,6 +20,8 @@ type PageProps = { searchParams: Promise<{ bypass?: string; from?: string; to?: 
 const th = "whitespace-nowrap py-2 pr-4 text-left text-xs font-medium text-ink-muted";
 const thNum = "whitespace-nowrap py-2 pr-4 text-right text-xs font-medium text-ink-muted";
 const td = "py-2.5 pr-4 align-top";
+/** Names keep a readable width on phones; the table scrolls sideways instead. */
+const nameCell = "min-w-36";
 const tdNum = "whitespace-nowrap py-2.5 pr-4 text-right align-top tabular-nums";
 
 /** "12,500 บาท" → "12,500": the KPI shows the unit smaller next to the number. */
@@ -54,13 +56,13 @@ function Kpi({
   value: string;
 }) {
   return (
-    <article className={card}>
+    <article className={`${card} max-sm:p-4`}>
       <p className="flex items-center gap-2 text-sm font-medium text-ink-muted">
         <Icon className="size-4" aria-hidden="true" />
         {label}
       </p>
       <p className="mt-2 flex flex-wrap items-baseline gap-x-1.5 text-ink">
-        <span className={`font-semibold tabular-nums ${unit ? "text-kpi" : "text-h2"}`}>{value}</span>
+        <span className={`font-semibold tabular-nums ${unit ? "text-h2 sm:text-kpi" : "text-h2"}`}>{value}</span>
         {unit ? <span className="text-sm font-medium text-ink-muted">{unit}</span> : null}
       </p>
       {note ? <p className="mt-1 text-xs text-ink-subtle">{note}</p> : null}
@@ -189,7 +191,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           <p className="mt-3 text-xs text-ink-subtle">ปีงบประมาณ = 1 ต.ค. – 30 ก.ย. · เลือกวันในอนาคตได้ เพื่อดูรอบเรียนและกิจกรรมที่จะถึง</p>
         </section>
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="mt-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
           {data.paymentAccess ? (
             <>
               <Kpi
@@ -289,7 +291,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
                 <tbody className="divide-y divide-line">
                   {finance.lines.map((line) => (
                     <tr key={line.eventId}>
-                      <td className={td}>{line.eventName}</td>
+                      <td className={`${td} ${nameCell}`}>{line.eventName}</td>
                       <td className={tdNum}>
                         {formatBaht(line.approved)}
                         <span className="block text-xs text-ink-subtle">{count(line.approvedCount)} รายการ</span>
@@ -326,7 +328,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           </h2>
           {lessons.length ? (
             <>
-              <dl className="mt-4 grid gap-3 sm:grid-cols-3">
+              <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <Figure
                   label="อัตราการจอง"
                   note={`จอง ${count(lessonSum.booked)} จาก ${count(lessonSum.seats)} ที่นั่ง ใน ${count(lessonSum.slots)} รอบ`}
@@ -368,7 +370,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
                       const rate = noShowRate(row.attended, row.noShow);
                       return (
                         <tr key={row.programId}>
-                          <td className={td}>{row.programName}</td>
+                          <td className={`${td} ${nameCell}`}>{row.programName}</td>
                           <td className={tdNum}>{count(row.slots)}</td>
                           <td className={tdNum}>{count(row.seats)}</td>
                           <td className={tdNum}>{count(row.booked)}</td>
@@ -414,7 +416,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
                 <tbody className="divide-y divide-line">
                   {coaches.map((row) => (
                     <tr key={row.key}>
-                      <td className={`${td} ${row.key === "none" ? "text-ink-subtle" : ""}`}>{row.name}</td>
+                      <td className={`${td} ${nameCell} ${row.key === "none" ? "text-ink-subtle" : ""}`}>{row.name}</td>
                       <td className={tdNum}>{count(row.slots)}</td>
                       <td className={tdNum}>{formatHours(row.taughtMinutes)}</td>
                       <td className={tdNum}>{formatHours(row.plannedMinutes)}</td>
@@ -453,7 +455,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
                   {events.map((row) => (
                     <tr key={row.eventId}>
                       <td className={`${td} whitespace-nowrap`}>{formatThaiDateShort(row.eventDate)}</td>
-                      <td className={td}>
+                      <td className={`${td} ${nameCell}`}>
                         {access.isBypass ? (
                           <span className="font-medium text-ink">{row.name}</span>
                         ) : (

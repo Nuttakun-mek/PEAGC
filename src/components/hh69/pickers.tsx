@@ -155,7 +155,7 @@ export function Hh69DatePicker({
         aria-haspopup="dialog"
         data-invalid={invalid ? true : undefined}
         aria-label={`${ariaLabel}${readout ? ` ${readout}` : ""}`}
-        className={`${triggerClass} ${boxHeight[size]}`}
+        className={`${triggerClass} ${boxHeight[size]} ${short ? "text-[0.9375rem]" : ""}`}
         disabled={disabled}
         onClick={toggle}
         ref={triggerRef}
@@ -163,7 +163,7 @@ export function Hh69DatePicker({
       >
         <CalendarDays aria-hidden="true" className="size-4 shrink-0 text-brand-600" />
         <span className={`min-w-0 flex-1 truncate ${readout ? "font-medium" : "text-ink-subtle"}`}>{readout || placeholder}</span>
-        <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-ink-subtle transition ${open ? "rotate-180" : ""}`} />
+        {short ? null : <ChevronDown aria-hidden="true" className={`size-4 shrink-0 text-ink-subtle transition ${open ? "rotate-180" : ""}`} />}
       </button>
       <ValueInput invalid={invalid} name={name} required={required} value={value} />
       {open ? (

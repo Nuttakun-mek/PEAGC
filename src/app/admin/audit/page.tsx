@@ -3,8 +3,9 @@ import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
 import { DateField } from "@/components/ui/date-fields";
+import { FilterSelect } from "@/components/ui/filter-select";
 import { PageHeader } from "@/components/ui/page-header";
-import { buttonClass, card, fieldInputClass, fieldLabel } from "@/components/ui/styles";
+import { buttonClass, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
 import { type AuditChange, auditActionLabel, auditEntityLabel, diffAuditData, formatAuditValue, summarizeAuditChanges } from "@/lib/audit-diff";
@@ -65,7 +66,7 @@ const sourceLabels: Record<string, string> = {
   "admin.employees": "ข้อมูลสมาชิก สฟภ.",
   "admin.employees.import": "ฐานสมาชิกสมาคม (นำเข้าไฟล์)",
   "admin.events": "กิจกรรม",
-  "admin.lessons": "ตารางเรียน",
+  "admin.lessons": "ปฏิทินและเช็กชื่อ",
   "admin.members": "รายชื่อสมาชิก",
   "admin.payments": "ตรวจสลิป",
   "admin.settings": "เปิด/ปิดโมดูล",
@@ -326,61 +327,48 @@ export default async function AuditPage({ searchParams }: PageProps) {
           <h2 className="sr-only" id="audit-filter-title">
             ตัวกรอง
           </h2>
-          <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end">
-            {access.isBypass ? <input name="bypass" type="hidden" value="admin" /> : null}
-            {filters.entityId ? <input name="entityId" type="hidden" value={filters.entityId} /> : null}
-            <DateField defaultValue={filters.from} key={`from-${filters.from}`} label="ตั้งแต่" name="from" size="sm" />
-            <DateField defaultValue={filters.to} key={`to-${filters.to}`} label="ถึง" name="to" size="sm" />
-            <label className="block min-w-0">
-              <span className={fieldLabel}>เรื่อง</span>
-              <select className={fieldInputClass("sm")} defaultValue={filters.entity} name="entity">
-                <option value="">ทุกเรื่อง</option>
-                {auditEntityOptions().map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="block min-w-0">
-              <span className={fieldLabel}>ผู้แก้ไข</span>
-              <select className={fieldInputClass("sm")} defaultValue={filters.actor} name="actor">
-                <option value="">ทุกคน</option>
-                {staffOptions.map((option) => (
-                  <option key={option.id} value={option.id}>
-                    {option.label}
-                  </option>
-                ))}
-                <option value="none">ระบบ (อัตโนมัติ)</option>
-              </select>
-            </label>
-            <label className="block min-w-0">
-              <span className={fieldLabel}>การแก้ไข</span>
-              <select className={fieldInputClass("sm")} defaultValue={filters.action} name="action">
-                <option value="">ทุกการแก้ไข</option>
-                {auditActionOptions().map((group) => (
-                  <optgroup key={group.prefix} label={group.label}>
-                    <option value={`${group.prefix}.`}>ทั้งหมดในเรื่องนี้</option>
-                    {group.options.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            </label>
-            <div className="flex gap-2 sm:col-span-2 lg:col-span-1">
-              <button className={`${buttonClass("primary", "sm")} flex-1 lg:flex-none`} type="submit">
+          {/* The dates have a button; the three filters apply as soon as they are changed. */}
+          <div className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end">
+            <form className="flex items-end gap-2">
+              {access.isBypass ? <input name="bypass" type="hidden" value="admin" /> : null}
+              {filters.entityId ? <input name="entityId" type="hidden" value={filters.entityId} /> : null}
+              {filters.entity ? <input name="entity" type="hidden" value={filters.entity} /> : null}
+              {filters.actor ? <input name="actor" type="hidden" value={filters.actor} /> : null}
+              {filters.action ? <input name="action" type="hidden" value={filters.action} /> : null}
+              <DateField defaultValue={filters.from} key={`from-${filters.from}`} label="ตั้งแต่" name="from" size="sm" />
+              <DateField defaultValue={filters.to} key={`to-${filters.to}`} label="ถึง" name="to" size="sm" />
+              <button className={`${buttonClass("primary")} shrink-0`} type="submit">
                 แสดง
               </button>
+            </form>
+            <div className="flex items-center gap-2 overflow-x-auto lg:flex-wrap lg:overflow-visible">
+              <FilterSelect allLabel="ทุกเรื่อง" label="เรื่อง" name="entity" options={auditEntityOptions()} resets={["page"]} value={filters.entity} />
+              <FilterSelect
+                allLabel="ทุกคน"
+                label="ผู้แก้ไข"
+                name="actor"
+                options={[...staffOptions.map((option) => ({ label: option.label, value: option.id })), { label: "ระบบ (อัตโนมัติ)", value: "none" }]}
+                resets={["page"]}
+                value={filters.actor}
+              />
+              <FilterSelect
+                allLabel="ทุกการแก้ไข"
+                label="การแก้ไข"
+                name="action"
+                options={auditActionOptions().flatMap((group) => [
+                  { group: group.label, label: `${group.label} ทั้งหมด`, value: `${group.prefix}.` },
+                  ...group.options.map((option) => ({ group: group.label, label: option.label, value: option.value })),
+                ])}
+                resets={["page"]}
+                value={filters.action}
+              />
               {hasFilters ? (
-                <Link className={buttonClass("ghost", "sm")} href={clearHref}>
+                <Link className={`${buttonClass("ghost", "sm")} shrink-0`} href={clearHref}>
                   ล้างตัวกรอง
                 </Link>
               ) : null}
             </div>
-          </form>
+          </div>
           <p className="mt-3 text-sm text-ink-muted">
             {formatThaiDate(filters.from)} – {formatThaiDate(filters.to)}
             {filters.entityId ? (

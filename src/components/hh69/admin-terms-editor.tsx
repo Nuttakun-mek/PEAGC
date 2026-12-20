@@ -75,7 +75,7 @@ export function Hh69AdminTermsEditor({ defaultValue, disabled, version }: { defa
         <label className="block">
           <span className={fieldLabel}>ข้อกำหนดและเงื่อนไข</span>
           <textarea
-            className={fieldTextarea}
+            className={`${fieldTextarea} max-sm:h-56`}
             disabled={disabled}
             name="termsMd"
             onChange={(event) => setText(event.target.value)}

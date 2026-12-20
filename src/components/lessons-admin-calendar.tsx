@@ -10,6 +10,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonSecondary, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { UNSET, formatThaiDateLong, formatThaiDateShort, orUnset } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
+import type { ProjectSession } from "@/lib/lessons/project-sessions";
 import {
   type AdminLessonProgram,
   type AdminLessonSlot,
@@ -77,6 +78,8 @@ export type CalendarProps = {
   coachFlags?: Record<string, CoachFlag>;
   coaches: LessonCoach[];
   programs: AdminLessonProgram[];
+  /** classes of the sign-up projects in the same weeks; each opens on its project's page */
+  projectSessions?: ProjectSession[];
   query: CalendarQuery;
   slots: AdminLessonSlot[];
   today: string;
@@ -231,13 +234,59 @@ function GridSlot({ placed, props }: { placed: PlacedSlot<AdminLessonSlot & { fi
   );
 }
 
+/** A project class in the time grid (dashed, so it reads as "from a project"). */
+function GridProject({ placed }: { placed: PlacedSlot<ProjectSession> }) {
+  const { lane, lanes, minutes, slot, top } = placed;
+  return (
+    <Link
+      aria-label={projectLabel(slot)}
+      className="absolute z-10 overflow-hidden rounded-md border border-dashed border-brand-600/60 bg-brand-50 px-1.5 py-1 text-xs leading-4 transition hover:z-20 hover:border-solid hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600"
+      href={slot.href}
+      style={{
+        height: `${(minutes / 60) * HOUR_REM - 0.125}rem`,
+        left: `calc(${(lane * 100) / lanes}% + 2px)`,
+        top: `${(top / 60) * HOUR_REM + 0.0625}rem`,
+        width: `calc(${100 / lanes}% - 4px)`,
+      }}
+      title={projectLabel(slot)}
+    >
+      <span className={`block truncate font-semibold tabular-nums ${slot.cancelled ? "text-ink-subtle line-through" : "text-ink"}`}>
+        {slot.start_time} <span className="text-brand-600">{slot.cancelled ? "" : `${slot.taken}/${slot.capacity}`}</span>
+      </span>
+      <span className="block truncate font-medium text-ink">{slot.title}</span>
+      <span className="block truncate text-ink-muted">{orUnset(slot.coach, "ไม่ระบุผู้สอน")}</span>
+    </Link>
+  );
+}
+
+/** The same class in the day list of phones and tablets. */
+function ProjectCard({ session }: { session: ProjectSession }) {
+  return (
+    <Link className="block rounded-lg border border-dashed border-brand-600/60 bg-brand-50 px-3 py-2 transition hover:border-solid hover:shadow-card" href={session.href}>
+      <span className="flex items-center justify-between gap-2">
+        <span className={`text-sm font-semibold tabular-nums ${session.cancelled ? "text-ink-subtle line-through" : "text-ink"}`}>{formatTimeRange(session.start_time, session.end_time)}</span>
+        <span className="text-xs font-medium tabular-nums text-brand-600">{session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน`}</span>
+      </span>
+      <span className="mt-0.5 block truncate text-sm font-medium text-ink">{session.title}</span>
+      <span className="block truncate text-xs text-ink-muted">
+        {session.makeup ? "คาบสำรอง" : "คาบโครงการ"} · {orUnset(session.coach, "ไม่ระบุผู้สอน")}
+      </span>
+    </Link>
+  );
+}
+
+function projectLabel(session: ProjectSession) {
+  return `${session.makeup ? "คาบสำรอง" : "คาบโครงการ"} ${session.title} ${formatTimeRange(session.start_time, session.end_time)} ${session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน`}`;
+}
+
 /**
  * Week: from lg up a time grid (days across, hours down) where an empty cell adds a round at that
  * time and a round opens its panel; on phones and tablets a list per day with "+ เพิ่มรอบ".
  */
 function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string }) {
   const week = buildWeek(props.slots, props.query.date, { today: props.today });
-  const { from, hours } = gridHours(week.days.flatMap((day) => day.slots));
+  const projects = props.projectSessions ?? [];
+  const { from, hours } = gridHours([...week.days.flatMap((day) => day.slots), ...projects.filter((session) => week.days.some((day) => day.date === session.date))]);
   const closuresByDate = new Map<string, LessonClosure[]>();
   props.closures.forEach((closure) => closuresByDate.set(closure.closure_date, [...(closuresByDate.get(closure.closure_date) ?? []), closure]));
   const venueName = (id: string | null) => props.venues.find((venue) => venue.id === id)?.name;
@@ -246,8 +295,11 @@ function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string 
     canClose: props.v2 && !day.isPast && dayCloseSummary((props.allSlots ?? props.slots).filter((slot) => slot.lesson_date === day.date)).slots > 0,
     closures: closuresByDate.get(day.date) ?? [],
     day,
+    projects: projects.filter((session) => session.date === day.date),
     name: `${day.weekdayLabel} ${day.dayOfMonth} ${thaiMonthsShort[Number(day.date.slice(5, 7)) - 1]}`,
   }));
+  // On a phone a past day with nothing on it is only distance to scroll.
+  const listedDays = days.filter(({ closures, day, projects: dayProjects }) => !day.isPast || day.slots.length || dayProjects.length || closures.length);
   const columns = { gridTemplateColumns: "3rem repeat(7, minmax(0, 1fr))" };
 
   return (
@@ -279,7 +331,7 @@ function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string 
               </p>
             ))}
           </div>
-          {days.map(({ canAdd, day, name }) => (
+          {days.map(({ canAdd, day, name, projects: dayProjects }) => (
             <section aria-label={formatThaiDateLong(day.date)} className={`relative min-w-0 border-l border-line ${day.isToday ? "bg-brand-50/30" : day.isPast ? "bg-canvas" : ""}`} key={day.date}>
               {hours.map((hour) => {
                 const time = `${String(hour).padStart(2, "0")}:00`;
@@ -298,22 +350,27 @@ function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string 
                   <div className="border-b border-line/60" key={hour} style={{ height: `${HOUR_REM}rem` }} />
                 );
               })}
-              {placeDay(day.slots, from).map((placed) => (
-                <GridSlot key={placed.slot.id} placed={placed} props={props} />
-              ))}
+              {placeDay<(typeof day.slots)[number] | ProjectSession>([...day.slots, ...dayProjects], from).map((placed) =>
+                "href" in placed.slot ? (
+                  <GridProject key={placed.slot.id} placed={{ ...placed, slot: placed.slot }} />
+                ) : (
+                  <GridSlot key={placed.slot.id} placed={{ ...placed, slot: placed.slot }} props={props} />
+                ),
+              )}
             </section>
           ))}
         </div>
       </div>
 
       <div className="overflow-hidden rounded-xl border border-line bg-white shadow-card lg:hidden">
-        {days.map(({ canAdd, canClose, closures, day, name }) => (
+        {listedDays.length ? null : <p className="p-4 text-sm text-ink-muted">สัปดาห์นี้ไม่มีรอบเรียน</p>}
+        {listedDays.map(({ canAdd, canClose, closures, day, name, projects: dayProjects }) => (
           <section aria-label={formatThaiDateLong(day.date)} className={`border-b border-line p-3 last:border-b-0 ${day.isPast ? "bg-canvas" : ""}`} key={day.date}>
             <header className="flex min-h-10 items-center justify-between gap-2">
               <h3 className={`text-sm font-semibold ${day.isToday ? "text-brand-600" : "text-ink"}`}>
                 {name}
                 {day.isToday ? <span className="ml-1 text-xs font-medium">(วันนี้)</span> : null}
-                <span className="ml-2 text-xs font-normal tabular-nums text-ink-subtle">{day.summary.slots ? `${day.summary.slots} รอบ · ${day.summary.taken}/${day.summary.capacity} ที่` : "ไม่มีรอบ"}</span>
+                <span className="ml-2 text-xs font-normal tabular-nums text-ink-subtle">{day.summary.slots ? `${day.summary.slots} รอบ · ${day.summary.taken}/${day.summary.capacity} ที่` : dayProjects.length ? `${dayProjects.length} คาบโครงการ` : "ไม่มีรอบ"}</span>
               </h3>
               {canAdd ? (
                 <button aria-label={`เพิ่มรอบ ${name}`} className={buttonClass("ghost", "sm")} data-add-slot={day.date} type="button">
@@ -326,11 +383,11 @@ function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string 
                 <span className="font-semibold text-ink">งดเรียน{closure.venue_id ? ` ${venueName(closure.venue_id) ?? ""}` : ""}</span> · {closure.reason}
               </p>
             ))}
-            {day.slots.length ? (
+            {day.slots.length || dayProjects.length ? (
               <div className="mt-1 grid gap-2 sm:grid-cols-2 md:grid-cols-3">
-                {day.slots.map((slot) => (
-                  <SlotCard key={slot.id} props={props} slot={slot} />
-                ))}
+                {[...day.slots, ...dayProjects]
+                  .sort((a, b) => a.start_time.localeCompare(b.start_time))
+                  .map((item) => ("href" in item ? <ProjectCard key={item.id} session={item} /> : <SlotCard key={item.id} props={props} slot={item} />))}
               </div>
             ) : null}
             {canClose ? (
@@ -373,6 +430,14 @@ function MonthView({ props }: { props: CalendarProps }) {
                 ) : null}
               </div>
               <ul className="mt-1 grid gap-1">
+                {(props.projectSessions ?? []).filter((session) => session.date === day.date).map((session) => (
+                  <li key={session.id}>
+                    <Link aria-label={projectLabel(session)} className="flex items-center gap-1.5 truncate rounded border border-dashed border-brand-600/60 bg-brand-50 px-1 py-0.5 text-xs text-ink" href={session.href}>
+                      <span className="tabular-nums">{session.start_time}</span>
+                      <span className="truncate">{session.title}</span>
+                    </Link>
+                  </li>
+                ))}
                 {day.slots.slice(0, 3).map((slot) => (
                   <li key={slot.id}>
                     <Link
@@ -433,12 +498,12 @@ export function LessonsAdminCalendar(props: CalendarProps & { returnTo: string }
         </div>
       ) : null}
       {query.view === "month" ? <MonthView props={props} /> : query.view === "week" ? <WeekView props={props} returnTo={props.returnTo} /> : null}
-      {query.view !== "list" ? <FillLegend /> : null}
+      {query.view !== "list" ? <FillLegend projects={Boolean(props.projectSessions?.length)} /> : null}
     </div>
   );
 }
 
-function FillLegend() {
+function FillLegend({ projects }: { projects: boolean }) {
   const items: Array<{ label: string; tone: StatusTone }> = [
     { label: "ยังมีที่ว่าง", tone: "info" },
     { label: "ใกล้เต็ม / เต็ม (80% ขึ้นไป)", tone: "warning" },
@@ -452,6 +517,12 @@ function FillLegend() {
           {item.label}
         </li>
       ))}
+      {projects ? (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden="true" className="size-2.5 rounded-sm border border-dashed border-brand-600 bg-brand-50" />
+          คาบของโครงการรับสมัคร กดเพื่อเช็กชื่อในโครงการ
+        </li>
+      ) : null}
     </ul>
   );
 }

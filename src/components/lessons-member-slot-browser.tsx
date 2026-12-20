@@ -259,7 +259,7 @@ export function LessonsMemberSlotBrowser({
           ))}
         </div>
         {coaches.length > 1 || courses.length > 1 ? (
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className={`grid gap-3 ${coaches.length > 1 && courses.length > 1 ? "grid-cols-2" : "sm:grid-cols-2"}`}>
             {coaches.length > 1 ? (
               <div>
                 <label className={fieldLabel} htmlFor="lesson-filter-coach">
@@ -449,7 +449,7 @@ function SlotCard({
         ) : null}
       </div>
 
-      <div className="mt-2 grid gap-1 text-base text-ink-muted">
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-base text-ink-muted">
         {slot.coach ? (
           <p className="flex items-start gap-2">
             <CoachIcon className="mt-1 size-4 shrink-0 text-ink-subtle" aria-hidden="true" />
@@ -470,13 +470,13 @@ function SlotCard({
       </div>
       <div
         aria-hidden="true"
-        className="mt-2 h-2 overflow-hidden rounded-full bg-line"
+        className="mt-2 h-1.5 overflow-hidden rounded-full bg-line"
         title={`ที่นั่ง ${seats.taken}/${seats.capacity}`}
       >
         <div className={`h-full rounded-full ${fillBar[seats.tone]}`} style={{ width: `${seats.percent}%` }} />
       </div>
 
-      <div className="mt-4">
+      <div className="mt-3">
         {mine ? (
           <a className={`${buttonClass("secondary", "lg")} w-full sm:w-auto`} href={`#booking-${mine.bookingId}`}>
             {isMovingFrom ? "รอบเดิมของคุณ" : "ดูการจองของฉัน"}

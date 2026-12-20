@@ -60,4 +60,4 @@ export const fieldTextarea = `mt-1.5 min-h-28 px-3 py-2.5 ${fieldSurface}`;
 export const fieldHint = "mt-1 block text-xs text-ink-subtle";
 
 /** White card surface. */
-export const card = "rounded-xl border border-line bg-white p-5 shadow-card";
+export const card = "rounded-xl border border-line bg-white p-4 shadow-card sm:p-5";

@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Menu, Pin, PinOff, Search, X } from "lucide-react";
 
 import { CLUB_NAME, ClubCrest } from "@/components/brand";
 import { EnvBadge } from "@/components/env-badge";
 import { openCommandPalette } from "@/components/platform-command-palette";
 import { appIcons } from "@/lib/icons";
-import { type NavBadgeKey, type NavGroup, type NavItem, adminNav, adminTabBar, isNavActive } from "@/lib/nav";
+import { type NavBadgeKey, type NavGroup, type NavItem, activeNavHref, adminNav, adminTabBar, isNavActive } from "@/lib/nav";
 import { MAX_PINS, PINS_STORAGE_KEY, parsePins, togglePin } from "@/lib/nav-pins";
 
 export type NavBadges = Partial<Record<NavBadgeKey, number>>;
@@ -144,6 +144,8 @@ function PinToggle({ active, disabled, item, onToggle, pinned }: { active: boole
 }
 
 type GroupsProps = {
+  /** href of the current page's item */
+  activeHref: string | null;
   badges: NavBadges;
   closed: string[];
   editing: boolean;
@@ -151,17 +153,16 @@ type GroupsProps = {
   onEdit: (value: boolean) => void;
   onNavigate?: () => void;
   onToggle: (href: string) => void;
-  pathname: string;
   pins: string[];
 };
 
-function NavGroups({ badges, closed, editing, nav, onEdit, onNavigate, onToggle, pathname, pins }: GroupsProps) {
+function NavGroups({ activeHref, badges, closed, editing, nav, onEdit, onNavigate, onToggle, pins }: GroupsProps) {
   const items = nav.flatMap((group) => group.items);
   const pinnedItems = pins.map((href) => items.find((item) => item.href === href)).filter((item): item is NavItem => Boolean(item));
   const full = pins.length >= MAX_PINS;
 
   const row = (item: NavItem, key: string) => {
-    const active = isNavActive(pathname, item.href);
+    const active = item.href === activeHref;
     const pinned = pins.includes(item.href);
     return (
       <li className="relative" key={key}>
@@ -227,20 +228,7 @@ function NavGroups({ badges, closed, editing, nav, onEdit, onNavigate, onToggle,
   );
 }
 
-/**
- * Admin navigation. Desktop: a sticky sidebar grouped by job (only the areas the person's roles
- * may open), current page highlighted, pending work counted, up to four pinned items on top.
- * Phones: a top bar with the current page name and search, a bottom tab bar for the daily jobs,
- * and the full menu in a drawer.
- */
-export function AdminNav({
-  badges,
-  closed,
-  footer,
-  nav = adminNav,
-  tabBar = adminTabBar,
-  userCard,
-}: {
+type AdminNavProps = {
   badges: NavBadges;
   closed: string[];
   footer: React.ReactNode;
@@ -249,13 +237,36 @@ export function AdminNav({
   /** Role-filtered phone tab bar (tabBarForRoles). */
   tabBar?: NavItem[];
   userCard: React.ReactNode;
-}) {
+};
+
+/**
+ * Admin navigation. Desktop: a sticky sidebar grouped by job (only the areas the person's roles
+ * may open), current page highlighted, pending work counted, up to four pinned items on top.
+ * Phones: a top bar with the current page name and search, a bottom tab bar for the daily jobs,
+ * and the full menu in a drawer.
+ */
+export function AdminNav(props: AdminNavProps) {
+  // Reading the query string needs a Suspense boundary, or a page built ahead of time fails the
+  // build. Until it is known the menu shows without the tab (the page's first item is marked).
+  return (
+    <Suspense fallback={<AdminNavView {...props} tab={null} />}>
+      <AdminNavWithTab {...props} />
+    </Suspense>
+  );
+}
+
+function AdminNavWithTab(props: AdminNavProps) {
+  return <AdminNavView {...props} tab={useSearchParams().get("tab")} />;
+}
+
+function AdminNavView({ badges, closed, footer, nav = adminNav, tab, tabBar = adminTabBar, userCard }: AdminNavProps & { tab: string | null }) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const items = useMemo(() => nav.flatMap((group) => group.items), [nav]);
   const { pins, toggle } = usePins(items);
-  const current = items.find((item) => isNavActive(pathname, item.href));
+  const activeHref = activeNavHref(items, pathname, tab);
+  const current = items.find((item) => item.href === activeHref);
 
   useEffect(() => {
     if (!open) return;
@@ -271,7 +282,7 @@ export function AdminNav({
     };
   }, [open]);
 
-  const groupsProps = { badges, closed, editing, nav, onEdit: setEditing, onToggle: toggle, pathname, pins };
+  const groupsProps = { activeHref, badges, closed, editing, nav, onEdit: setEditing, onToggle: toggle, pins };
 
   return (
     <>

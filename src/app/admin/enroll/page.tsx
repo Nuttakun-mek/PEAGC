@@ -90,8 +90,8 @@ export default async function Hh69ProjectsPage({ searchParams }: Hh69ProjectsPag
               สร้างโครงการ
             </Link>
           }
-          description="รับสมัครคอร์สเรียนกอล์ฟผ่านลิงก์สาธารณะ ไม่ต้องเข้าสู่ระบบ ใครยืนยันก่อนได้ก่อน · แต่ละโครงการมีลิงก์ กลุ่มเรียน ผู้สมัคร และการตั้งค่าของตัวเอง"
-          title="รับสมัครเรียน"
+          description="เปิดรับสมัครผ่านลิงก์ แล้วจัดกลุ่ม คาบเรียน และเช็กชื่อในแต่ละโครงการ"
+          title="รับสมัครและผู้เรียน"
         />
 
         <Hh69AdminNotices bypass={bypass} loadError={loadError} schemaMissing={schemaMissing} status={status} />

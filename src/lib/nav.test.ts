@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { adminNav, filterNavForRoles, navItemArea, navItemRoles, tabBarForRoles } from "./nav";
+import { activeNavHref, adminNav, adminNavItems, filterNavForRoles, navItemArea, navItemRoles, tabBarForRoles } from "./nav";
+import { lessonsAdminSection, lessonsAdminTabs } from "./lessons/admin";
 import { canAccessArea, firstAllowedHref, staffHomeFor } from "./auth/roles";
 
 const hrefs = (roles: string[] | null) => filterNavForRoles(adminNav, roles).flatMap((group) => group.items.map((item) => item.href));
@@ -62,6 +63,27 @@ describe("role-based admin menu", () => {
     expect(navItemArea({ href: "/admin/unknown" })).toBeNull();
     expect(navItemRoles({ href: "/admin/unknown" })).toEqual(["platform_owner", "club_admin", "committee"]);
     expect(navItemRoles({ href: "/admin/audit" })).toEqual(["platform_owner", "club_admin", "committee", "auditor"]);
+  });
+
+  it("highlights one item when several share a page", () => {
+    const at = (path: string, tab: string | null = null) => activeNavHref(adminNavItems, path, tab);
+    expect(at("/admin/lessons")).toBe("/admin/lessons");
+    expect(at("/admin/lessons", "create")).toBe("/admin/lessons");
+    expect(at("/admin/lessons", "packages")).toBe("/admin/lessons?tab=courses");
+    expect(at("/admin/lessons", "coaches")).toBe("/admin/lessons?tab=coaches");
+    expect(at("/admin/lessons", "announcement")).toBe("/admin/lessons?tab=settings");
+    // ?tab= of another page means nothing to the lessons items.
+    expect(at("/admin/enroll/abc", "settings")).toBe("/admin/enroll");
+    expect(at("/admin")).toBe("/admin");
+    expect(at("/admin/no-access")).toBeNull();
+  });
+
+  it("every tab of the lessons page is reached from exactly one menu item", () => {
+    for (const tab of lessonsAdminTabs) {
+      const href = activeNavHref(adminNavItems, "/admin/lessons", tab.key);
+      const item = adminNavItems.find((entry) => entry.href === href);
+      expect(item?.label).toBe(lessonsAdminSection(tab.key).title);
+    }
   });
 
   it("tops up the phone tab bar with the role's own pages", () => {

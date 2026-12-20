@@ -34,14 +34,14 @@ export function MemberCodeReservations({
       id="member-code-reservations"
       open={defaultOpen}
     >
-      <summary className="flex cursor-pointer list-none items-center gap-3 px-5 py-4 [&::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 sm:px-5 [&::-webkit-details-marker]:hidden">
         <Hash className="size-5 shrink-0 text-brand-600" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block font-semibold text-ink">
             เลขสมาชิกที่จองไว้ <span className="tabular-nums text-ink-muted">({reservations.length})</span>
           </span>
           <span className="block text-sm text-ink-muted">
-            การออกเลขอัตโนมัติเริ่มที่ PEAGC-0100 และข้ามเลขที่จองไว้ ใช้เลขที่จองกับสมาชิกได้โดยพิมพ์ในช่องเลขสมาชิก
+            เลขอัตโนมัติเริ่มที่ PEAGC-0100 เลขที่จองไว้ใช้ได้โดยพิมพ์ในช่องเลขสมาชิก
           </span>
         </span>
         <ChevronDown className="size-5 shrink-0 text-ink-subtle transition group-open:rotate-180" aria-hidden="true" />

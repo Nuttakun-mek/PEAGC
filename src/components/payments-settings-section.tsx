@@ -173,7 +173,7 @@ export async function PaymentSettingsSection({
               </span>
               <span className="relative mt-1.5 block sm:max-w-56">
                 <input
-                  className={`${fieldInputClass("md", { margin: false })} pr-12 tabular-nums`}
+                  className={`${fieldInputClass("md", { margin: false })} max-w-none pr-12 tabular-nums`}
                   defaultValue={settings?.slipRetentionDays ?? DEFAULT_SLIP_RETENTION_DAYS}
                   inputMode="numeric"
                   max={MAX_SLIP_RETENTION_DAYS}

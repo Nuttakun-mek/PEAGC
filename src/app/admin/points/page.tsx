@@ -124,8 +124,8 @@ const sample = {
 function RuleRow({ disabled, rule }: { disabled: boolean; rule: ResolvedPointRule }) {
   const deduct = rule.reason === "no_show";
   return (
-    <li className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_9rem_7rem] sm:items-center">
-      <div className="min-w-0">
+    <li className="grid grid-cols-[6rem_auto] items-center justify-start gap-x-4 gap-y-2 px-4 py-3 sm:max-xl:grid-cols-[minmax(0,1fr)_6rem_auto]">
+      <div className="col-span-2 min-w-0 sm:max-xl:col-span-1">
         <p className="font-medium text-ink">{pointRuleLabels[rule.reason]}</p>
         {rule.reason === "scorecard_on_time" ? (
           <p className="text-xs text-ink-subtle">นับจบรอบ = เวลาออกรอบ + 6 ชม. (ไม่ระบุเวลาออกรอบ = 18:00 น.)</p>
@@ -319,11 +319,11 @@ export default async function AdminPointsPage({ searchParams }: PageProps) {
           </StatusBanner>
         ) : null}
 
-        <dl className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <dl className="mt-6 grid grid-cols-1 gap-2 sm:grid-cols-3 sm:gap-3">
           {kpis.map((kpi) => (
-            <div className={card} key={kpi.label}>
+            <div className={`${card} flex items-center justify-between gap-3 sm:block`} key={kpi.label}>
               <dt className="text-sm font-medium text-ink-muted">{kpi.label}</dt>
-              <dd className="mt-1 text-kpi font-semibold tabular-nums text-ink">{kpi.value.toLocaleString("th-TH")}</dd>
+              <dd className="text-kpi sm:mt-1 font-semibold tabular-nums text-ink">{kpi.value.toLocaleString("th-TH")}</dd>
             </div>
           ))}
         </dl>
@@ -337,7 +337,7 @@ export default async function AdminPointsPage({ searchParams }: PageProps) {
               {queue.length ? (
                 <ul className="mt-3 divide-y divide-line">
                   {queue.map((item) => (
-                    <li className="grid gap-3 py-3 first:pt-0 last:pb-0 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] lg:items-end" key={item.id}>
+                    <li className="grid gap-3 py-3 first:pt-0 last:pb-0" key={item.id}>
                       <div className="min-w-0">
                         <p className="font-semibold text-ink">{item.reward_name}</p>
                         <p className="text-sm text-ink-muted">
@@ -385,7 +385,7 @@ export default async function AdminPointsPage({ searchParams }: PageProps) {
                 ให้หรือหักแต้มสะสม
               </h2>
               <p className="mt-1 text-sm text-ink-muted">ทุกครั้งต้องใส่เหตุผล บันทึกชื่อผู้ทำไว้ และสมาชิกเห็นในแจ้งเตือน</p>
-              <form action={adjustMemberPoints} className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <form action={adjustMemberPoints} className="mt-4 grid gap-4 sm:grid-cols-2">
                 <label className="block">
                   <span className={fieldLabel}>
                     เลขสมาชิก<span aria-hidden="true" className="text-danger"> *</span>
@@ -416,7 +416,7 @@ export default async function AdminPointsPage({ searchParams }: PageProps) {
                     type="number"
                   />
                 </label>
-                <label className="block sm:col-span-2 lg:col-span-4">
+                <label className="block sm:col-span-2">
                   <span className={fieldLabel}>
                     เหตุผล<span aria-hidden="true" className="text-danger"> *</span>
                   </span>
@@ -436,7 +436,7 @@ export default async function AdminPointsPage({ searchParams }: PageProps) {
               </h2>
               {recent.length ? (
                 <div className="mt-3 overflow-x-auto">
-                  <table className="w-full min-w-[560px] text-sm">
+                  <table className="w-full min-w-[440px] text-sm">
                     <thead>
                       <tr className="border-b border-line text-left text-xs font-medium text-ink-subtle">
                         <th className="py-2 pr-3 font-medium" scope="col">วันที่</th>
@@ -451,7 +451,7 @@ export default async function AdminPointsPage({ searchParams }: PageProps) {
                           <td className="whitespace-nowrap py-2 pr-3 text-ink-muted">{formatThaiDateShort(txn.created_at)}</td>
                           <td className="py-2 pr-3 text-ink">
                             {txn.members?.full_name ?? "สมาชิก"}
-                            {txn.members?.member_code ? <span className="ml-1 tabular-nums text-ink-subtle">{txn.members.member_code}</span> : null}
+                            {txn.members?.member_code ? <span className="block text-xs tabular-nums text-ink-subtle">{txn.members.member_code}</span> : null}
                           </td>
                           <td className="py-2 pr-3 text-ink">
                             {pointReasonLabels[txn.reason] ?? txn.reason}

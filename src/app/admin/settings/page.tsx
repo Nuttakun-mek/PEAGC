@@ -35,7 +35,7 @@ const statusMessages: Record<string, string> = {
   "module-update-failed": "บันทึกไม่สำเร็จ เฉพาะเจ้าของระบบหรือผู้ดูแลชมรมที่เปิด/ปิดโมดูลได้",
 };
 
-/** "/admin/lessons" → the menu name of that page, e.g. "ตารางเรียน". */
+/** "/admin/lessons" → the menu name of that page, e.g. "ปฏิทินและเช็กชื่อ". */
 function adminPageName(path: string) {
   return adminNavItems.find((item) => item.href === path)?.label ?? path;
 }
@@ -99,12 +99,12 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
 
             return (
               <li
-                className={`flex flex-col gap-4 rounded-xl border bg-white p-5 shadow-card sm:flex-row sm:items-center sm:justify-between ${highlighted ? "border-brand-600 ring-4 ring-brand-600/10" : "border-line"}`}
+                className={`flex items-start justify-between gap-2 rounded-xl border bg-white p-4 shadow-card sm:items-center sm:gap-4 sm:p-5 ${highlighted ? "border-brand-600 ring-4 ring-brand-600/10" : "border-line"}`}
                 key={item.key}
               >
-                <div className="flex min-w-0 items-start gap-4">
+                <div className="flex min-w-0 items-start gap-3 sm:gap-4">
                   <span
-                    className={`flex size-11 shrink-0 items-center justify-center rounded-lg ${enabled ? "bg-brand-50 text-brand-600" : "bg-canvas text-ink-subtle"}`}
+                    className={`flex size-10 sm:size-11 shrink-0 items-center justify-center rounded-lg ${enabled ? "bg-brand-50 text-brand-600" : "bg-canvas text-ink-subtle"}`}
                   >
                     <Icon className="size-5" aria-hidden="true" />
                   </span>
@@ -131,7 +131,7 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
                   </div>
                 </div>
 
-                <form action={setModuleEnabled} className="shrink-0 self-end sm:self-center">
+                <form action={setModuleEnabled} className="shrink-0">
                   <input name="module" type="hidden" value={item.key} />
                   <input name="enabled" type="hidden" value={enabled ? "false" : "true"} />
                   <SettingsModuleSwitch disabled={!canManage} enabled={enabled} label={item.label} />

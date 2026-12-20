@@ -73,7 +73,7 @@ export function Hh69AdminCohortForm({
             </span>
             <span className="relative mt-1.5 block w-40">
               <input
-                className={`${fieldInputClass("md", { margin: false })} pr-14 tabular-nums`}
+                className={`${fieldInputClass("md", { margin: false })} max-w-none pr-14 tabular-nums`}
                 defaultValue={cohort?.max_per_person ?? 1}
                 disabled={disabled}
                 inputMode="numeric"

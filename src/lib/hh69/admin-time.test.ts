@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  hh69AddDays,
   hh69BangkokClock,
   hh69BangkokDate,
   hh69BangkokStamp,
@@ -58,9 +57,5 @@ describe("date + time inputs", () => {
   it("keeps milliseconds of Postgres microsecond timestamps in the export stamp", () => {
     expect(hh69BangkokStamp("2026-12-01T02:00:00.123456+00:00")).toBe("2026-12-01 09:00:00.123");
     expect(hh69BangkokStamp(null)).toBe("");
-  });
-
-  it("adds whole days keeping the wall time", () => {
-    expect(hh69AddDays("2026-12-28T08:00:00+07:00", 7)).toBe("2027-01-04T08:00:00+07:00");
   });
 });
