@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { BadgeCheck, Eye, History } from "lucide-react";
+import { BadgeCheck, Eye, History, KeyRound } from "lucide-react";
 
 import { LessonApplicantMemberPanel } from "@/components/lesson-applicant-member-panel";
 import { MemberCoachRole } from "@/components/member-coach-role";
@@ -697,10 +697,18 @@ export default async function Member360Page({ params, searchParams }: PageProps)
 
         <PageHeader
           actions={
-            <Link className={buttonClass("secondary")} href={editHref}>
-              <EditIcon className="size-4" aria-hidden="true" />
-              แก้ไขข้อมูล
-            </Link>
+            <>
+              {canResetPassword && member.user_id ? (
+                <a className={buttonClass("secondary")} href="#member-password">
+                  <KeyRound className="size-4" aria-hidden="true" />
+                  รีเซ็ตรหัสผ่าน
+                </a>
+              ) : null}
+              <Link className={buttonClass("secondary")} href={editHref}>
+                <EditIcon className="size-4" aria-hidden="true" />
+                แก้ไขข้อมูล
+              </Link>
+            </>
           }
           description={[member.member_code ? `เลขสมาชิก ${member.member_code}` : null, member.nickname ? `ชื่อเล่น ${member.nickname}` : null]
             .filter(Boolean)
@@ -722,10 +730,10 @@ export default async function Member360Page({ params, searchParams }: PageProps)
         <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           {/* Phones: the member's view and status come first; desktop: a side column. */}
           <div className="grid gap-6 lg:order-2">
+            {canResetPassword ? <MemberPasswordReset disabled={access.isBypass} hasLogin={Boolean(member.user_id)} memberId={member.id} /> : null}
             <MemberPreview data={data} />
             <DirectoryCard data={data} suffix={suffix} />
             <MemberCoachRole isBypass={access.isBypass} memberId={member.id} status={query.status} />
-            {canResetPassword ? <MemberPasswordReset disabled={access.isBypass} hasLogin={Boolean(member.user_id)} memberId={member.id} /> : null}
             <MembershipCard data={data} />
             <PointsCard data={data} />
           </div>

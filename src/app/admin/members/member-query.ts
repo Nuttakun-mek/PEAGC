@@ -9,9 +9,9 @@ import { logDbError } from "@/lib/supabase/errors";
 /** Columns of the admin member list. `legacy` = before the membership_points migration. */
 export const memberListColumns = {
   current:
-    "id, member_code, avatar_url, employee_code, employee_match_status, employee_match_detail, employee_directory_id, employee_directory(id, archived_at, employment_status, membership_status), department, affiliation, full_name, nickname, phone, line_id, email, organization, handicap, skill_level, status, joined_at, note, member_type_id, member_types(name), archived_at, updated_at, created_at, membership_expires_at, applicant_type, sponsor_member_id, status_reason",
+    "id, user_id, member_code, avatar_url, employee_code, employee_match_status, employee_match_detail, employee_directory_id, employee_directory(id, archived_at, employment_status, membership_status), department, affiliation, full_name, nickname, phone, line_id, email, organization, handicap, skill_level, status, joined_at, note, member_type_id, member_types(name), archived_at, updated_at, created_at, membership_expires_at, applicant_type, sponsor_member_id, status_reason",
   legacy:
-    "id, member_code, avatar_url, employee_code, employee_match_status, employee_match_detail, employee_directory_id, employee_directory(id, archived_at, employment_status, membership_status), department, affiliation, full_name, nickname, phone, line_id, email, organization, handicap, skill_level, status, joined_at, note, member_type_id, member_types(name), archived_at, updated_at, created_at",
+    "id, user_id, member_code, avatar_url, employee_code, employee_match_status, employee_match_detail, employee_directory_id, employee_directory(id, archived_at, employment_status, membership_status), department, affiliation, full_name, nickname, phone, line_id, email, organization, handicap, skill_level, status, joined_at, note, member_type_id, member_types(name), archived_at, updated_at, created_at",
 } as const;
 
 /** The PostgREST builder methods the list uses (each returns the same builder). */

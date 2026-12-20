@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BadgeCheck, ChevronLeft, ChevronRight, FileLock2, Search, ShieldAlert } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, FileLock2, KeyRound, Search, ShieldAlert } from "lucide-react";
 
 import {
   approveMember,
@@ -15,6 +15,7 @@ import {
 import { applyLifecycleFilter, applyMemberListFilters, memberListColumns, membersQuery, withSponsors } from "@/app/admin/members/member-query";
 import { type MemberCodeReservation, MemberCodeReservations, RESERVED_CODES_LIST_ID } from "@/components/member-code-reservations";
 import { LessonApplicantQueue } from "@/components/lesson-applicant-queue";
+import { PasswordRequestQueue } from "@/components/password-request-queue";
 import { CoachRequestQueue } from "@/components/member-coach-role";
 import { type ApplicantLink, loadApplicantQueue } from "@/lib/lessons/applicant-links";
 import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
@@ -27,7 +28,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
-import { requireAdminArea } from "@/lib/auth/admin-area";
+import { getSessionRoleKeys, requireAdminArea } from "@/lib/auth/admin-area";
 import { formatPhone, formatThaiDate, formatThaiDateShort, formatThaiDateTime, orUnset, phoneHref } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { employeeMatchCheckLabels, employeeMatchReasonLabels, labelFor, memberStatusLabels } from "@/lib/labels";
@@ -125,6 +126,7 @@ type MemberRow = {
   status: string;
   status_reason?: string | null;
   updated_at?: string | null;
+  user_id?: string | null;
 };
 
 type RawMemberRow = Omit<MemberRow, "employee_directory" | "member_types" | "sponsor"> & {
@@ -308,6 +310,8 @@ const statusMessages: Record<string, string> = {
   "data-request-archived": "เก็บถาวรสมาชิกตามคำขอลบข้อมูลแล้ว",
   "data-request-closed": "คำขอนี้ดำเนินการไปแล้ว",
   "data-request-rejected": "ปิดคำขอลบข้อมูลแล้ว (ไม่ลบ)",
+  "password-request-dismissed": "ปิดคำขอแจ้งลืมรหัสผ่านแล้ว",
+  "password-request-not-found": "คำขอนี้ถูกปิดไปแล้ว",
   "expiry-invalid": "วันหมดอายุไม่ถูกต้อง",
   "expiry-saved": "บันทึกวันหมดอายุแล้ว",
   "lifecycle-needs-reason": "กรุณาใส่เหตุผลก่อนบันทึก",
@@ -350,6 +354,7 @@ const successKeys = new Set([
   "coach-rejected",
   "data-request-archived",
   "data-request-rejected",
+  "password-request-dismissed",
   "expiry-saved",
   "lifecycle-resign",
   "lifecycle-resume",
@@ -750,6 +755,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     searchParams: params,
   });
   await requireAdminArea("members", access);
+  const canResetPassword = !access.isBypass && (await getSessionRoleKeys(access.clubId)).some((role) => role === "platform_owner" || role === "club_admin");
 
   const filters = parseMemberListParams(params);
   const today = bangkokToday();
@@ -1200,6 +1206,12 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
               <EditIcon className="size-4" aria-hidden="true" />
               {open ? "ปิด" : "แก้ไข"}
             </Link>
+            {canResetPassword && member.user_id && !member.archived_at && !canApprove ? (
+              <Link aria-label={`รีเซ็ตรหัสผ่านของ ${member.full_name}`} className={buttonClass("ghost", "sm")} href={`${detailHref(member.id)}#member-password`}>
+                <KeyRound className="size-4" aria-hidden="true" />
+                รีเซ็ตรหัส
+              </Link>
+            ) : null}
           </div>
         </div>
 
@@ -1316,6 +1328,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
           </section>
         ) : null}
 
+        <PasswordRequestQueue clubId={access.clubId ?? null} isBypass={access.isBypass} suffix={access.isBypass ? "?bypass=admin" : ""} />
         <LessonApplicantQueue disabled={access.isBypass} rows={applicantQueue} suffix={access.isBypass ? "?bypass=admin" : ""} />
         <CoachRequestQueue clubId={access.clubId ?? null} isBypass={access.isBypass} />
 

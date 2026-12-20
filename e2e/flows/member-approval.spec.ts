@@ -179,3 +179,41 @@ test("forgotten password: a manager sets a temporary one, the member must choose
   await expect(member).toHaveURL(/\/member\/lessons/);
   await member.close();
 });
+
+test("forgotten password: the member tells staff from the login page, staff answer from the members page", async ({ browser, page }) => {
+  // No login: the request form, by phone number this time.
+  const visitor = await browser.newPage();
+  await visitor.goto("/forgot-password");
+  await visitor.locator('input[name="contact"]').fill("0899999999");
+  await visitor.getByRole("button", { name: "แจ้งผู้ดูแลชมรม" }).click();
+  await expect(visitor).toHaveURL(/status=request-sent/);
+  // A number nobody uses gets the same answer as a member's.
+  await visitor.goto("/forgot-password");
+  await visitor.locator('input[name="contact"]').fill(applicant.phone);
+  await visitor.getByRole("button", { name: "แจ้งผู้ดูแลชมรม" }).click();
+  await expect(visitor).toHaveURL(/status=request-sent/);
+
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+  await page.getByRole("link", { name: /แจ้งลืมรหัสผ่าน 2 คน/ }).click();
+  const queue = page.locator("#password-requests");
+  const mine = queue.getByRole("listitem").filter({ hasText: `${applicant.firstName} ${applicant.lastName}` });
+  await mine.getByRole("button", { name: "ตั้งรหัสผ่านชั่วคราว" }).click();
+  await page.locator("dialog[open]").getByRole("button", { name: "ตั้งรหัสผ่านชั่วคราว" }).click();
+  const temporary = (await mine.getByTestId("temporary-password").textContent())?.trim() ?? "";
+  expect(temporary).toMatch(/^[A-Za-z0-9]{12}$/);
+
+  // Closing the stranger's request refreshes the page; the temporary password is still there.
+  await queue.getByRole("listitem").filter({ hasText: "ไม่พบสมาชิก" }).getByRole("button", { name: "ปิดคำขอ" }).click();
+  await expect(page.getByText("ปิดคำขอแจ้งลืมรหัสผ่านแล้ว")).toBeVisible();
+  await expect(mine).toContainText("ตั้งรหัสผ่านชั่วคราวแล้ว");
+
+  // Each member row links straight to the reset card.
+  const row = await memberRow();
+  await page.locator(`#member-${row.id}`).getByRole("link", { name: /รีเซ็ตรหัสผ่าน/ }).click();
+  await expect(page.locator("#member-password")).toBeVisible();
+
+  await signIn(visitor, applicant.email, temporary);
+  await expect(visitor).toHaveURL(/\/account\/password\?status=must-change/);
+  await visitor.close();
+});

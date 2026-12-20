@@ -3,6 +3,7 @@
 import { recordAudit } from "@/lib/audit";
 import { MUST_CHANGE_PASSWORD_KEY, temporaryPassword } from "@/lib/auth/must-change";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { logDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
 
@@ -71,6 +72,15 @@ export async function resetMemberPassword(_previous: ResetPasswordState, formDat
     return { message: "ตั้งรหัสผ่านชั่วคราวไม่สำเร็จ กรุณาลองใหม่อีกครั้ง", status: "error" };
   }
 
+  // Requests the member left on /forgot-password are answered now (migration 20261220090000).
+  const { error: closeError } = await supabase
+    .from("password_reset_requests")
+    .update({ resolved_at: new Date().toISOString(), resolved_by: user.id, status: "done" })
+    .eq("club_id", role.club_id)
+    .eq("member_id", member.id)
+    .eq("status", "pending");
+  if (closeError) logDbError("password_reset_requests.close", closeError);
+
   await recordAudit(supabase, {
     action: "member.password_reset_by_admin",
     actorUserId: user.id,
@@ -78,8 +88,45 @@ export async function resetMemberPassword(_previous: ResetPasswordState, formDat
     clubId: role.club_id as string,
     entityId: member.id as string,
     entityType: "members",
-    metadata: { method: "temporary_password", source: "admin.members.detail" },
+    metadata: { method: "temporary_password", source: String(formData.get("source") ?? "admin.members.detail").slice(0, 60) },
   });
 
   return { email: (member.email as string | null) ?? null, status: "done", temporaryPassword: password };
+}
+
+/**
+ * Closes a forgotten-password request without setting a password (e.g. the member remembered it,
+ * or the request was not from a member). Any member-area staff may close one.
+ */
+export async function dismissPasswordRequest(formData: FormData) {
+  const requestId = String(formData.get("requestId") ?? "").trim();
+  if (!UUID.test(requestId)) redirect("/admin/members?status=password-request-not-found");
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login?next=%2Fadmin%2Fmembers");
+
+  // RLS limits the update to staff of the request's club.
+  const { data, error } = await supabase
+    .from("password_reset_requests")
+    .update({ resolved_at: new Date().toISOString(), resolved_by: user.id, status: "dismissed" })
+    .eq("id", requestId)
+    .eq("status", "pending")
+    .select("id, club_id")
+    .maybeSingle();
+  if (error || !data) {
+    if (error) logDbError("password_reset_requests.dismiss", error);
+    redirect("/admin/members?status=password-request-not-found");
+  }
+  await recordAudit(supabase, {
+    action: "password_reset_request.dismissed",
+    actorUserId: user.id,
+    clubId: data.club_id as string,
+    entityId: data.id as string,
+    entityType: "password_reset_requests",
+    metadata: { source: "admin.members" },
+  });
+  redirect("/admin/members?status=password-request-dismissed");
 }

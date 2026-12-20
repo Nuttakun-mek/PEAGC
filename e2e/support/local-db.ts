@@ -42,6 +42,7 @@ export async function cleanup(client: pg.Client) {
       await client.query("delete from public.lesson_packages where club_id = $1", [club]);
       await client.query("delete from public.lesson_programs where club_id = $1", [club]);
       await client.query("delete from public.lesson_coaches where club_id = $1", [club]);
+      await client.query("delete from public.password_reset_requests where club_id = $1", [club]);
       await client.query("delete from public.members where club_id = $1", [club]);
       await client.query("delete from public.member_code_reservations where club_id = $1", [club]);
     }

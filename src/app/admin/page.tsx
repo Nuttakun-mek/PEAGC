@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ShieldAlert } from "lucide-react";
+import { KeyRound, ShieldAlert } from "lucide-react";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -36,6 +36,7 @@ type Overview = {
   events: number;
   lessonBookings: number;
   members: number;
+  passwordRequests: number;
   pendingMembers: number;
   upcoming: UpcomingItem[];
   upcomingOpenSlots: number;
@@ -48,6 +49,7 @@ const sampleOverview: Overview = {
   events: 3,
   lessonBookings: 8,
   members: 24,
+  passwordRequests: 1,
   pendingMembers: 1,
   upcoming: [
     { date: addDays(bangkokDate(), 2), detail: "สนามฝึกซ้อม เอ", fill: { booked: 4, capacity: 6 }, href: "/admin/lessons?bypass=admin", id: "s1", kind: "lesson", time: "17:00", title: "พื้นฐานกอล์ฟ" },
@@ -69,7 +71,7 @@ async function getOverview(clubId: string): Promise<Overview> {
   const head = { count: "exact", head: true } as const;
   const today = bangkokDate();
   const weekEnd = addDays(today, 7);
-  const [members, events, slips, bookings, pendingMembers, awaitingPayment, openSlots, settings, weekEvents, weekSlots] = await Promise.all([
+  const [members, events, slips, bookings, pendingMembers, awaitingPayment, openSlots, settings, weekEvents, weekSlots, passwordRequests] = await Promise.all([
     supabase.from("members").select("id", head).eq("club_id", clubId).is("archived_at", null),
     supabase.from("events").select("id", head).eq("club_id", clubId).is("archived_at", null).gte("event_date", today),
     supabase.from("payment_records").select("id", head).eq("club_id", clubId).in("status", ["pending", "review"]).not("slip_file_id", "is", null),
@@ -99,6 +101,7 @@ async function getOverview(clubId: string): Promise<Overview> {
       .order("lesson_date")
       .order("start_time")
       .limit(40),
+    supabase.from("password_reset_requests").select("id", head).eq("club_id", clubId).eq("status", "pending"),
   ]);
 
   const count = (result: { count: number | null; error: { code?: string; message?: string } | null }, label: string) => {
@@ -140,6 +143,7 @@ async function getOverview(clubId: string): Promise<Overview> {
     events: count(events, "events"),
     lessonBookings: count(bookings, "lesson bookings"),
     members: count(members, "members"),
+    passwordRequests: count(passwordRequests, "password requests"),
     pendingMembers: count(pendingMembers, "pending members"),
     upcoming,
     upcomingOpenSlots: count(openSlots, "open slots"),
@@ -166,6 +170,13 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   const join = (path: string, query: string) => `${path}?${query}${access.isBypass ? "&bypass=admin" : ""}`;
 
   const todo = [
+    allowed("members") && overview.passwordRequests > 0 && {
+      detail: "สมาชิกเข้าระบบไม่ได้ ตั้งรหัสผ่านชั่วคราวแล้วโทรแจ้งกลับ",
+      href: `/admin/members${suffix}#password-requests`,
+      icon: KeyRound,
+      title: `แจ้งลืมรหัสผ่าน ${overview.passwordRequests} คน`,
+      tone: "danger",
+    },
     allowed("payments") && overview.awaitingSlipReview > 0 && {
       detail: "สมาชิกแนบสลิปแล้ว รอตรวจยอดและอนุมัติ",
       href: join("/admin/payments", "stage=awaiting_review"),

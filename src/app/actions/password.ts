@@ -9,7 +9,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { RECOVERY_COOKIE, RESET_PASSWORD_PATH, publicOrigin } from "@/lib/auth/recovery";
 import { hasSupabasePublicConfig } from "@/lib/supabase/env";
 import { createClient } from "@/lib/supabase/server";
-import { normalizeEmail } from "@/lib/validation";
+import { normalizeEmail, normalizePhone } from "@/lib/validation";
 
 const MIN_PASSWORD = 8;
 
@@ -39,6 +39,65 @@ export async function requestPasswordReset(formData: FormData) {
   }
 
   redirect("/forgot-password?status=sent");
+}
+
+/** Requests one contact, and the whole club, may leave per hour (the rest are dropped quietly). */
+const REQUESTS_PER_CONTACT = 3;
+const REQUESTS_PER_CLUB = 30;
+
+/**
+ * "ลืมรหัสผ่าน" without e-mail: records a request for the club's staff, who set a temporary
+ * password from the members page (migration 20261220090000). The answer is the same whether or
+ * not the e-mail or phone belongs to a member, so the form cannot be used to find accounts.
+ */
+export async function requestStaffPasswordReset(formData: FormData) {
+  const raw = String(formData.get("contact") ?? "").trim().slice(0, 120);
+  const fullName = String(formData.get("fullName") ?? "").trim().slice(0, 120) || null;
+  const email = raw.includes("@") ? normalizeEmail(raw) : null;
+  const phone = email ? null : normalizePhone(raw);
+  const contact = email?.ok ? email.value : phone?.ok ? phone.value : null;
+  if (!contact) {
+    redirect("/forgot-password?status=contact-invalid");
+  }
+  if (!hasSupabasePublicConfig()) {
+    redirect("/forgot-password?status=missing-config");
+  }
+
+  try {
+    const admin = createAdminClient();
+    const { data: club } = await admin
+      .from("clubs")
+      .select("id")
+      .eq("status", "active")
+      .is("archived_at", null)
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    if (club) {
+      const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+      const [byContact, byClub] = await Promise.all([
+        admin.from("password_reset_requests").select("id", { count: "exact", head: true }).eq("club_id", club.id).eq("contact", contact).gte("created_at", since),
+        admin.from("password_reset_requests").select("id", { count: "exact", head: true }).eq("club_id", club.id).gte("created_at", since),
+      ]);
+      if ((byContact.count ?? 0) < REQUESTS_PER_CONTACT && (byClub.count ?? 0) < REQUESTS_PER_CLUB) {
+        const { data: member } = await admin
+          .from("members")
+          .select("id")
+          .eq("club_id", club.id)
+          .eq(email ? "email" : "phone", contact)
+          .is("archived_at", null)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        const { error } = await admin.from("password_reset_requests").insert({ club_id: club.id, contact, full_name: fullName, member_id: member?.id ?? null });
+        if (error) console.error("[auth] staff reset request failed:", error.code, error.message);
+      }
+    }
+  } catch (error) {
+    console.error("[auth] staff reset request failed:", error instanceof Error ? error.message : error);
+  }
+
+  redirect("/forgot-password?status=request-sent");
 }
 
 function back(status: string): never {

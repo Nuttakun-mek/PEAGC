@@ -7,7 +7,8 @@ import { e2eServerEnv } from "./e2e/support/local-env";
  * (`npx supabase start`, `npx supabase migration up --local`) and a dev server started here on its
  * own port with local keys; see e2e/support/local-env.ts for the guard. `npm run test:e2e`.
  */
-const PORT = 3556;
+// E2E_PORT: another port, e.g. when an unused one hangs instead of refusing (WSL mirrored networking).
+const PORT = Number(process.env.E2E_PORT) || 3556;
 
 export default defineConfig({
   expect: { timeout: 20_000 },
