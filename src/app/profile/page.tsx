@@ -12,8 +12,6 @@ import { PageHeader } from "@/components/ui/page-header";
 import { buttonClass, fieldHint, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { splitFullName } from "@/lib/membership/applicant-name";
-import { loadMembershipSettings } from "@/lib/membership/settings";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { orUnset } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
@@ -73,25 +71,6 @@ function Section({ children, description, title }: { children: React.ReactNode; 
   );
 }
 
-/** The club's "approve automatically when the directory matches" switch (on unless an admin turned it off). */
-async function clubAutoApproves() {
-  try {
-    const admin = createAdminClient();
-    const { data: club } = await admin
-      .from("clubs")
-      .select("id")
-      .eq("status", "active")
-      .is("archived_at", null)
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle();
-    const { settings } = await loadMembershipSettings(admin, club?.id);
-    return settings.autoApprove;
-  } catch {
-    return true;
-  }
-}
-
 export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const params = await searchParams;
   const access = await resolveAccess({
@@ -131,7 +110,6 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const avatarName = member?.full_name || profile?.display_name || access.displayName;
   const storedName = splitFullName(member?.full_name ?? profile?.display_name);
   const hasGolfDetails = member?.handicap != null || Boolean(member?.skill_level) || Boolean(member?.organization);
-  const autoApprove = isFirstTime && !access.isBypass ? await clubAutoApproves() : true;
   // Teaching-pro request (migration 20261219120000); unknown before it is applied.
   let coachRequest: string | null = null;
   if (supabase && member) {
@@ -403,9 +381,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
           <div className="flex flex-col gap-3 rounded-b-xl bg-canvas/60 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
             {isFirstTime ? (
               <p className="text-sm text-ink-muted sm:max-w-md">
-                {autoApprove
-                  ? "หากข้อมูลตรงกับฐานสมาชิกสมาคม ระบบจะอนุมัติสมาชิกโดยอัตโนมัติ หากไม่ตรงหรือระบบไม่มีข้อมูล จะต้องรอเจ้าหน้าที่ตรวจสอบข้อมูลและอนุมัติ"
-                  : "เจ้าหน้าที่จะตรวจสอบข้อมูลและอนุมัติการสมัครสมาชิก"}
+                ระบบจะอนุมัติการเป็นสมาชิกเมื่อเจ้าหน้าที่ได้ดำเนินการตรวจสอบข้อมูลของสมาชิกแล้วเท่านั้น
               </p>
             ) : (
               <span className="hidden sm:block" />

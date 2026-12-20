@@ -139,3 +139,47 @@ export function matchReasonOf(detail: { reason?: unknown } | null | undefined): 
   if (reason === "employee_code_not_found") return "not_found";
   return (matchReasons as readonly string[]).includes(reason) ? (reason as MatchReason) : null;
 }
+
+/** employee_directory columns a member row is filled from. */
+export const directoryProfileColumns =
+  "id, title_prefix, first_name, last_name, full_name, email, position, work_line, bureau, division, department, section, affiliation, employment_status, membership_status, member_type, association_member_code, archived_at";
+
+export type DirectoryProfileRow = DirectoryRow & {
+  association_member_code?: string | null;
+  bureau?: string | null;
+  department: string | null;
+  division?: string | null;
+  member_type?: string | null;
+  position?: string | null;
+  section?: string | null;
+  work_line?: string | null;
+};
+
+/** members.employee_match_detail for a staff applicant: checks, reason and a directory snapshot. */
+export function employeeMatchDetail(directory: DirectoryProfileRow | null, match: DirectoryMatch) {
+  if (!directory) {
+    return { reason: "not_found" };
+  }
+  return {
+    checks: match.checks,
+    ...(match.reason ? { reason: match.reason } : {}),
+    directory: {
+      affiliation: directory.affiliation,
+      association_member_code: directory.association_member_code,
+      bureau: directory.bureau,
+      department: directory.department,
+      division: directory.division,
+      email: directory.email,
+      employment_status: directory.employment_status,
+      first_name: directory.first_name,
+      full_name: directory.full_name,
+      last_name: directory.last_name,
+      member_type: directory.member_type,
+      membership_status: directory.membership_status,
+      position: directory.position,
+      section: directory.section,
+      title_prefix: directory.title_prefix,
+      work_line: directory.work_line,
+    },
+  };
+}

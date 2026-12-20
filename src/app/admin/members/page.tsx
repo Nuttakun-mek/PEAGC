@@ -2,7 +2,6 @@ import Link from "next/link";
 import { BadgeCheck, ChevronLeft, ChevronRight, FileLock2, KeyRound, Search, ShieldAlert } from "lucide-react";
 
 import {
-  approveMember,
   archiveMember,
   bulkApproveMembers,
   changeMemberLifecycle,
@@ -15,10 +14,13 @@ import {
 import { applyLifecycleFilter, applyMemberListFilters, memberListColumns, membersQuery, withSponsors } from "@/app/admin/members/member-query";
 import { type MemberCodeReservation, MemberCodeReservations, RESERVED_CODES_LIST_ID } from "@/components/member-code-reservations";
 import { LessonApplicantQueue } from "@/components/lesson-applicant-queue";
+import { MemberReviewCard } from "@/components/member-review-card";
 import { PasswordRequestQueue } from "@/components/password-request-queue";
 import { CoachRequestQueue } from "@/components/member-coach-role";
 import { type ApplicantLink, loadApplicantQueue } from "@/lib/lessons/applicant-links";
 import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
+import { buildMemberReview, type MemberReview } from "@/lib/membership/review";
+import { loadMemberReviews } from "@/lib/membership/review-data";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreatePanel } from "@/components/create-panel";
 import { MemberAvatar } from "@/components/member-avatar";
@@ -139,6 +141,11 @@ type RawMemberRow = Omit<MemberRow, "employee_directory" | "member_types" | "spo
 };
 
 type DataRequest = { created_at: string; id: string; member_id: string; members: Sponsor | null; note: string | null };
+
+/** Waiting for staff to check and approve. */
+function isWaiting(member: MemberRow) {
+  return member.status === "pending_verification" && !member.archived_at;
+}
 
 function first<T>(value: T | T[] | null | undefined) {
   return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
@@ -303,6 +310,8 @@ const statusMessages: Record<string, string> = {
   "restore-failed": "กู้คืนสมาชิกไม่สำเร็จ",
   "text-corrupted": "ข้อความภาษาไทยเสียหาย (แสดงเป็น ???) กรุณาพิมพ์ใหม่ก่อนบันทึก",
   "update-not-found": "ไม่พบสมาชิกนี้ หรือบัญชีนี้ไม่มีสิทธิ์แก้ไข",
+  "approve-changed": "ฐานสมาคมเปลี่ยนไปหลังจากเปิดหน้านี้ ยังไม่ได้อนุมัติ กรุณาตรวจข้อมูลอีกครั้ง",
+  "approve-closed": "สมาชิกนี้ได้รับอนุมัติหรือเปลี่ยนสถานะไปแล้ว",
   "approve-failed": "อนุมัติสมาชิกไม่สำเร็จ",
   approved: "อนุมัติสมาชิกแล้ว",
   "bulk-approve-failed": "อนุมัติไม่สำเร็จ สมาชิกที่เลือกอาจได้รับอนุมัติไปแล้ว หรือรหัสพนักงานซ้ำกับคนอื่น",
@@ -766,6 +775,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   let applicantQueue: ApplicantLink[] = [];
   let reservationsAvailable = true;
   let pinnedMember: MemberRow | null = null;
+  let reviews = new Map<string, MemberReview>();
   let nextMemberCode: string | null = "PEAGC-0007";
   let settings: MembershipSettings = { ...defaultMembershipSettings };
   let schemaReady = true;
@@ -796,6 +806,25 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         note: "ย้ายไปทำงานต่างประเทศ",
       },
     ];
+    reviews = new Map([
+      [
+        "sample-1",
+        buildMemberReview({
+          applicants: [
+            {
+              applicant: { association_no: "10234", booking_ref: "HH-0012", cohort_title: "โครงการกอล์ฟคนละครึ่ง รุ่น 1", emp_id: "497901", first_name: "สมาชิก", group_starts_at: `${addDays(today, 7)}T10:00:00Z`, last_name: "ตัวอย่างหนึ่ง", phone: "0812345678", session_count: 10 },
+              bookingId: "sample-booking",
+              checks: { employee_code: true, name: true, phone: true },
+              linkedElsewhere: false,
+            },
+          ],
+          directory: { association_member_code: "10234", department: "กองบริการ", full_name: "นายสมาชิก ตัวอย่างหนึ่งหนึ่ง", id: "d1" },
+          directoryLoaded: true,
+          member: all[0],
+        }),
+      ],
+      ["sample-2", buildMemberReview({ applicants: [], directory: null, directoryLoaded: true, member: all[1] })],
+    ]);
     reservations = [{ created_at: `${addDays(today, -5)}T03:00:00Z`, id: "res-1", member_code: "PEAGC-0009", note: "สำรองสำหรับประธานชมรม" }];
     applicantQueue = [
       {
@@ -897,16 +926,22 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       const [row] = await withSponsors(supabase, clubId, ((data ?? []) as RawMemberRow[]).slice(0, 1));
       pinnedMember = row ? normalizeRow(row) : null;
     }
+    reviews = await loadMemberReviews(supabase, clubId, [...members, ...(pinnedMember ? [pinnedMember] : [])].filter(isWaiting));
   }
 
   const defaultTypeId = memberTypes.find((type) => type.name === "สมาชิก")?.id ?? memberTypes[0]?.id ?? "";
   const pageCount = Math.max(1, Math.ceil(totalCount / MEMBERS_PAGE_SIZE));
-  const pendingOnPage = members.filter((member) => member.status === "pending_verification" && !member.archived_at);
+  const pendingOnPage = members.filter(isWaiting);
+  const readyOnPage = pendingOnPage.filter((member) => reviews.get(member.id)?.verdict === "ready").length;
 
   const highlightedMember = params.member;
   const baseMessage = params.status ? statusMessages[params.status] : null;
   let statusMessage = baseMessage;
   if (baseMessage && params.status === "employee-code-taken" && params.ref) statusMessage = `${baseMessage} · ใช้อยู่โดย ${params.ref}`;
+  if (params.status === "approved") {
+    const linked = Number(params.linked ?? 0);
+    statusMessage = `อนุมัติสมาชิกแล้ว${params.code ? ` เลขสมาชิก ${params.code}` : ""}${linked > 0 ? ` · เชื่อมใบสมัครเรียน ${linked} รายการ` : ""}`;
+  }
   if (params.status === "bulk-approved") {
     statusMessage = `อนุมัติแล้ว ${params.approved ?? 0} คน${Number(params.skipped ?? 0) > 0 ? ` · ข้าม ${params.skipped} คน (อนุมัติไปแล้วหรือรหัสพนักงานซ้ำ)` : ""}`;
   }
@@ -934,7 +969,6 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     const match = effectiveMatchStatus(member);
     const matchLabel = labelFor(employeeMatchLabels, match);
     const lifecycle = deriveLifecycle(member, today, settings.renewalNoticeDays);
-    const canApprove = member.status === "pending_verification" && !member.archived_at;
     const reason = matchReasonOf(member.employee_match_detail);
 
     return (
@@ -990,38 +1024,6 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
           ) : null}
         </section>
 
-        {canApprove ? (
-          <form
-            action={approveMember}
-            className="grid gap-3 rounded-lg border border-warning/30 bg-warning-bg p-4 md:grid-cols-[13rem_minmax(0,1fr)_auto] md:items-end"
-          >
-            <input name="memberId" type="hidden" value={member.id} />
-            <p className="text-sm font-semibold text-warning md:col-span-3">รอตรวจ: อนุมัติแล้วเข้าใช้งานได้ทันที และได้รับอีเมลแจ้ง (ถ้ามีอีเมล)</p>
-            <label className="block">
-              <span className={fieldLabel}>เลขสมาชิก</span>
-              <input
-                autoComplete="off"
-                className={`${fieldInputClass("sm")} uppercase`}
-                defaultValue={member.member_code ?? ""}
-                disabled={access.isBypass}
-                data-invalid-message="พิมพ์เลขสมาชิก เช่น 100 หรือ PEAGC-0100 หรือเว้นว่างเพื่อใช้เลขถัดไป"
-                list={RESERVED_CODES_LIST_ID}
-                name="memberCode"
-                pattern={MEMBER_CODE_INPUT_PATTERN}
-                placeholder={nextMemberCode ? `เว้นว่าง = ${nextMemberCode}` : "เว้นว่าง = เลขถัดไป"}
-              />
-            </label>
-            <label className="block">
-              <span className={fieldLabel}>หมายเหตุการตรวจสอบ</span>
-              <input className={fieldInputClass("sm")} disabled={access.isBypass} name="verificationNote" placeholder="เช่น ตรวจกับฐานสมาคมแล้ว" />
-            </label>
-            <button className={buttonClass("primary")} disabled={access.isBypass} type="submit">
-              <SaveIcon className="size-4" aria-hidden="true" />
-              อนุมัติสมาชิก
-            </button>
-          </form>
-        ) : null}
-
         {member.archived_at ? null : (
           <LifecyclePanel disabled={access.isBypass} lifecycle={lifecycle} member={member} schemaReady={schemaReady} />
         )}
@@ -1069,7 +1071,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     const telHref = phoneHref(member.phone);
     const unit = member.department || member.organization;
     const lifecycle = deriveLifecycle(member, today, settings.renewalNoticeDays);
-    const canApprove = member.status === "pending_verification" && !member.archived_at;
+    const canApprove = isWaiting(member);
     const open = highlightedMember === member.id;
     const daysLeft = member.membership_expires_at ? daysUntil(member.membership_expires_at, today) : null;
     const selectBox = (className: string) =>
@@ -1079,6 +1081,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
           className={className}
           disabled={access.isBypass}
           form={BULK_FORM_ID}
+          data-ready={reviews.get(member.id)?.verdict === "ready" ? "1" : undefined}
           name="memberIds"
           type="checkbox"
           value={member.id}
@@ -1169,33 +1172,6 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
           </div>
 
           <div className="mt-1 flex flex-wrap gap-2 pl-12 md:mt-0 md:flex-col md:pl-0 md:max-xl:col-start-4 md:max-xl:row-span-2 md:max-xl:row-start-1">
-            {canApprove ? (
-              <form action={approveMember}>
-                <input name="memberId" type="hidden" value={member.id} />
-                {access.isBypass ? (
-                  <button className={`${buttonClass("primary", "sm")} w-full`} disabled type="submit">
-                    <SaveIcon className="size-4" aria-hidden="true" />
-                    อนุมัติ
-                  </button>
-                ) : match === "matched" ? (
-                  <button className={`${buttonClass("primary", "sm")} w-full`} title={`อนุมัติ ${member.full_name}`} type="submit">
-                    <SaveIcon className="size-4" aria-hidden="true" />
-                    อนุมัติ
-                  </button>
-                ) : (
-                  <ConfirmSubmitButton
-                    className={`${buttonClass("primary", "sm")} w-full`}
-                    confirmLabel="อนุมัติ"
-                    message={`ผลเทียบฐานสมาคม: ${mismatch ?? labelFor(employeeMatchLabels, match)} อนุมัติแล้วเข้าใช้งานได้ทันที`}
-                    title={`อนุมัติ ${member.full_name}?`}
-                    tone="primary"
-                  >
-                    <SaveIcon className="size-4" aria-hidden="true" />
-                    อนุมัติ
-                  </ConfirmSubmitButton>
-                )}
-              </form>
-            ) : null}
             <Link
               aria-expanded={open}
               className={`${buttonClass("secondary", "sm")} ${open ? "bg-brand-50" : ""}`}
@@ -1212,6 +1188,16 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
             ) : null}
           </div>
         </div>
+
+        {canApprove && reviews.has(member.id) ? (
+          <MemberReviewCard
+            disabled={access.isBypass}
+            key={`review:${member.id}:${member.updated_at ?? ""}`}
+            member={member}
+            nextMemberCode={nextMemberCode}
+            review={reviews.get(member.id)!}
+          />
+        ) : null}
 
         {open ? renderPanel(member) : null}
       </li>
@@ -1235,7 +1221,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
               </a>
             )
           }
-          description="กดชื่อเพื่อดูประวัติสมาชิก กด “แก้ไข” เพื่อแก้ข้อมูล อนุมัติ หรือเปลี่ยนสถานะ"
+          description="กดชื่อเพื่อดูประวัติสมาชิก กด “แก้ไข” เพื่อแก้ข้อมูลหรือเปลี่ยนสถานะ"
           title="รายชื่อสมาชิก"
         />
 
@@ -1469,7 +1455,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
 
           {pendingOnPage.length ? (
             <form action={bulkApproveMembers} id={BULK_FORM_ID}>
-              <MembersBulkApproveBar disabled={access.isBypass} formId={BULK_FORM_ID} total={pendingOnPage.length} />
+              <MembersBulkApproveBar disabled={access.isBypass} formId={BULK_FORM_ID} ready={readyOnPage} total={pendingOnPage.length} />
             </form>
           ) : null}
 

@@ -12,7 +12,7 @@ const SaveIcon = appIcons.save;
  * Bulk approve bar for the member list. Row checkboxes live in the rows and point at this form with
  * `form={formId}`; this bar counts them, offers "เลือกทั้งหมด" and submits with a confirm dialog.
  */
-export function MembersBulkApproveBar({ disabled, formId, total }: { disabled?: boolean; formId: string; total: number }) {
+export function MembersBulkApproveBar({ disabled, formId, ready, total }: { disabled?: boolean; formId: string; /** Rows whose data agrees in every source (data-ready). */ ready: number; total: number }) {
   const [selected, setSelected] = useState(0);
   const allRef = useRef<HTMLInputElement>(null);
 
@@ -46,6 +46,18 @@ export function MembersBulkApproveBar({ disabled, formId, total }: { disabled?: 
     setSelected(count);
   }
 
+  /** Ticks only the rows whose data agrees everywhere; the rest stay for a closer look. */
+  function selectReady() {
+    document.querySelectorAll<HTMLInputElement>(`input[type="checkbox"][name="memberIds"][form="${formId}"]`).forEach((box) => {
+      if (!box.disabled) box.checked = box.dataset.ready === "1";
+    });
+    setSelected(ready);
+    if (allRef.current) {
+      allRef.current.checked = ready > 0 && ready === total;
+      allRef.current.indeterminate = ready > 0 && ready < total;
+    }
+  }
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-warning-bg/60 px-5 py-3">
       <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
@@ -58,7 +70,12 @@ export function MembersBulkApproveBar({ disabled, formId, total }: { disabled?: 
         />
         เลือกทุกคนที่รอตรวจในหน้านี้ (<span className="tabular-nums">{total}</span> คน)
       </label>
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        {ready > 0 && ready < total ? (
+          <button className={buttonClass("secondary", "sm")} disabled={disabled} onClick={selectReady} type="button">
+            เลือกเฉพาะที่ข้อมูลตรงกัน (<span className="tabular-nums">{ready}</span>)
+          </button>
+        ) : null}
         <span aria-live="polite" className="text-sm text-ink-muted">
           เลือกแล้ว <span className="font-semibold tabular-nums text-ink">{selected}</span> คน
         </span>
@@ -66,7 +83,7 @@ export function MembersBulkApproveBar({ disabled, formId, total }: { disabled?: 
           className={buttonClass("primary", "sm")}
           confirmLabel="อนุมัติ"
           disabled={disabled || selected === 0}
-          message={`อนุมัติสมาชิกที่เลือก ${selected} คน ทุกคนได้เลขสมาชิกและเข้าใช้งานได้ทันที`}
+          message={`อนุมัติสมาชิกที่เลือก ${selected} คน ทุกคนได้เลขสมาชิกและเข้าใช้งานได้ทันที ระบบเชื่อมข้อมูลเดิมให้เฉพาะที่รหัสพนักงานและชื่อตรงกัน`}
           title="อนุมัติหลายคนพร้อมกัน"
           tone="primary"
         >

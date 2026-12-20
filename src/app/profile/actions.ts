@@ -1,10 +1,8 @@
 "use server";
 
 import { redirectAfterAction as redirect } from "@/lib/navigation";
-import { runApplicantMatching } from "@/lib/lessons/applicant-links";
 import { readApplicantName } from "@/lib/membership/applicant-name";
-import { bangkokToday } from "@/lib/membership/lifecycle";
-import { type DirectoryRow, matchDirectory } from "@/lib/membership/matching";
+import { type DirectoryProfileRow, directoryProfileColumns, employeeMatchDetail, matchDirectory } from "@/lib/membership/matching";
 import { PRIVACY_POLICY_VERSION, loadMembershipSettings } from "@/lib/membership/settings";
 import { anyCorruptedText } from "@/lib/text-integrity";
 import { isValidHandicap, normalizeEmployeeCode, normalizePhone } from "@/lib/validation";
@@ -45,46 +43,6 @@ function getAvatarFile(formData: FormData) {
   }
 
   return { error: null, file };
-}
-
-type DirectoryProfileRow = DirectoryRow & {
-  association_member_code?: string | null;
-  bureau?: string | null;
-  department: string | null;
-  division?: string | null;
-  member_type?: string | null;
-  position?: string | null;
-  section?: string | null;
-  work_line?: string | null;
-};
-
-/** members.employee_match_detail for a staff applicant: checks, reason and a directory snapshot. */
-function employeeMatchDetail(directory: DirectoryProfileRow | null, match: ReturnType<typeof matchDirectory>) {
-  if (!directory) {
-    return { reason: "not_found" };
-  }
-  return {
-    checks: match.checks,
-    ...(match.reason ? { reason: match.reason } : {}),
-    directory: {
-      affiliation: directory.affiliation,
-      association_member_code: directory.association_member_code,
-      bureau: directory.bureau,
-      department: directory.department,
-      division: directory.division,
-      email: directory.email,
-      employment_status: directory.employment_status,
-      first_name: directory.first_name,
-      full_name: directory.full_name,
-      last_name: directory.last_name,
-      member_type: directory.member_type,
-      membership_status: directory.membership_status,
-      position: directory.position,
-      section: directory.section,
-      title_prefix: directory.title_prefix,
-      work_line: directory.work_line,
-    },
-  };
 }
 
 /** Statuses a member cannot leave by editing their own profile (admin or the daily job decides). */
@@ -248,7 +206,7 @@ export async function savePersonalProfile(formData: FormData) {
   const { data: directoryData } = employeeCode
     ? await admin
         .from("employee_directory")
-        .select("id, title_prefix, first_name, last_name, full_name, email, position, work_line, bureau, division, department, section, affiliation, employment_status, membership_status, member_type, association_member_code, archived_at")
+        .select(directoryProfileColumns)
         .eq("club_id", club.id)
         .eq("employee_code", employeeCode)
         .order("archived_at", { ascending: false, nullsFirst: true })
@@ -273,7 +231,7 @@ export async function savePersonalProfile(formData: FormData) {
   }
 
   // Status: admin decisions stick; an approved member keeps access while the identity is the same;
-  // otherwise auto-approve when the club allows it and the directory matches, else wait for review.
+  // everyone else waits until staff have checked their data (the sign-up page promises this).
   const previousStatus = existingMember?.status ?? null;
   const sameIdentity =
     applicantType === "staff"
@@ -284,12 +242,9 @@ export async function savePersonalProfile(formData: FormData) {
     nextStatus = previousStatus;
   } else if (previousStatus === "active" && sameIdentity) {
     nextStatus = "active";
-  } else if (applicantType === "staff" && settings.autoApprove && match.canAutoApprove) {
-    nextStatus = "active";
   } else {
     nextStatus = "pending_verification";
   }
-  const newlyApproved = nextStatus === "active" && previousStatus !== "active";
   const nowIso = new Date().toISOString();
   const memberCode = existingMember?.member_code ?? null;
   let avatarUrl: string | null = null;
@@ -357,11 +312,7 @@ export async function savePersonalProfile(formData: FormData) {
       applicant_type: applicantType,
       sponsor_member_id: sponsor?.id ?? null,
     };
-  if (newlyApproved) {
-    memberPayload.verification_note = "ตรวจสอบอัตโนมัติจากฐานสมาชิกสมาคม";
-    memberPayload.verified_at = nowIso;
-    if (!existingMember?.joined_at) memberPayload.joined_at = bangkokToday();
-  } else if (nextStatus === "pending_verification") {
+  if (nextStatus === "pending_verification") {
     memberPayload.verification_note = null;
     memberPayload.verified_at = null;
   }
@@ -421,17 +372,5 @@ export async function savePersonalProfile(formData: FormData) {
     if (coachError && classifyDbError(coachError) !== "schema-outdated") logDbError("profile.coach_request", coachError);
   }
 
-  // Approved automatically: link lesson applications made before this person was a member.
-  if (newlyApproved) {
-    const { data: saved } = await admin.from("members").select("id").eq("club_id", club.id).eq("user_id", user.id).maybeSingle();
-    if (saved?.id) await runApplicantMatching(saved.id as string, null);
-  }
-
-  redirect(
-    newlyApproved
-      ? "/member?status=profile-approved"
-      : nextStatus === "pending_verification"
-        ? "/member?status=pending-review"
-        : "/member?status=profile-saved",
-  );
+  redirect(nextStatus === "pending_verification" ? "/member?status=pending-review" : "/member?status=profile-saved");
 }

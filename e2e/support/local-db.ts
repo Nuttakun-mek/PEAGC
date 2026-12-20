@@ -48,6 +48,8 @@ export async function cleanup(client: pg.Client) {
       await client.query("delete from public.password_reset_requests where club_id = $1", [club]);
       await client.query("delete from public.members where club_id = $1", [club]);
       await client.query("delete from public.member_code_reservations where club_id = $1", [club]);
+      // Association directory rows (member-review.spec.ts); members point at them, so after members.
+      await client.query("delete from public.employee_directory where club_id = $1", [club]);
     }
     // Sessions and seats go with their cohort (on delete cascade).
     await client.query("delete from hh69.bookings where cohort_id in (select id from hh69.cohorts where slug like 'e2e-%')");

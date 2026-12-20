@@ -1,8 +1,10 @@
 "use server";
 
 import { recordAudit } from "@/lib/audit";
-import { runApplicantMatching } from "@/lib/lessons/applicant-links";
+import { bangkokToday } from "@/lib/membership/lifecycle";
 import { parseMemberCode } from "@/lib/membership/member-code";
+import { buildMemberReview, directoryMemberFields, isSamePerson } from "@/lib/membership/review";
+import { linkReviewedApplicants, loadDirectoryRow } from "@/lib/membership/review-data";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { failureStatus, logDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
@@ -377,6 +379,10 @@ export async function approveMember(formData: FormData) {
   if (!before) {
     redirectMembers("update-not-found", memberId);
   }
+  // Opened twice, or another officer was faster: do not approve (and notify) a second time.
+  if (before.status !== "pending_verification" || before.archived_at) {
+    redirectMembers("approve-closed", memberId);
+  }
 
   const approveOwner = await findEmployeeCodeOwner(supabase, clubId, before.employee_code, memberId);
   if (approveOwner) {
@@ -389,24 +395,39 @@ export async function approveMember(formData: FormData) {
     redirectMembers(memberCode.error ?? "member-code-generate-failed", memberId);
   }
 
+  // The directory row staff ticked on the review card, if it is still the one for this code.
+  const directoryId = getString(formData, "directoryId");
+  const directory = directoryId ? await loadDirectoryRow(supabase, clubId, before.employee_code) : null;
+  if (directoryId && directory?.id !== directoryId) {
+    redirectMembers("approve-changed", memberId);
+  }
+  const now = new Date().toISOString();
   const update = {
+    ...(directory ? directoryMemberFields(directory, before, now) : {}),
+    joined_at: before.joined_at ?? bangkokToday(),
     member_code: memberCode.code,
     member_type_id: before.member_type_id ?? (await defaultMemberTypeId(supabase, clubId)),
     status: "active",
     updated_by: userId,
     verification_note: getString(formData, "verificationNote") || null,
-    verified_at: new Date().toISOString(),
+    verified_at: now,
     verified_by: userId,
   };
-  const { error } = await supabase
+  const { data: saved, error } = await supabase
     .from("members")
     .update(update)
     .eq("club_id", clubId)
-    .eq("id", memberId);
+    .eq("id", memberId)
+    .eq("status", "pending_verification")
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     logDbError("members.approve", error);
     redirectMembers(uniqueViolationStatus(error, "member-code-taken") ?? failureStatus("approve-failed", error), memberId);
+  }
+  if (!saved) {
+    redirectMembers("approve-closed", memberId);
   }
 
   await supabase.from("audit_logs").insert({
@@ -436,10 +457,11 @@ export async function approveMember(formData: FormData) {
     });
   }
 
-  // Link lesson applications made before this person was a member (never blocks the approval).
-  await runApplicantMatching(memberId, userId);
+  // Link the lesson applications staff ticked as the same person (never blocks the approval).
+  const confirmed = new Set(formData.getAll("bookingIds").map(String));
+  const linked = await linkReviewedApplicants({ actorUserId: userId, clubId, memberId, pick: (link) => confirmed.has(link.booking_id), supabase });
 
-  redirectMembers("approved", memberId);
+  redirectMembers("approved", memberId, undefined, { code: memberCode.code, linked: String(linked) });
 }
 
 const openRegistrationStatuses = ["registered", "pending_payment", "payment_review", "paid", "waitlist"];
@@ -597,7 +619,12 @@ export async function bulkApproveMembers(formData: FormData) {
       skipped += 1;
       continue;
     }
+    // Same ticks as the review card: the directory only when the code and the name agree.
+    const directory = await loadDirectoryRow(supabase, clubId, before.employee_code);
+    const review = buildMemberReview({ applicants: [], directory, directoryLoaded: true, member: before });
     const update = {
+      ...(directory && review.directory?.preselected ? directoryMemberFields(directory, before, verifiedAt) : {}),
+      joined_at: before.joined_at ?? bangkokToday(),
       member_type_id: before.member_type_id ?? typeId,
       status: "active",
       updated_by: userId,
@@ -642,7 +669,7 @@ export async function bulkApproveMembers(formData: FormData) {
       subject: "อนุมัติสมาชิกเรียบร้อยแล้ว",
       updated_by: userId,
     });
-    await runApplicantMatching(before.id, userId);
+    await linkReviewedApplicants({ actorUserId: userId, clubId, memberId: before.id, pick: (link) => isSamePerson(link.checks), supabase });
   }
 
   redirectMembers(approved ? "bulk-approved" : "bulk-approve-failed", undefined, "pending", {

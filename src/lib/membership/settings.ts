@@ -7,7 +7,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 export type MembershipSettings = {
   annualFee: number;
-  autoApprove: boolean;
   directoryGraceDays: number;
   privacyPolicyVersion: string;
   renewalNoticeDays: number;
@@ -18,7 +17,6 @@ export const PRIVACY_POLICY_VERSION = "2026-11";
 
 export const defaultMembershipSettings: MembershipSettings = {
   annualFee: 0,
-  autoApprove: true,
   directoryGraceDays: 30,
   privacyPolicyVersion: PRIVACY_POLICY_VERSION,
   renewalNoticeDays: 30,
@@ -27,7 +25,6 @@ export const defaultMembershipSettings: MembershipSettings = {
 
 export type MembershipSettingsRow = {
   annual_fee: number | string | null;
-  auto_approve: boolean | null;
   directory_grace_days: number | null;
   privacy_policy_version: string | null;
   renewal_notice_days: number | null;
@@ -39,7 +36,6 @@ export function settingsFromRow(row: MembershipSettingsRow | null | undefined): 
   const fee = Number(row.annual_fee ?? 0);
   return {
     annualFee: Number.isFinite(fee) && fee > 0 ? fee : 0,
-    autoApprove: row.auto_approve ?? true,
     directoryGraceDays: row.directory_grace_days ?? defaultMembershipSettings.directoryGraceDays,
     privacyPolicyVersion: row.privacy_policy_version || PRIVACY_POLICY_VERSION,
     renewalNoticeDays: row.renewal_notice_days ?? defaultMembershipSettings.renewalNoticeDays,
@@ -48,7 +44,7 @@ export function settingsFromRow(row: MembershipSettingsRow | null | undefined): 
 }
 
 export const membershipSettingsColumns =
-  "auto_approve, annual_fee, term_months, renewal_notice_days, directory_grace_days, privacy_policy_version";
+  "annual_fee, term_months, renewal_notice_days, directory_grace_days, privacy_policy_version";
 
 type IntField = { key: string; max: number; min: number };
 
@@ -76,7 +72,6 @@ export function parseMembershipSettingsForm(form: { get(name: string): FormDataE
     error: null,
     values: {
       annual_fee: annualFee,
-      auto_approve: text("autoApprove") === "on" || text("autoApprove") === "true",
       directory_grace_days: directoryGraceDays,
       renewal_notice_days: renewalNoticeDays,
       term_months: termMonths,

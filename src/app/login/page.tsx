@@ -161,7 +161,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             <>
               <div className="mt-6 flex items-start gap-3 rounded-lg border border-line bg-white p-4">
                 <ShieldCheck className="mt-0.5 size-5 shrink-0 text-brand-600" aria-hidden="true" />
-                <p className="text-sm text-ink-muted">ถ้ารหัสพนักงานและชื่อตรงกับฐานสมาชิกสมาคม ได้เลขสมาชิกทันที ถ้าไม่ตรง ผู้ดูแลชมรมจะตรวจให้</p>
+                <p className="text-sm text-ink-muted">ระบบจะอนุมัติการเป็นสมาชิกเมื่อเจ้าหน้าที่ได้ดำเนินการตรวจสอบข้อมูลของสมาชิกแล้วเท่านั้น</p>
               </div>
               <form action={signUpWithPassword} className="mt-5 space-y-4">
                 <label className="block">

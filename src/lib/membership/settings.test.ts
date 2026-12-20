@@ -12,11 +12,11 @@ describe("membership settings", () => {
   });
 
   it("parses the admin form", () => {
-    expect(parseMembershipSettingsForm(form({ annualFee: "1,200", autoApprove: "on", directoryGraceDays: "45", renewalNoticeDays: "30", termMonths: "12" }))).toEqual({
+    expect(parseMembershipSettingsForm(form({ annualFee: "1,200", directoryGraceDays: "45", renewalNoticeDays: "30", termMonths: "12" }))).toEqual({
       error: null,
-      values: { annual_fee: 1200, auto_approve: true, directory_grace_days: 45, renewal_notice_days: 30, term_months: 12 },
+      values: { annual_fee: 1200, directory_grace_days: 45, renewal_notice_days: 30, term_months: 12 },
     });
-    expect(parseMembershipSettingsForm(form({})).values).toMatchObject({ annual_fee: 0, auto_approve: false });
+    expect(parseMembershipSettingsForm(form({})).values).toMatchObject({ annual_fee: 0 });
   });
 
   it("rejects bad numbers", () => {

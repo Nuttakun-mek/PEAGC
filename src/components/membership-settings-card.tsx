@@ -70,22 +70,6 @@ export async function MembershipSettingsCard({
       ) : null}
 
       <form action={saveMembershipSettings} className="mt-5 grid gap-5">
-        <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line p-4 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50">
-          <input
-            className="mt-1 size-5 shrink-0 accent-brand-600"
-            defaultChecked={settings.autoApprove}
-            disabled={disabled}
-            name="autoApprove"
-            type="checkbox"
-          />
-          <span>
-            <span className="block font-semibold text-ink">อนุมัติอัตโนมัติ</span>
-            <span className="block text-sm text-ink-muted">
-              รหัสพนักงานอยู่ในฐานสมาชิกสมาคม (สถานะปกติ) และชื่อตรงกัน ได้เลขสมาชิกทันที ไม่ตรงเข้าคิวรอตรวจพร้อมเหตุผล
-            </span>
-          </span>
-        </label>
-
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block">
             <span className={fieldLabel}>ค่าบำรุงรายปี</span>

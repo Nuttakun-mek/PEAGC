@@ -97,9 +97,14 @@ test("staff approve: the member gets PEAGC-0100 and the lesson application is li
   await expect(page).toHaveURL(/\/admin/);
 
   await page.goto(`/admin/members?member=${row.id}`);
+  // Before approving, staff see the lesson application of the same employee code, already ticked.
+  const card = page.locator(`#member-${row.id} form[data-review]`);
+  await expect(card).toHaveAttribute("data-review", "ready");
+  await expect(card).toContainText(E2E.cohortTitle);
+  await expect(card.locator('input[name="bookingIds"]')).toBeChecked();
   await Promise.all([
     page.waitForURL(/status=approved/, { timeout: 120_000 }),
-    page.locator(`#member-${row.id}`).getByRole("button", { name: "อนุมัติสมาชิก" }).click(),
+    card.getByRole("button", { name: "ยืนยันและอนุมัติ" }).click(),
   ]);
 
   const approved = await memberRow();
