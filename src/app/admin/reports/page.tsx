@@ -1,7 +1,8 @@
 import { ReportsRevenueChart } from "@/components/reports-revenue-chart";
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
+import { DateField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
-import { buttonClass, buttonPrimary, card, fieldInputClass, fieldLabel } from "@/components/ui/styles";
+import { buttonClass, buttonPrimary, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
 import { getStaffClub } from "@/lib/auth/staff";
@@ -161,14 +162,8 @@ export default async function ReportsPage({ searchParams }: PageProps) {
             </div>
             <form className="grid grid-cols-2 gap-3 sm:flex sm:items-end">
               {access.isBypass ? <input name="bypass" type="hidden" value="admin" /> : null}
-              <label className="block min-w-0">
-                <span className={fieldLabel}>ตั้งแต่</span>
-                <input className={fieldInputClass("sm")} defaultValue={period.from} name="from" required type="date" />
-              </label>
-              <label className="block min-w-0">
-                <span className={fieldLabel}>ถึง</span>
-                <input className={fieldInputClass("sm")} defaultValue={period.to} name="to" required type="date" />
-              </label>
+              <DateField defaultValue={period.from} key={`from-${period.from}`} label="ตั้งแต่" name="from" required size="sm" />
+              <DateField defaultValue={period.to} key={`to-${period.to}`} label="ถึง" name="to" required size="sm" />
               <button className={`${buttonPrimary} col-span-2 sm:col-span-1`} type="submit">
                 แสดง
               </button>

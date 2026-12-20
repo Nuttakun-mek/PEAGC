@@ -3,6 +3,7 @@
 import { AlertTriangle, Check, ChevronDown, X } from "lucide-react";
 import { useId, useRef, useState } from "react";
 
+import { DateTimeField } from "@/components/ui/date-fields";
 import { buttonClass, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { NO_SLIP_REASON_MIN, paymentRecordStatusLabels } from "@/lib/payments";
 
@@ -72,10 +73,7 @@ export function PaymentDecisionFields({
             <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-ink-subtle">บาท</span>
           </span>
         </label>
-        <label className="block">
-          <span className={fieldLabel}>วันเวลาที่โอน</span>
-          <input className={fieldInput} defaultValue={defaultTransferredAt} name="transferredAt" type="datetime-local" />
-        </label>
+        <DateTimeField defaultValue={defaultTransferredAt} label="วันเวลาที่โอน" name="transferredAt" />
       </div>
 
       <label className="block">

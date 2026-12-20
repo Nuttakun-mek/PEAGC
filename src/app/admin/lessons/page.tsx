@@ -22,12 +22,12 @@ import { CoachRequestPanelNotice, LessonsAdminCoachRequests } from "@/components
 import { LessonsAdminCoaches } from "@/components/lessons-admin-coaches";
 import { LessonsAdminCourses, LessonsAdminPackages } from "@/components/lessons-admin-courses";
 import { LessonsAdminDrawer } from "@/components/lessons-admin-dialog";
-import { SlotForm, phaseDetail, phaseInfo, sectionTitle } from "@/components/lessons-admin-fields";
+import { phaseDetail, phaseInfo } from "@/components/lessons-admin-fields";
 import { LessonsAdminAnnouncement, LessonsAdminRules } from "@/components/lessons-admin-rules";
 import { LessonsAdminSlotPanel } from "@/components/lessons-admin-slot-panel";
-import { LessonsAdminWizard } from "@/components/lessons-admin-wizard";
+import { LessonsAdminGenerator } from "@/components/lessons-admin-generator";
+import { LessonsAdminQuickAdd } from "@/components/lessons-admin-quick-add";
 import { LessonsOpenHash } from "@/components/lessons-open-hash";
-import { CreateDrawer } from "@/components/create-drawer";
 import { type BannerTone, LoadErrorBanner, StatusBanner, toneForStatus } from "@/components/status-banner";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -49,7 +49,7 @@ import {
   parseCalendarQuery,
   parseLessonsTab,
 } from "@/lib/lessons/admin";
-import { MAX_GENERATED_SLOTS, addDays, bangkokDate, getBookingPhase } from "@/lib/lessons/booking";
+import { addDays, bangkokDate, getBookingPhase } from "@/lib/lessons/booking";
 import { formatMonthLabel, monthRange, weekRange } from "@/lib/lessons/calendar";
 import {
   type CoachRequestRow,
@@ -471,20 +471,32 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               slotHref={(slotId, date) => lessonsAdminHref({ ...query, bypass, date: query.view === "list" ? query.date : date, slot: slotId })}
             />
 
-            <LessonsAdminCalendar
-              allSlots={calendarSlots}
-              bypass={bypass}
-              closures={closures}
-              coachFlags={coachFlags}
+            <LessonsAdminQuickAdd
+              booking={booking}
               coaches={base.coaches}
-              programs={base.programs}
-              query={query}
+              cutoffHours={rules.change_cutoff_hours}
+              disabled={bypass}
+              programs={activePrograms}
               returnTo={calendarReturnTo}
-              slots={shownSlots}
-              today={today}
               v2={v2}
               venues={base.venues}
-            />
+              version={drawer.version}
+            >
+              <LessonsAdminCalendar
+                allSlots={calendarSlots}
+                bypass={bypass}
+                closures={closures}
+                coachFlags={coachFlags}
+                coaches={base.coaches}
+                programs={base.programs}
+                query={query}
+                returnTo={calendarReturnTo}
+                slots={shownSlots}
+                today={today}
+                v2={v2}
+                venues={base.venues}
+              />
+            </LessonsAdminQuickAdd>
 
             {query.view === "list" ? (
               <LessonsAdminSlotList
@@ -542,30 +554,18 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
 
         {tab === "create" ? (
           activePrograms.length ? (
-            <section className={`mt-6 ${card}`}>
-              <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                <div className="min-w-0">
-                  <h2 className={sectionTitle}>สร้างรอบซ้ำทุกสัปดาห์</h2>
-                  <p className="mt-1 text-sm text-ink-muted">
-                    เลือกคอร์ส ผู้สอน สถานที่ วันและเวลา แล้วดูตัวอย่างก่อนสร้าง รอบที่ชนกับรอบเดิมจะถูกข้าม สร้างได้ครั้งละไม่เกิน {MAX_GENERATED_SLOTS} รอบ
-                  </p>
-                </div>
-                <CreateDrawer {...drawer} hint="สำหรับรอบพิเศษหรือรอบชดเชยวันเดียว" label="สร้างทีละรอบ" title="สร้างทีละรอบ" variant="secondary">
-                  <SlotForm booking={booking} coaches={base.coaches} cutoffHours={rules.change_cutoff_hours} disabled={bypass} programs={activePrograms} v2={v2} venues={base.venues} />
-                </CreateDrawer>
-              </div>
-              <LessonsAdminWizard
+            <div className="mt-6">
+              <LessonsAdminGenerator
                 booking={booking}
                 bypass={bypass}
                 coaches={base.coaches}
                 cutoffHours={rules.change_cutoff_hours}
-                disabled={bypass}
                 programs={activePrograms}
                 today={today}
                 v2={v2}
                 venues={base.venues}
               />
-            </section>
+            </div>
           ) : (
             <section className={`mt-6 ${card} text-center`}>
               <p className="text-sm text-ink-muted">ต้องมีคอร์สที่สถานะ &quot;ใช้งาน&quot; อย่างน้อย 1 คอร์สก่อน จึงจะสร้างรอบเรียนได้</p>

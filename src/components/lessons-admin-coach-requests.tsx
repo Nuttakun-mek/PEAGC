@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, Check, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, X } from "lucide-react";
 
 import { assignLessonSlotCoach, decideCoachRequest } from "@/app/admin/lessons/coach-request-actions";
 import { formatTimeRange } from "@/components/lesson-slot-table";
@@ -136,6 +136,19 @@ function RequestHeader({ names, row }: { names: Map<string, string>; row: CoachR
   );
 }
 
+/** One request on one line; a tap opens the decision form, so the calendar stays in view. */
+function RequestItem({ children, summary }: { children: React.ReactNode; summary: React.ReactNode }) {
+  return (
+    <details className="group/request">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 px-5 py-2.5 transition hover:bg-canvas [&::-webkit-details-marker]:hidden">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">{summary}</div>
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-ink-subtle transition group-open/request:rotate-180" />
+      </summary>
+      <div className="grid gap-3 px-5 pb-4 pt-1">{children}</div>
+    </details>
+  );
+}
+
 export function LessonsAdminCoachRequests({
   bypass,
   coaches,
@@ -161,15 +174,18 @@ export function LessonsAdminCoachRequests({
         <h2 className="text-h3 font-semibold text-ink" id="coach-requests-title">
           คำขอจากผู้สอน {count} รายการ
         </h2>
-        <p className="w-full text-sm text-ink-muted sm:ml-auto sm:w-auto">ผู้สอนขอลาหรือขอสลับรอบ รอผู้ดูแลตัดสิน</p>
       </div>
       <ul className="divide-y divide-line">
         {queue.needsCoach.map((row) => (
-          <li className="grid gap-3 px-5 py-4" key={row.id}>
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge tone="danger">ต้องหาผู้สอนแทน</StatusBadge>
-              <RoundLine row={row} />
-            </div>
+          <li key={row.id}>
+            <RequestItem
+              summary={
+                <>
+                  <StatusBadge tone="danger">ต้องหาผู้สอนแทน</StatusBadge>
+                  <RoundLine row={row} />
+                </>
+              }
+            >
             <p className="text-sm text-ink-muted">
               {names.get(row.coach_id) ?? "ผู้สอนเดิม"} ลาแล้ว{row.reason ? ` (${row.reason})` : ""}
               {learnersToNotify(row.slot) ? ` · ผู้เรียน ${learnersToNotify(row.slot)} คน` : " · ยังไม่มีผู้จอง"}
@@ -180,11 +196,12 @@ export function LessonsAdminCoachRequests({
                 เปิดรอบนี้ (ยกเลิกรอบได้ที่นี่)
               </Link>
             ) : null}
+            </RequestItem>
           </li>
         ))}
         {queue.pending.map((row) => (
-          <li className="grid gap-3 px-5 py-4" key={row.id}>
-            <RequestHeader names={names} row={row} />
+          <li key={row.id}>
+            <RequestItem summary={<RequestHeader names={names} row={row} />}>
             <div className="grid gap-1">
               <RoundLine row={row} />
               {row.reason ? <p className="text-sm text-ink">เหตุผล: {row.reason}</p> : null}
@@ -196,6 +213,7 @@ export function LessonsAdminCoachRequests({
                 ดูรายชื่อผู้เรียนรอบนี้
               </Link>
             ) : null}
+            </RequestItem>
           </li>
         ))}
       </ul>

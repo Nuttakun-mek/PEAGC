@@ -381,19 +381,19 @@ export async function createLessonSlot(formData: FormData) {
   const endTime = getString(formData, "endTime");
   const capacity = getNumberOrNull(formData, "capacity");
 
-  if (!programId || !title || !lessonDate || !startTime || !endTime || !capacity || capacity < 1) {
-    redirectLessons("slot-missing", "create");
+  if (!programId || !lessonDate || !startTime || !endTime || !capacity || capacity < 1) {
+    finish(formData, "slot-missing", "calendar");
   }
   if (endTime <= startTime) {
-    redirectLessons("slot-time-invalid", "create");
+    finish(formData, "slot-time-invalid", "calendar");
   }
   if (anyCorruptedText(textFields(formData))) {
-    redirectLessons("text-corrupted", "create");
+    finish(formData, "text-corrupted", "calendar");
   }
 
   const { data: program } = await supabase
     .from("lesson_programs")
-    .select("id")
+    .select("id, name")
     .eq("club_id", clubId)
     .eq("id", programId)
     .is("archived_at", null)
@@ -406,6 +406,7 @@ export async function createLessonSlot(formData: FormData) {
   const common = slotCommonPayload(formData);
   const payload = {
     ...common.payload,
+    title: title || program.name,
     capacity: Math.trunc(capacity),
     club_id: clubId,
     created_by: userId,
@@ -424,7 +425,7 @@ export async function createLessonSlot(formData: FormData) {
 
   if (error || !slot) {
     logDbError("lesson_slots.create", error);
-    redirectLessons(failureStatus("slot-create-failed", error), "create");
+    finish(formData, failureStatus("slot-create-failed", error), "calendar");
   }
 
   await recordAudit(supabase, {
@@ -447,7 +448,9 @@ export async function createLessonSlot(formData: FormData) {
     : [];
   const opened = getBoolean(formData, "openBookingNow") ? await openBookingWindowNow(supabase, clubId, userId) : null;
   const status = conflicts.length ? `slot-saved-conflict:${conflicts.join("+")}` : opened?.opened ? "slot-created-opened" : "slot-created";
-  redirect(`/admin/lessons?date=${lessonDate}&slot=${slot.id}&status=${encodeURIComponent(status)}`);
+  // Back to the calendar the cell was tapped on; the new round is in it (or on the week of its date).
+  if (formData.get("returnTo")) redirectBack(formData, status);
+  redirect(`/admin/lessons?date=${lessonDate}&status=${encodeURIComponent(status)}`);
 }
 
 export async function updateLessonSlot(formData: FormData) {
@@ -459,7 +462,7 @@ export async function updateLessonSlot(formData: FormData) {
   const endTime = getString(formData, "endTime");
   const capacity = getNumberOrNull(formData, "capacity");
 
-  if (!slotId || !programId || !title || !lessonDate || !startTime || !endTime || !capacity || capacity < 1) {
+  if (!slotId || !programId || !lessonDate || !startTime || !endTime || !capacity || capacity < 1) {
     finish(formData, "slot-missing", "calendar");
   }
   if (endTime <= startTime) {
@@ -471,7 +474,7 @@ export async function updateLessonSlot(formData: FormData) {
 
   const { clubId, supabase, userId } = await requireLessonAdminClub();
   const [{ data: program }, { data: before }, { count: activeBookingCount }] = await Promise.all([
-    supabase.from("lesson_programs").select("id").eq("club_id", clubId).eq("id", programId).maybeSingle(),
+    supabase.from("lesson_programs").select("id, name").eq("club_id", clubId).eq("id", programId).maybeSingle(),
     supabase.from("lesson_slots").select("*").eq("club_id", clubId).eq("id", slotId).is("archived_at", null).maybeSingle(),
     supabase
       .from("lesson_bookings")
@@ -501,6 +504,7 @@ export async function updateLessonSlot(formData: FormData) {
   const common = slotCommonPayload(formData);
   const payload = {
     ...common.payload,
+    title: title || program.name,
     capacity,
     end_time: endTime,
     lesson_date: lessonDate,
@@ -710,7 +714,7 @@ export async function saveLessonBookingSettings(formData: FormData) {
   redirectLessons(section === "announcement" ? "announcement-saved" : section === "rules" ? "rules-saved" : "settings-saved", tab, anchor);
 }
 
-// ---------- recurring rounds (wizard) ----------
+// ---------- recurring rounds (generator) ----------
 
 type PlanForm = {
   bayLabel: string | null;
@@ -718,6 +722,8 @@ type PlanForm = {
   coachId: string | null;
   from: string;
   programId: string;
+  skipDates: string[];
+  /** empty = the course name */
   title: string;
   to: string;
   times: Array<{ end_time: string; start_time: string }>;
@@ -725,12 +731,11 @@ type PlanForm = {
   weekdays: number[];
 };
 
-/** Reads the wizard form; returns the first problem in Thai. */
+/** Reads the generator form; returns the first problem in Thai. */
 function readPlanForm(formData: FormData): PlanForm | { error: string } {
   const programId = getString(formData, "programId");
   const title = getString(formData, "title");
   if (!programId) return { error: "เลือกคอร์สก่อน" };
-  if (!title) return { error: "ใส่ชื่อรอบเรียน" };
   const parsedTimes = parseTimeRangesDetailed(getString(formData, "timeRanges"));
   if ("error" in parsedTimes) return { error: parsedTimes.error };
   const capacity = getNumberOrNull(formData, "capacity");
@@ -743,6 +748,7 @@ function readPlanForm(formData: FormData): PlanForm | { error: string } {
     coachId: v2 ? getId(formData, "coachId") : null,
     from: getString(formData, "dateFrom"),
     programId,
+    skipDates: formData.getAll("skipDates").map(String).filter((value) => /^\d{4}-\d{2}-\d{2}$/.test(value)).slice(0, 100),
     title,
     times: parsedTimes.ranges,
     to: getString(formData, "dateTo"),
@@ -766,7 +772,7 @@ type PlanOutcome =
     };
 
 /**
- * The wizard's plan: planSlots (dates × times, max 300) + clashes with existing rounds — same
+ * The generator's plan: planSlots (dates × times, max 300) + clashes with existing rounds — same
  * course at the same start, the coach or the venue/bay busy, two typed ranges overlapping — then
  * the database check (rpc lesson_slot_conflicts) when lessons v2 is installed.
  */
@@ -811,6 +817,7 @@ async function computePlan(supabase: LessonsClient | null, clubId: string | null
     existing,
     from: form.from,
     programId: form.programId,
+    skipDates: form.skipDates,
     times: form.times,
     to: form.to,
     venueId: form.venueId,
@@ -849,7 +856,7 @@ export type SlotPreview =
       summary: string;
     };
 
-/** Wizard step "ดูตัวอย่าง": what would be created and what is skipped, without writing anything. */
+/** Live preview of the generator: what would be created and what is skipped, without writing anything. */
 export async function previewLessonSlots(formData: FormData): Promise<SlotPreview> {
   const form = readPlanForm(formData);
   if ("error" in form) return { error: form.error, ok: false };
@@ -900,7 +907,7 @@ export async function generateLessonSlots(formData: FormData) {
 
   const { data: program } = await supabase
     .from("lesson_programs")
-    .select("id")
+    .select("id, name")
     .eq("club_id", clubId)
     .eq("id", form.programId)
     .is("archived_at", null)
@@ -922,6 +929,7 @@ export async function generateLessonSlots(formData: FormData) {
   const common = slotCommonPayload(formData).payload;
   const shared = {
     ...common,
+    title: form.title || program.name,
     capacity: form.capacity,
     club_id: clubId,
     created_by: userId,

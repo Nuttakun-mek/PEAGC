@@ -167,7 +167,7 @@ describe("slot generator", () => {
 
   it("rejects bad ranges and empty plans", () => {
     expect(planSlots({ from: "2026-11-15", times: [{ end_time: "10:00", start_time: "09:00" }], to: "2026-11-09", weekdays: [1] })).toEqual({ error: "ช่วงวันที่ไม่ถูกต้อง" });
-    expect(planSlots({ from: "2026-11-09", times: [{ end_time: "10:00", start_time: "09:00" }], to: "2026-11-09", weekdays: [0] })).toEqual({ error: "ไม่มีวันที่ตรงกับวันในสัปดาห์ที่เลือก" });
+    expect(planSlots({ from: "2026-11-09", times: [{ end_time: "10:00", start_time: "09:00" }], to: "2026-11-09", weekdays: [0] })).toEqual({ error: "ช่วงวันที่นี้ไม่มีวันที่ตรงกับวันในสัปดาห์ที่เลือก" });
     expect(planSlots({ from: "2026-01-01", times: [{ end_time: "10:00", start_time: "09:00" }], to: "2027-12-31", weekdays: [0, 1, 2, 3, 4, 5, 6] })).toEqual({ error: "สร้างได้ครั้งละไม่เกิน 300 รอบ" });
   });
 });

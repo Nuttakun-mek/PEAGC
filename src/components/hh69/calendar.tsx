@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
@@ -87,21 +87,31 @@ export function Hh69CalendarFrame({
   };
 
   const navButton =
-    "flex size-9 items-center justify-center rounded-lg text-brand-600 transition hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40";
+    "flex h-9 w-8 items-center justify-center rounded-lg text-brand-600 transition hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40";
 
   return (
     <div className="w-full rounded-xl border border-line bg-white p-3 shadow-card">
       <div className="flex items-center justify-between gap-2">
-        <button aria-label="เดือนก่อน" className={navButton} onClick={() => onMonthChange(hh69AddMonths(month, -1))} type="button">
-          <ChevronLeft aria-hidden="true" className="size-5" />
-        </button>
+        <span className="flex">
+          <button aria-label="ปีก่อน" className={navButton} onClick={() => onMonthChange(hh69AddMonths(month, -12))} type="button">
+            <ChevronsLeft aria-hidden="true" className="size-4" />
+          </button>
+          <button aria-label="เดือนก่อน" className={navButton} onClick={() => onMonthChange(hh69AddMonths(month, -1))} type="button">
+            <ChevronLeft aria-hidden="true" className="size-5" />
+          </button>
+        </span>
         <p aria-live="polite" className="text-center leading-tight">
           <span className="block text-base font-semibold text-ink">{hh69MonthTitle(month)}</span>
           <span className="block text-xs tabular-nums text-ink-subtle">ค.ศ. {month.year}</span>
         </p>
-        <button aria-label="เดือนถัดไป" className={navButton} onClick={() => onMonthChange(hh69AddMonths(month, 1))} type="button">
-          <ChevronRight aria-hidden="true" className="size-5" />
-        </button>
+        <span className="flex">
+          <button aria-label="เดือนถัดไป" className={navButton} onClick={() => onMonthChange(hh69AddMonths(month, 1))} type="button">
+            <ChevronRight aria-hidden="true" className="size-5" />
+          </button>
+          <button aria-label="ปีถัดไป" className={navButton} onClick={() => onMonthChange(hh69AddMonths(month, 12))} type="button">
+            <ChevronsRight aria-hidden="true" className="size-4" />
+          </button>
+        </span>
       </div>
 
       <div aria-label={hh69MonthTitle(month)} className="mt-2" onKeyDown={onPick ? onKeyDown : undefined} ref={gridRef} role="grid">

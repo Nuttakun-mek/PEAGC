@@ -6,8 +6,9 @@ import { LessonsMemberCancelOrder, LessonsMemberCreditHistory } from "@/componen
 import { PaymentSlipInput } from "@/components/payment-slip-input";
 import { PromptPayPaymentCard } from "@/components/promptpay-payment-card";
 import { SubmitButton } from "@/components/submit-button";
+import { DateTimeField } from "@/components/ui/date-fields";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { buttonClass, fieldInputClass, fieldLabel } from "@/components/ui/styles";
+import { buttonClass } from "@/components/ui/styles";
 import { formatBaht, formatFee, formatThaiDate } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { type CreditHistoryRow, canCancelPackageOrder, creditHistoryByEnrollment } from "@/lib/lessons/credit-history";
@@ -168,18 +169,7 @@ export async function LessonsMemberCredits({
                     <form action={uploadLessonPackageSlip} className="mt-3 grid gap-3 sm:grid-cols-2 sm:items-start">
                       <input name="enrollmentId" type="hidden" value={item.enrollment_id} />
                       <PaymentSlipInput disabled={demo} name="slip" purpose="lesson_package" required />
-                      <div>
-                        <label className={fieldLabel} htmlFor={`lesson-slip-at-${item.enrollment_id}`}>
-                          วันและเวลาที่โอน
-                        </label>
-                        <input
-                          className={fieldInputClass("lg")}
-                          disabled={demo}
-                          id={`lesson-slip-at-${item.enrollment_id}`}
-                          name="transferredAt"
-                          type="datetime-local"
-                        />
-                      </div>
+                      <DateTimeField defaultTime="12:00" disabled={demo} label="วันและเวลาที่โอน" name="transferredAt" />
                       <SubmitButton
                         className={`${buttonClass("primary", "lg")} w-full sm:col-span-2 sm:w-fit`}
                         disabled={demo}

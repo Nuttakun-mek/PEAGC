@@ -2,10 +2,11 @@ import { Megaphone, Unlock } from "lucide-react";
 
 import { openLessonBookingNow, saveLessonBookingSettings } from "@/app/admin/lessons/actions";
 import { SchemaField, checkboxClass, phaseDetail, phaseInfo, sectionTitle } from "@/components/lessons-admin-fields";
+import { DateTimeField } from "@/components/ui/date-fields";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonPrimary, card, fieldHint, fieldInput, fieldInputClass, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { appIcons } from "@/lib/icons";
-import { type BookingPhase, formatBangkokDateTime, toBangkokInputValue } from "@/lib/lessons/booking";
+import { type BookingPhase, toBangkokInputValue } from "@/lib/lessons/booking";
 import { type LessonRuleNumberKey, type LessonRules, describeLessonRules, lessonRuleLimits } from "@/lib/lessons/rules";
 
 // แท็บ "กติกา" (booking window + every rule of lesson_booking_settings) and แท็บ "ประกาศ".
@@ -95,18 +96,8 @@ export function LessonsAdminRules({
         <form action={saveLessonBookingSettings} className="@container mt-5 grid gap-4 border-t border-line pt-5">
           <input name="section" type="hidden" value="window" />
           <div className="grid gap-4 @md:grid-cols-2">
-            <label className="block">
-              <span className={fieldLabel}>เปิดจอง (เวลาไทย)</span>
-              <input className={fieldInput} defaultValue={toBangkokInputValue(rules.booking_open_at)} disabled={bypass} name="bookingOpenAt" type="datetime-local" />
-              {v2 && rules.employee_priority_days > 0 ? (
-                <span className={fieldHint}>พนักงาน กฟภ. จองได้ก่อน {rules.employee_priority_days} วัน</span>
-              ) : null}
-            </label>
-            <label className="block">
-              <span className={fieldLabel}>ปิดจอง (เวลาไทย)</span>
-              <input className={fieldInput} defaultValue={toBangkokInputValue(rules.booking_close_at)} disabled={bypass} name="bookingCloseAt" type="datetime-local" />
-              <span className={fieldHint}>เว้นว่าง = ไม่มีกำหนดปิด{rules.booking_close_at ? ` · ตอนนี้ปิด ${formatBangkokDateTime(rules.booking_close_at)}` : ""}</span>
-            </label>
+            <DateTimeField defaultValue={toBangkokInputValue(rules.booking_open_at)} disabled={bypass} hint={v2 && rules.employee_priority_days > 0 ? `พนักงาน กฟภ. จองได้ก่อน ${rules.employee_priority_days} วัน` : undefined} label="เปิดจอง" name="bookingOpenAt" />
+            <DateTimeField defaultTime="17:00" defaultValue={toBangkokInputValue(rules.booking_close_at)} disabled={bypass} hint="เว้นว่าง = ไม่มีกำหนดปิด" label="ปิดจอง" name="bookingCloseAt" />
           </div>
           <button className={`${buttonPrimary} w-full @md:w-fit`} disabled={bypass} type="submit">
             <SaveIcon className="size-4" aria-hidden="true" />

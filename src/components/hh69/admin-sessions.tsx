@@ -1,21 +1,22 @@
 import Link from "next/link";
-import { CalendarPlus, ChevronLeft, ChevronRight, RefreshCw, UserPlus, Users } from "lucide-react";
+import { ChevronLeft, ChevronRight, RefreshCw, UserPlus, Users } from "lucide-react";
 
 import {
   hh69BookSeat,
   hh69CancelSeat,
   hh69CancelSession,
-  hh69CreateMakeupSession,
   hh69GenerateSessions,
   hh69MarkAttendance,
   hh69SetRoundCoach,
 } from "@/app/admin/enroll/session-actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
+import { Hh69MakeupButton } from "@/components/hh69/admin-makeup";
+import { LessonsAdminDialog } from "@/components/lessons-admin-dialog";
 import { StatusBanner } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonClass, card, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { formatThaiDateShort } from "@/lib/display";
-import { hh69AddDays, hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
+import { hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
 import { hh69RoundDaysName } from "@/lib/hh69/series";
 import {
   hh69CanMarkAttendance,
@@ -26,6 +27,7 @@ import {
 } from "@/lib/hh69/session-plan";
 import type { Hh69Coach, Hh69CreditRow, Hh69SessionRow } from "@/lib/hh69/sessions";
 import type { Hh69Booking, Hh69Round } from "@/lib/hh69/types";
+import { addDays } from "@/lib/lessons/booking";
 
 const sessionMessages: Record<string, string> = {
   ...hh69SessionResults,
@@ -84,6 +86,7 @@ export function Hh69AdminSessions({
   week: string;
 }) {
   const now = new Date();
+  const today = hh69BangkokDate(now.toISOString()) ?? "";
   const roundById = new Map(rounds.map((round) => [round.id, round]));
   const bookingById = new Map(bookings.map((booking) => [booking.id, booking]));
   const result = query.status?.startsWith("s-") ? query.status.slice(2) : null;
@@ -106,9 +109,9 @@ export function Hh69AdminSessions({
   }
 
   const weekHref = (monday: string) => `?tab=sessions&week=${monday}#sessions`;
-  const weekEnd = hh69AddDays(week, 6) ?? week;
-  const previousWeek = hh69AddDays(week, -7) ?? week;
-  const nextWeek = hh69AddDays(week, 7) ?? week;
+  const weekEnd = addDays(week, 6);
+  const previousWeek = addDays(week, -7);
+  const nextWeek = addDays(week, 7);
 
   return (
     <section className="mt-6 grid scroll-mt-24 gap-4" id="sessions">
@@ -148,13 +151,21 @@ export function Hh69AdminSessions({
         </Link>
       </nav>
 
-      {days.size === 0 ? (
-        <p className={`${card} text-sm text-ink-muted`}>ไม่มีคาบเรียนในสัปดาห์นี้</p>
-      ) : (
-        [...days.entries()].map(([day, list]) => (
-          <section aria-label={formatThaiDateShort(day)} className={card} key={day}>
-            <h3 className="font-semibold text-ink">{formatThaiDateShort(day)}</h3>
-            <ul className="mt-3 grid gap-3">
+      <div className="grid gap-3">
+        {Array.from({ length: 7 }, (_, index) => addDays(week, index)).map((day) => {
+          const list = days.get(day) ?? [];
+          const canAdd = !disabled && day >= today;
+          return (
+          <section aria-label={formatThaiDateShort(day)} className={`rounded-xl border border-line px-4 py-2 ${list.length ? "bg-white shadow-card" : "bg-canvas"}`} key={day}>
+            <div className="flex min-h-10 items-center justify-between gap-2">
+              <h3 className={`text-sm font-semibold ${day === today ? "text-brand-600" : list.length ? "text-ink" : "text-ink-muted"}`}>
+                {formatThaiDateShort(day)}
+                {day === today ? " (วันนี้)" : ""}
+                {list.length ? null : <span className="ml-2 font-normal text-ink-subtle">ไม่มีคาบ</span>}
+              </h3>
+              {canAdd ? <Hh69MakeupButton coaches={coaches} cohortId={cohortId} day={day} version={now.getTime()} /> : null}
+            </div>
+            {list.length ? <ul className="mb-2 mt-1 grid gap-3">
               {list.map((session) => {
                 const live = hh69LiveSeats(session.seats);
                 const state = hh69SessionState(session, live.length);
@@ -260,77 +271,31 @@ export function Hh69AdminSessions({
                         ) : (
                           <span />
                         )}
-                        <form action={hh69CancelSession} className="flex flex-wrap items-end gap-2">
-                          <input name="cohortId" type="hidden" value={cohortId} />
-                          <input name="sessionId" type="hidden" value={session.id} />
-                          <input name="week" type="hidden" value={week} />
-                          <label className="block">
-                            <span className={fieldLabel}>เหตุผล (ไม่บังคับ)</span>
-                            <input className={fieldInputClass("sm")} disabled={disabled} maxLength={300} name="reason" placeholder="เช่น ฝนตก" />
-                          </label>
-                          <ConfirmSubmitButton
-                            className={buttonClass("ghost", "sm")}
-                            confirmLabel="ยกเลิกคาบ"
-                            disabled={disabled}
-                            message="ยกเลิกคาบนี้ทั้งคาบ ผู้เรียนทุกคนในคาบจะได้สิทธิ์คืน 1 คาบ"
-                            title="ยกเลิกคาบเรียน"
-                          >
-                            ยกเลิกคาบ
-                          </ConfirmSubmitButton>
-                        </form>
+                        <LessonsAdminDialog title="ยกเลิกคาบเรียน" trigger="ยกเลิกคาบ" triggerClassName={buttonClass("ghost", "sm")}>
+                          <form action={hh69CancelSession} className="grid gap-4">
+                            <input name="cohortId" type="hidden" value={cohortId} />
+                            <input name="sessionId" type="hidden" value={session.id} />
+                            <input name="week" type="hidden" value={week} />
+                            <p className="text-ink-muted">ยกเลิกคาบนี้ทั้งคาบ ผู้เรียนทุกคนในคาบจะได้สิทธิ์คืน 1 คาบ</p>
+                            <label className="block">
+                              <span className={fieldLabel}>เหตุผล (ไม่บังคับ)</span>
+                              <input className={fieldInputClass("md")} disabled={disabled} maxLength={300} name="reason" placeholder="เช่น ฝนตก" />
+                            </label>
+                            <SubmitButton className={buttonClass("danger")} disabled={disabled} pendingText="กำลังยกเลิก...">
+                              ยืนยันยกเลิกคาบ
+                            </SubmitButton>
+                          </form>
+                        </LessonsAdminDialog>
                       </div>
                     ) : null}
                   </li>
                 );
               })}
-            </ul>
+            </ul> : null}
           </section>
-        ))
-      )}
-
-      <details className={card}>
-        <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
-          <CalendarPlus className="size-5 text-brand-600" aria-hidden="true" /> เปิดคาบสำรอง
-        </summary>
-        <p className="mt-1 text-sm text-ink-muted">เช่น วันเสาร์ 10:00-11:00 และ 11:00-12:00 แล้วเพิ่มผู้เรียนที่มีสิทธิ์คงเหลือเข้าคาบ</p>
-        <form action={hh69CreateMakeupSession} className="mt-3 grid gap-3 sm:grid-cols-3 lg:grid-cols-6 lg:items-end">
-          <input name="cohortId" type="hidden" value={cohortId} />
-          <label className="block">
-            <span className={fieldLabel}>วันที่</span>
-            <input className={fieldInputClass("sm")} disabled={disabled} name="date" required type="date" />
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>เริ่ม</span>
-            <input className={fieldInputClass("sm")} defaultValue="10:00" disabled={disabled} name="startTime" required type="time" />
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>จบ</span>
-            <input className={fieldInputClass("sm")} defaultValue="11:00" disabled={disabled} name="endTime" required type="time" />
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>ที่นั่ง</span>
-            <input className={fieldInputClass("sm")} defaultValue={2} disabled={disabled} max={20} min={1} name="capacity" type="number" />
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>ผู้สอน</span>
-            <select className={fieldInputClass("sm")} defaultValue="" disabled={disabled} name="coachId">
-              <option value="">ไม่ระบุ</option>
-              {coaches.map((coach) => (
-                <option key={coach.id} value={coach.id}>
-                  {coach.nickname || coach.full_name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>สถานที่</span>
-            <input className={fieldInputClass("sm")} disabled={disabled} maxLength={120} name="location" />
-          </label>
-          <SubmitButton className={`${buttonClass("primary", "sm")} sm:col-span-3 lg:col-span-6 lg:w-fit`} disabled={disabled}>
-            <CalendarPlus className="size-4" aria-hidden="true" /> เปิดคาบสำรอง
-          </SubmitButton>
-        </form>
-      </details>
+          );
+        })}
+      </div>
 
       <details className={card}>
         <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">

@@ -3,6 +3,7 @@ import { Hh69SessionCountField, Hh69SlugField } from "@/components/hh69/admin-co
 import { Hh69AdminTermsEditor } from "@/components/hh69/admin-terms-editor";
 import { Hh69Required, hh69CheckRow, hh69CheckboxClass } from "@/components/hh69/admin-ui";
 import { Hh69RegistrationWindow, Hh69SkipDatesField } from "@/components/hh69/admin-when";
+import { MoreSettings } from "@/components/ui/more-settings";
 import { buttonPrimary, fieldHint, fieldInput, fieldInputClass, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { appIcons } from "@/lib/icons";
 import { hh69ModeLabels, hh69ToDatetimeLocal } from "@/lib/hh69/admin";
@@ -118,89 +119,91 @@ export function Hh69AdminCohortForm({
         </label>
       </fieldset>
 
-      <fieldset className={fieldset}>
-        <legend className={legend}>ข้อมูลที่ผู้สมัครต้องกรอก</legend>
-        <p className="-mt-1 text-sm text-ink-muted">ชื่อ นามสกุล รหัสพนักงาน และเบอร์โทรศัพท์ ต้องกรอกเสมอ</p>
-        <div className="grid gap-2 sm:grid-cols-3">
+      <MoreSettings hint="ข้อมูลที่ต้องกรอก ข้อความหน้าสมัคร โครงการทดสอบ">
+        <fieldset className={fieldset}>
+          <legend className={legend}>ข้อมูลที่ผู้สมัครต้องกรอก</legend>
+          <p className="-mt-1 text-sm text-ink-muted">ชื่อ นามสกุล รหัสพนักงาน และเบอร์โทรศัพท์ ต้องกรอกเสมอ</p>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <label className={hh69CheckRow}>
+              <input className={hh69CheckboxClass} defaultChecked={cohort?.require_nickname ?? true} disabled={disabled} name="requireNickname" type="checkbox" />
+              <span>ชื่อเล่น</span>
+            </label>
+            <label className={hh69CheckRow}>
+              <input className={hh69CheckboxClass} defaultChecked={cohort?.require_member_no ?? true} disabled={disabled} name="requireMemberNo" type="checkbox" />
+              <span>หมายเลขสมาชิก</span>
+            </label>
+            <label className={hh69CheckRow}>
+              <input className={hh69CheckboxClass} defaultChecked={cohort?.require_line_id ?? false} disabled={disabled} name="requireLineId" type="checkbox" />
+              <span>LINE ID</span>
+            </label>
+          </div>
           <label className={hh69CheckRow}>
-            <input className={hh69CheckboxClass} defaultChecked={cohort?.require_nickname ?? true} disabled={disabled} name="requireNickname" type="checkbox" />
-            <span>ชื่อเล่น</span>
+            <input className={hh69CheckboxClass} defaultChecked={cohort?.require_roster ?? false} disabled={disabled} name="requireRoster" type="checkbox" />
+            <span>
+              <span className="block">เทียบรหัสพนักงาน + หมายเลขสมาชิกกับฐานสมาชิกสมาคม</span>
+              <span className="block text-xs font-normal text-ink-subtle">
+                รับเฉพาะคนที่รหัสพนักงานและหมายเลขสมาชิกตรงกับฐานสมาชิกสมาคมที่นำเข้าไว้ (เปิดแล้วต้องกรอกหมายเลขสมาชิกเสมอ)
+              </span>
+            </span>
           </label>
-          <label className={hh69CheckRow}>
-            <input className={hh69CheckboxClass} defaultChecked={cohort?.require_member_no ?? true} disabled={disabled} name="requireMemberNo" type="checkbox" />
-            <span>หมายเลขสมาชิก</span>
-          </label>
-          <label className={hh69CheckRow}>
-            <input className={hh69CheckboxClass} defaultChecked={cohort?.require_line_id ?? false} disabled={disabled} name="requireLineId" type="checkbox" />
-            <span>LINE ID</span>
-          </label>
-        </div>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_16rem]">
+            <label className="block">
+              <span className={fieldLabel}>ลิงก์ค้นหาหมายเลขสมาชิก</span>
+              <input
+                className={fieldInput}
+                defaultValue={cohort?.member_lookup_url ?? ""}
+                disabled={disabled}
+                inputMode="url"
+                name="memberLookupUrl"
+                pattern="https://.+"
+                placeholder="https://"
+                title="ต้องขึ้นต้นด้วย https://"
+                type="url"
+              />
+              <span className={fieldHint}>ต้องขึ้นต้นด้วย https:// · เว้นว่างได้</span>
+            </label>
+            <label className="block">
+              <span className={fieldLabel}>ข้อความบนลิงก์</span>
+              <input className={fieldInput} defaultValue={cohort?.member_lookup_label ?? "ค้นหาหมายเลขสมาชิก"} disabled={disabled} maxLength={80} name="memberLookupLabel" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset className={fieldset}>
+          <legend className={legend}>ข้อความบนหน้าสมัคร</legend>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <label className="block">
+              <span className={fieldLabel}>
+                ชื่อหน้า
+                <Hh69Required />
+              </span>
+              <input className={fieldInput} defaultValue={cohort?.page_title ?? pageDefaults?.page_title ?? ""} disabled={disabled} maxLength={200} name="pageTitle" required />
+              <span className={fieldHint}>หัวข้อใหญ่บนสุดของหน้าสมัคร และชื่อที่ขึ้นตอนแชร์ลิงก์ใน LINE</span>
+            </label>
+            <label className="block">
+              <span className={fieldLabel}>ข้อความติดต่อ</span>
+              <textarea className={fieldTextarea} defaultValue={cohort?.contact_text ?? pageDefaults?.contact_text ?? ""} disabled={disabled} maxLength={1000} name="contactText" rows={3} />
+              <span className={fieldHint}>แสดงท้ายหน้าสมัคร เช่น ชื่อและเบอร์โทรผู้ประสานงาน · เว้นว่างได้</span>
+            </label>
+          </div>
+        </fieldset>
+
         <label className={hh69CheckRow}>
-          <input className={hh69CheckboxClass} defaultChecked={cohort?.require_roster ?? false} disabled={disabled} name="requireRoster" type="checkbox" />
+          <input className={hh69CheckboxClass} defaultChecked={cohort?.is_test ?? false} disabled={disabled} name="isTest" type="checkbox" />
           <span>
-            <span className="block">เทียบรหัสพนักงาน + หมายเลขสมาชิกกับฐานสมาชิกสมาคม</span>
+            <span className="block">โครงการทดสอบ</span>
             <span className="block text-xs font-normal text-ink-subtle">
-              รับเฉพาะคนที่รหัสพนักงานและหมายเลขสมาชิกตรงกับฐานสมาชิกสมาคมที่นำเข้าไว้ (เปิดแล้วต้องกรอกหมายเลขสมาชิกเสมอ)
+              ใช้ลองสมัครเสมือนจริงผ่านลิงก์ของโครงการนี้ ลิงก์หลัก /enroll จะไม่พาคนมาที่นี่ หน้าสมัครมีป้ายบอกว่าเป็นการทดสอบ และลบได้ทั้งโครงการพร้อมการสมัครทดสอบ
             </span>
           </span>
         </label>
-        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_16rem]">
-          <label className="block">
-            <span className={fieldLabel}>ลิงก์ค้นหาหมายเลขสมาชิก</span>
-            <input
-              className={fieldInput}
-              defaultValue={cohort?.member_lookup_url ?? ""}
-              disabled={disabled}
-              inputMode="url"
-              name="memberLookupUrl"
-              pattern="https://.+"
-              placeholder="https://"
-              title="ต้องขึ้นต้นด้วย https://"
-              type="url"
-            />
-            <span className={fieldHint}>ต้องขึ้นต้นด้วย https:// · เว้นว่างได้</span>
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>ข้อความบนลิงก์</span>
-            <input className={fieldInput} defaultValue={cohort?.member_lookup_label ?? "ค้นหาหมายเลขสมาชิก"} disabled={disabled} maxLength={80} name="memberLookupLabel" />
-          </label>
-        </div>
-      </fieldset>
-
-      <fieldset className={fieldset}>
-        <legend className={legend}>ข้อความบนหน้าสมัคร</legend>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <label className="block">
-            <span className={fieldLabel}>
-              ชื่อหน้า
-              <Hh69Required />
-            </span>
-            <input className={fieldInput} defaultValue={cohort?.page_title ?? pageDefaults?.page_title ?? ""} disabled={disabled} maxLength={200} name="pageTitle" required />
-            <span className={fieldHint}>หัวข้อใหญ่บนสุดของหน้าสมัคร และชื่อที่ขึ้นตอนแชร์ลิงก์ใน LINE</span>
-          </label>
-          <label className="block">
-            <span className={fieldLabel}>ข้อความติดต่อ</span>
-            <textarea className={fieldTextarea} defaultValue={cohort?.contact_text ?? pageDefaults?.contact_text ?? ""} disabled={disabled} maxLength={1000} name="contactText" rows={3} />
-            <span className={fieldHint}>แสดงท้ายหน้าสมัคร เช่น ชื่อและเบอร์โทรผู้ประสานงาน · เว้นว่างได้</span>
-          </label>
-        </div>
-      </fieldset>
+      </MoreSettings>
 
       <label className={hh69CheckRow}>
         <input className={hh69CheckboxClass} defaultChecked={cohort?.is_published ?? false} disabled={disabled} name="isPublished" type="checkbox" />
         <span>
           <span className="block">เผยแพร่</span>
           <span className="block text-xs font-normal text-ink-subtle">เปิดแล้วคนที่มีลิงก์จะเห็นโครงการนี้ การรับสมัครเป็นไปตามช่วงเปิดรับด้านบน</span>
-        </span>
-      </label>
-
-      <label className={hh69CheckRow}>
-        <input className={hh69CheckboxClass} defaultChecked={cohort?.is_test ?? false} disabled={disabled} name="isTest" type="checkbox" />
-        <span>
-          <span className="block">โครงการทดสอบ</span>
-          <span className="block text-xs font-normal text-ink-subtle">
-            ใช้ลองสมัครเสมือนจริงผ่านลิงก์ของโครงการนี้ ลิงก์หลัก /enroll จะไม่พาคนมาที่นี่ หน้าสมัครมีป้ายบอกว่าเป็นการทดสอบ และลบได้ทั้งโครงการพร้อมการสมัครทดสอบ
-          </span>
         </span>
       </label>
 

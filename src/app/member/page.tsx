@@ -20,8 +20,9 @@ import { PointsMemberSection } from "@/components/points-member-section";
 import { PromptPayPaymentCard } from "@/components/promptpay-payment-card";
 import { StatusBanner, toneForStatus } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
+import { DateTimeField } from "@/components/ui/date-fields";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { type ControlSize, buttonClass, fieldInputClass, fieldLabel } from "@/components/ui/styles";
+import { type ControlSize, buttonClass } from "@/components/ui/styles";
 import {
   UNSET,
   formatBaht,
@@ -944,17 +945,7 @@ export default async function MemberPage({ searchParams }: MemberPageProps) {
                           <form action={uploadEventPaymentProof} className="mt-3 grid gap-3 sm:grid-cols-2 sm:items-start">
                             <input name="registrationId" type="hidden" value={registration.id} />
                             <PaymentSlipInput name="paymentProof" purpose="event" required />
-                            <div>
-                              <label className={fieldLabel} htmlFor={`slip-at-${registration.id}`}>
-                                วันและเวลาที่โอน
-                              </label>
-                              <input
-                                className={fieldInputClass("lg")}
-                                id={`slip-at-${registration.id}`}
-                                name="transferredAt"
-                                type="datetime-local"
-                              />
-                            </div>
+                            <DateTimeField defaultTime="12:00" label="วันและเวลาที่โอน" name="transferredAt" />
                             <SubmitButton
                               className={`${buttonClass("primary", "lg")} w-full sm:col-span-2 sm:w-fit`}
                               pendingText="กำลังส่งสลิป..."

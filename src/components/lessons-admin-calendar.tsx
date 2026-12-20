@@ -5,6 +5,7 @@ import { closeLessonDay } from "@/app/admin/lessons/calendar-actions";
 import { LessonsAdminDialog } from "@/components/lessons-admin-dialog";
 import { Required, lessonSlotStatusLabels } from "@/components/lessons-admin-fields";
 import { formatTimeRange } from "@/components/lesson-slot-table";
+import { FilterSelect } from "@/components/ui/filter-select";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonSecondary, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { UNSET, formatThaiDateLong, formatThaiDateShort, orUnset } from "@/lib/display";
@@ -19,6 +20,7 @@ import {
   lessonsAdminHref,
 } from "@/lib/lessons/admin";
 import { type CalendarDay, type FillLevel, type SlotFill, buildMonth, buildWeek, slotFill, thaiMonthsShort } from "@/lib/lessons/calendar";
+import { type PlacedSlot, gridHours, placeDay } from "@/lib/lessons/week-grid";
 import { type CoachFlag, coachRequestKindLabels } from "@/lib/lessons/coach-requests";
 import type { LessonClosure, LessonCoach, LessonVenue } from "@/lib/lessons/types";
 import type { StatusTone } from "@/lib/status";
@@ -192,49 +194,154 @@ function CloseDayButton({ day, props, returnTo }: { day: CalendarDay<AdminLesson
   );
 }
 
+/** Height of one hour in the week grid. */
+const HOUR_REM = 3.75;
+
+/** A round in the time grid: as tall as it lasts, beside the rounds it overlaps. */
+function GridSlot({ placed, props }: { placed: PlacedSlot<AdminLessonSlot & { fill: SlotFill }>; props: CalendarProps }) {
+  const { lane, lanes, minutes, slot, top } = placed;
+  const fill = slot.fill;
+  const cancelled = slot.status === "cancelled";
+  const flag = cancelled ? undefined : props.coachFlags?.[slot.id];
+  return (
+    <Link
+      aria-current={props.query.slot === slot.id ? "true" : undefined}
+      aria-label={`${slot.title} ${formatTimeRange(slot.start_time, slot.end_time)} ${fill.label}${cancelled ? " ยกเลิกแล้ว" : ""}${coachFlagText(flag)}`}
+      className={`absolute z-10 overflow-hidden rounded-md border px-1.5 py-1 text-xs leading-4 transition hover:z-20 hover:border-brand-600 hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600 ${levelCard[fill.level]} ${props.query.slot === slot.id ? "ring-2 ring-brand-600" : ""}`}
+      href={href(props, { slot: slot.id })}
+      scroll={false}
+      style={{
+        height: `${(minutes / 60) * HOUR_REM - 0.125}rem`,
+        left: `calc(${(lane * 100) / lanes}% + 2px)`,
+        top: `${(top / 60) * HOUR_REM + 0.0625}rem`,
+        width: `calc(${100 / lanes}% - 4px)`,
+      }}
+      title={`${formatTimeRange(slot.start_time, slot.end_time)} ${slot.title} · ${fill.label} · ${orUnset(slot.coach_name, "ไม่ระบุผู้สอน")}`}
+    >
+      <span className={`block truncate font-semibold tabular-nums ${cancelled ? "text-ink-subtle line-through" : "text-ink"}`}>
+        {slot.start_time.slice(0, 5)} <span className={toneText[fill.tone]}>{cancelled ? "" : `${fill.taken}/${fill.capacity}`}</span>
+      </span>
+      <span className={`block truncate font-medium ${cancelled ? "text-ink-subtle" : "text-ink"}`}>{slot.title}</span>
+      {flag?.state === "needs_coach" ? (
+        <span className="block truncate font-semibold text-danger">ต้องหาผู้สอนแทน</span>
+      ) : (
+        <span className={`block truncate ${flag ? "font-semibold text-warning" : "text-ink-muted"}`}>{flag ? coachRequestKindLabels[flag.kind] : orUnset(slot.coach_name, "ไม่ระบุผู้สอน")}</span>
+      )}
+    </Link>
+  );
+}
+
+/**
+ * Week: from lg up a time grid (days across, hours down) where an empty cell adds a round at that
+ * time and a round opens its panel; on phones and tablets a list per day with "+ เพิ่มรอบ".
+ */
 function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string }) {
   const week = buildWeek(props.slots, props.query.date, { today: props.today });
+  const { from, hours } = gridHours(week.days.flatMap((day) => day.slots));
   const closuresByDate = new Map<string, LessonClosure[]>();
   props.closures.forEach((closure) => closuresByDate.set(closure.closure_date, [...(closuresByDate.get(closure.closure_date) ?? []), closure]));
   const venueName = (id: string | null) => props.venues.find((venue) => venue.id === id)?.name;
+  const days = week.days.map((day) => ({
+    canAdd: !day.isPast && props.programs.length > 0,
+    canClose: props.v2 && !day.isPast && dayCloseSummary((props.allSlots ?? props.slots).filter((slot) => slot.lesson_date === day.date)).slots > 0,
+    closures: closuresByDate.get(day.date) ?? [],
+    day,
+    name: `${day.weekdayLabel} ${day.dayOfMonth} ${thaiMonthsShort[Number(day.date.slice(5, 7)) - 1]}`,
+  }));
+  const columns = { gridTemplateColumns: "3rem repeat(7, minmax(0, 1fr))" };
 
   return (
-    <div className="grid gap-3 lg:grid-cols-7 lg:gap-2">
-      {week.days.map((day) => {
-        const closures = closuresByDate.get(day.date) ?? [];
-        const canClose = props.v2 && !day.isPast && dayCloseSummary((props.allSlots ?? props.slots).filter((slot) => slot.lesson_date === day.date)).slots > 0;
-        return (
-          <section
-            aria-label={formatThaiDateLong(day.date)}
-            className={`min-w-0 rounded-xl border bg-white p-2 shadow-card ${day.isToday ? "border-brand-600" : "border-line"} ${day.isPast ? "lg:bg-canvas" : ""}`}
-            key={day.date}
-          >
-            <header className="flex items-center justify-between gap-2 px-1 pb-2 lg:flex-col lg:items-start lg:gap-0.5">
+    <>
+      <div className="hidden rounded-xl border border-line bg-white shadow-card lg:block">
+        <div className="grid border-b border-line" style={columns}>
+          <span />
+          {days.map(({ canClose, closures, day, name }) => (
+            <div className="min-w-0 border-l border-line px-1.5 py-2 text-center" key={day.date}>
               <h3 className={`text-sm font-semibold ${day.isToday ? "text-brand-600" : "text-ink"}`}>
-                {day.weekdayLabel} {day.dayOfMonth} {thaiMonthsShort[Number(day.date.slice(5, 7)) - 1]}
-                {day.isToday ? <span className="ml-1 text-xs font-medium">(วันนี้)</span> : null}
+                {name}
+                {day.isToday ? <span className="sr-only"> (วันนี้)</span> : null}
               </h3>
-              <span className="text-xs tabular-nums text-ink-subtle">{day.summary.slots ? `${day.summary.slots} รอบ · ${day.summary.taken}/${day.summary.capacity} ที่` : "ไม่มีรอบ"}</span>
+              <p className="text-xs tabular-nums text-ink-subtle">{day.summary.slots ? `${day.summary.slots} รอบ · ${day.summary.taken}/${day.summary.capacity}` : "ว่าง"}</p>
+              {closures.map((closure) => (
+                <p className="mt-1 truncate rounded bg-neutral-bg px-1 text-xs text-ink-muted" key={closure.id} title={closure.reason}>
+                  งดเรียน{closure.venue_id ? ` ${venueName(closure.venue_id) ?? ""}` : ""}
+                </p>
+              ))}
+              {canClose ? <CloseDayButton day={day} props={props} returnTo={returnTo} /> : null}
+            </div>
+          ))}
+        </div>
+        <div className="grid" style={columns}>
+          <div aria-hidden="true">
+            {hours.map((hour) => (
+              <p className="pr-1.5 pt-0.5 text-right text-xs tabular-nums text-ink-subtle" key={hour} style={{ height: `${HOUR_REM}rem` }}>
+                {String(hour).padStart(2, "0")}:00
+              </p>
+            ))}
+          </div>
+          {days.map(({ canAdd, day, name }) => (
+            <section aria-label={formatThaiDateLong(day.date)} className={`relative min-w-0 border-l border-line ${day.isToday ? "bg-brand-50/30" : day.isPast ? "bg-canvas" : ""}`} key={day.date}>
+              {hours.map((hour) => {
+                const time = `${String(hour).padStart(2, "0")}:00`;
+                return canAdd ? (
+                  <button
+                    aria-label={`เพิ่มรอบ ${name} ${time}`}
+                    className="group flex w-full items-center justify-center border-b border-line/60 text-xs font-semibold text-brand-600 transition hover:bg-brand-50 focus-visible:bg-brand-50"
+                    data-add-slot={`${day.date}T${time}`}
+                    key={hour}
+                    style={{ height: `${HOUR_REM}rem` }}
+                    type="button"
+                  >
+                    <span className="opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">+ {time}</span>
+                  </button>
+                ) : (
+                  <div className="border-b border-line/60" key={hour} style={{ height: `${HOUR_REM}rem` }} />
+                );
+              })}
+              {placeDay(day.slots, from).map((placed) => (
+                <GridSlot key={placed.slot.id} placed={placed} props={props} />
+              ))}
+            </section>
+          ))}
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-line bg-white shadow-card lg:hidden">
+        {days.map(({ canAdd, canClose, closures, day, name }) => (
+          <section aria-label={formatThaiDateLong(day.date)} className={`border-b border-line p-3 last:border-b-0 ${day.isPast ? "bg-canvas" : ""}`} key={day.date}>
+            <header className="flex min-h-10 items-center justify-between gap-2">
+              <h3 className={`text-sm font-semibold ${day.isToday ? "text-brand-600" : "text-ink"}`}>
+                {name}
+                {day.isToday ? <span className="ml-1 text-xs font-medium">(วันนี้)</span> : null}
+                <span className="ml-2 text-xs font-normal tabular-nums text-ink-subtle">{day.summary.slots ? `${day.summary.slots} รอบ · ${day.summary.taken}/${day.summary.capacity} ที่` : "ไม่มีรอบ"}</span>
+              </h3>
+              {canAdd ? (
+                <button aria-label={`เพิ่มรอบ ${name}`} className={buttonClass("ghost", "sm")} data-add-slot={day.date} type="button">
+                  + เพิ่มรอบ
+                </button>
+              ) : null}
             </header>
             {closures.map((closure) => (
               <p className="mb-2 rounded-md bg-neutral-bg px-2 py-1.5 text-xs text-ink-muted" key={closure.id}>
                 <span className="font-semibold text-ink">งดเรียน{closure.venue_id ? ` ${venueName(closure.venue_id) ?? ""}` : ""}</span> · {closure.reason}
               </p>
             ))}
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
-              {day.slots.map((slot) => (
-                <SlotCard key={slot.id} props={props} slot={slot} />
-              ))}
-            </div>
+            {day.slots.length ? (
+              <div className="mt-1 grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                {day.slots.map((slot) => (
+                  <SlotCard key={slot.id} props={props} slot={slot} />
+                ))}
+              </div>
+            ) : null}
             {canClose ? (
-              <div className="mt-2 border-t border-line pt-1">
+              <div className="mt-1">
                 <CloseDayButton day={day} props={props} returnTo={returnTo} />
               </div>
             ) : null}
           </section>
-        );
-      })}
-    </div>
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -351,14 +458,19 @@ function FillLegend() {
 
 function CalendarToolbar({ props }: { props: CalendarProps }) {
   const { query } = props;
-  const SearchIcon = appIcons.search;
+  // A filter with nothing to choose between is left out.
+  const filters = [
+    { allLabel: "ทุกคอร์ส", label: "กรองคอร์ส", name: "course", options: props.programs.map((item) => ({ label: item.name, value: item.id })), value: query.course },
+    { allLabel: "ผู้สอนทุกคน", label: "กรองผู้สอน", name: "coach", options: props.coaches.map((item) => ({ label: item.nickname ? `${item.full_name} (${item.nickname})` : item.full_name, value: item.id })), value: query.coach },
+    { allLabel: "ทุกสถานที่", label: "กรองสถานที่", name: "venue", options: props.venues.map((item) => ({ label: item.name, value: item.id })), value: query.venue },
+  ].filter((filter) => filter.options.length > 1 || filter.value);
   return (
-    <div className="flex flex-col gap-3 xl:flex-row xl:items-end xl:justify-between">
-      <nav aria-label="มุมมองปฏิทิน" className="flex w-fit rounded-lg border border-line bg-white p-1">
+    <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between">
+      <nav aria-label="มุมมองปฏิทิน" className="grid grid-cols-3 rounded-lg border border-line bg-white p-0.5 md:flex">
         {(["week", "month", "list"] as const).map((view) => (
           <Link
             aria-current={query.view === view ? "page" : undefined}
-            className={`inline-flex h-9 items-center rounded-md px-3 text-sm font-semibold transition ${query.view === view ? "bg-brand-600 text-white" : "text-ink-muted hover:text-brand-600"}`}
+            className={`inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-semibold transition ${query.view === view ? "bg-brand-600 text-white" : "text-ink-muted hover:text-brand-600"}`}
             href={href(props, { view })}
             key={view}
           >
@@ -366,42 +478,13 @@ function CalendarToolbar({ props }: { props: CalendarProps }) {
           </Link>
         ))}
       </nav>
-      <form action="/admin/lessons" className="grid gap-2 sm:grid-cols-[repeat(3,minmax(0,1fr))_auto] sm:items-end" method="get">
-        {query.view !== "week" ? <input name="view" type="hidden" value={query.view} /> : null}
-        <input name="date" type="hidden" value={query.date} />
-        {props.bypass ? <input name="bypass" type="hidden" value="admin" /> : null}
-        <label className="block min-w-0">
-          <span className={fieldLabel}>คอร์ส</span>
-          <select className={fieldInput} defaultValue={query.course} name="course">
-            <option value="">ทุกคอร์ส</option>
-            {props.programs.map((program) => (
-              <option key={program.id} value={program.id}>{program.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block min-w-0">
-          <span className={fieldLabel}>ผู้สอน</span>
-          <select className={fieldInput} defaultValue={query.coach} disabled={!props.coaches.length} name="coach">
-            <option value="">ทุกคน</option>
-            {props.coaches.map((coach) => (
-              <option key={coach.id} value={coach.id}>{coach.nickname ? `${coach.full_name} (${coach.nickname})` : coach.full_name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block min-w-0">
-          <span className={fieldLabel}>สถานที่</span>
-          <select className={fieldInput} defaultValue={query.venue} disabled={!props.venues.length} name="venue">
-            <option value="">ทุกที่</option>
-            {props.venues.map((venue) => (
-              <option key={venue.id} value={venue.id}>{venue.name}</option>
-            ))}
-          </select>
-        </label>
-        <button className={`${buttonSecondary} w-full sm:w-auto`} type="submit">
-          <SearchIcon className="size-4" aria-hidden="true" />
-          แสดง
-        </button>
-      </form>
+      {filters.length ? (
+        <div className="flex gap-2 overflow-x-auto md:flex-wrap md:overflow-visible">
+          {filters.map((filter) => (
+            <FilterSelect key={filter.name} {...filter} resets={["slot"]} />
+          ))}
+        </div>
+      ) : null}
     </div>
   );
 }

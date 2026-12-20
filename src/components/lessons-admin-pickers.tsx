@@ -7,12 +7,14 @@ import { bayOptions, coachLabel, suggestedCapacity } from "@/lib/lessons/admin";
 import { venueCapacityWarning } from "@/lib/lessons/planner";
 
 export type PickerCoach = { full_name: string; id: string; nickname: string | null; status: string };
+/** Select value for "type a name": posted as no id (the server only takes ids). */
+const OTHER = "other";
 export type PickerVenue = { bay_count: number; capacity_per_bay: number; id: string; name: string; status: string };
 
 
 /**
- * Coach of a round or course: one of the club's coaches, or a typed name when the person is not
- * in the list (guest coach). Field names: `coachId` (or `idName`) and `coachName`.
+ * Coach of a round or course: one of the club's coaches, or "พิมพ์ชื่อเอง" for someone who is not
+ * in the list (guest coach); the name box appears only then. Field names: `coachId` (or `idName`) and `coachName`.
  */
 export function LessonsAdminCoachPicker({
   coaches,
@@ -22,6 +24,7 @@ export function LessonsAdminCoachPicker({
   disabled,
   idName = "coachId",
   label = "ผู้สอน",
+  onChange,
 }: {
   coaches: PickerCoach[];
   /** name to show when the saved coach is no longer in the list (archived) */
@@ -31,16 +34,20 @@ export function LessonsAdminCoachPicker({
   disabled?: boolean;
   idName?: string;
   label?: string;
+  onChange?: (coachId: string) => void;
 }) {
-  const [coachId, setCoachId] = useState(defaultCoachId ?? "");
+  const [coachId, setCoachId] = useState(defaultCoachId || (defaultCoachName ? OTHER : ""));
   const options = coaches.filter((coach) => coach.status === "active" || coach.id === defaultCoachId);
   const missing = defaultCoachId && !coaches.some((coach) => coach.id === defaultCoachId) ? defaultCoachId : null;
   return (
     <div className="grid gap-3">
       <label className="block">
         <span className={fieldLabel}>{label}</span>
-        <select className={fieldInput} disabled={disabled} name={idName} onChange={(event) => setCoachId(event.target.value)} value={coachId}>
-          <option value="">ไม่ระบุ / พิมพ์ชื่อเอง</option>
+        <select className={fieldInput} disabled={disabled} name={idName} onChange={(event) => {
+          setCoachId(event.target.value);
+          onChange?.(event.target.value === OTHER ? "" : event.target.value);
+        }} value={coachId}>
+          <option value="">ไม่ระบุ</option>
           {missing ? <option value={missing}>{currentLabel || "ผู้สอนเดิม"} (เก็บถาวรแล้ว)</option> : null}
           {options.map((coach) => (
             <option key={coach.id} value={coach.id}>
@@ -48,13 +55,14 @@ export function LessonsAdminCoachPicker({
               {coach.status !== "active" ? " (พักการสอน)" : ""}
             </option>
           ))}
+          <option value={OTHER}>พิมพ์ชื่อเอง…</option>
         </select>
         {!options.length ? <span className={fieldHint}>ยังไม่มีรายชื่อผู้สอน เพิ่มได้ที่แท็บ &quot;ผู้สอนและสถานที่&quot;</span> : null}
       </label>
-      {!coachId ? (
+      {coachId === OTHER ? (
         <label className="block">
-          <span className={fieldLabel}>ชื่อผู้สอน (ถ้าไม่อยู่ในรายชื่อ)</span>
-          <input className={fieldInput} defaultValue={defaultCoachName ?? ""} disabled={disabled} name="coachName" placeholder="เว้นว่างได้" />
+          <span className={fieldLabel}>ชื่อผู้สอน</span>
+          <input className={fieldInput} defaultValue={defaultCoachName ?? ""} disabled={disabled} name="coachName" placeholder="เช่น โปรรับเชิญ" />
         </label>
       ) : null}
     </div>
@@ -96,7 +104,7 @@ export function LessonsAdminVenuePicker({
   showBay?: boolean;
   venues: PickerVenue[];
 }) {
-  const [venueId, setVenueId] = useState(defaultVenueId ?? "");
+  const [venueId, setVenueId] = useState(defaultVenueId || (allowText && defaultVenueText ? OTHER : ""));
   const [bay, setBay] = useState(defaultBay ?? "");
   const options = venues.filter((venue) => venue.status === "active" || venue.id === defaultVenueId);
   const venue = options.find((item) => item.id === venueId) ?? null;
@@ -108,7 +116,7 @@ export function LessonsAdminVenuePicker({
     setVenueId(nextVenue);
     setBay(nextBay);
     const picked = options.find((item) => item.id === nextVenue) ?? null;
-    onChange?.({ bay: nextBay, suggested: suggestedCapacity(picked, nextBay), venueId: nextVenue });
+    onChange?.({ bay: nextBay, suggested: suggestedCapacity(picked, nextBay), venueId: nextVenue === OTHER ? "" : nextVenue });
   };
 
   return (
@@ -117,7 +125,7 @@ export function LessonsAdminVenuePicker({
         <label className="block">
           <span className={fieldLabel}>{label}</span>
           <select className={fieldInput} disabled={disabled} name={idName} onChange={(event) => change(event.target.value, "")} value={venueId}>
-            <option value="">{allowText ? "ไม่ระบุ / พิมพ์ชื่อเอง" : "ไม่ระบุ"}</option>
+            <option value="">ไม่ระบุ</option>
             {missing ? <option value={missing}>{currentLabel || "สถานที่เดิม"} (เก็บถาวรแล้ว)</option> : null}
             {options.map((item) => (
               <option key={item.id} value={item.id}>
@@ -125,6 +133,7 @@ export function LessonsAdminVenuePicker({
                 {item.status !== "active" ? " (ปิดใช้งาน)" : ""}
               </option>
             ))}
+            {allowText ? <option value={OTHER}>พิมพ์ชื่อเอง…</option> : null}
           </select>
         </label>
         {showBay && bays.length ? (
@@ -146,9 +155,9 @@ export function LessonsAdminVenuePicker({
         <p className={`text-sm ${warning ? "font-medium text-warning" : "text-ink-muted"}`}>
           {warning ?? `${venue.name}${bay ? ` ช่อง ${bay}` : ""} รับได้ ${suggestedCapacity(venue, bay)} คนต่อรอบ`}
         </p>
-      ) : venueId ? null : allowText ? (
+      ) : venueId === OTHER ? (
         <label className="block">
-          <span className={fieldLabel}>ชื่อสถานที่ (ถ้าไม่อยู่ในรายการ)</span>
+          <span className={fieldLabel}>ชื่อสถานที่</span>
           <input className={fieldInput} defaultValue={defaultVenueText ?? ""} disabled={disabled} name="venue" placeholder="เช่น สนามไดร์ฟ ช่อง 1-8" />
         </label>
       ) : null}

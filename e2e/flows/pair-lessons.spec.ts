@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { cleanup, createAdmin, createLogin, ensureClub, seedPairs, withDb } from "../support/local-db";
+import { pickTime } from "../support/pickers";
 
 /**
  * Pair lessons (hh69): staff generate the schedule → the instructor checks learners in from the
@@ -114,6 +115,11 @@ test("staff cancel a seat (credit back) and refill an open seat from another gro
   const [bFirst] = await query<{ id: string; starts_at: string }>("select id, starts_at::text from hh69.sessions where round_id = $1 and session_index = 1", [ids.groupB]);
   await openWeek(page, bFirst.starts_at);
   const open = page.locator(`#session-${bFirst.id}`);
+  // The week buttons lead to the weeks around it and back.
+  await page.getByRole("link", { name: "สัปดาห์ถัดไป" }).click();
+  await expect(open).toHaveCount(0);
+  await page.getByRole("link", { name: "สัปดาห์ก่อน" }).click();
+  await expect(open).toBeVisible();
   await open.locator('select[name="bookingId"]').selectOption(ids.a1);
   await Promise.all([page.waitForURL(/status=s-booked/), open.getByRole("button", { name: "เพิ่ม" }).click()]);
 
@@ -129,13 +135,21 @@ test("staff cancel a seat (credit back) and refill an open seat from another gro
 test("staff open a make-up session", async ({ page }) => {
   await signIn(page, admin.email, admin.password);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/enroll/${ids.cohortId}?tab=sessions`);
-  await page.getByText("เปิดคาบสำรอง").first().click();
   const [{ day }] = await query<{ day: string }>("select to_char((now() at time zone 'Asia/Bangkok') + interval '3 days', 'YYYY-MM-DD') as day");
-  await page.locator('input[name="date"]').fill(day);
-  await Promise.all([page.waitForURL(/status=s-makeup-created/), page.getByRole("button", { name: "เปิดคาบสำรอง" }).last().click()]);
-  const rows = await query<{ n: number }>("select count(*)::int as n from hh69.sessions where cohort_id = $1 and kind = 'makeup'", [ids.cohortId]);
-  expect(rows[0].n).toBe(1);
+  await openWeek(page, `${day}T12:00:00+07:00`);
+  // Every day has its own "คาบสำรอง" button; the form opens with that date filled in.
+  const section = page.locator("section").filter({ has: page.locator(`input[name="date"][value="${day}"]`) }).last();
+  await section.getByRole("button", { exact: true, name: "คาบสำรอง" }).click();
+  const panel = page.getByRole("dialog", { name: /^เปิดคาบสำรอง/ });
+  await pickTime(panel, "เวลาเริ่ม", "13:30");
+  await Promise.all([page.waitForURL(/status=s-makeup-created/), panel.getByRole("button", { name: "เปิดคาบสำรอง" }).click()]);
+  const rows = await query<{ ends: string; starts: string }>(
+    `select to_char(starts_at at time zone 'Asia/Bangkok', 'YYYY-MM-DD HH24:MI') as starts, to_char(ends_at at time zone 'Asia/Bangkok', 'HH24:MI') as ends
+     from hh69.sessions where cohort_id = $1 and kind = 'makeup'`,
+    [ids.cohortId],
+  );
+  // The end follows the start by the same length (1 hour).
+  expect(rows).toEqual([{ ends: "14:30", starts: `${day} 13:30` }]);
 });
 
 test("a member who teaches is confirmed as an instructor on the same login", async ({ browser, page }) => {

@@ -5,6 +5,7 @@ import { createEvent, setEventStatus, updateEvent } from "@/app/admin/events/act
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreatePanel } from "@/components/create-panel";
 import { LoadErrorBanner, StatusBanner, toneForStatus } from "@/components/status-banner";
+import { DateField, TimeField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
@@ -196,15 +197,6 @@ function suggestionListId(column: string) {
   return `event-target-${column}`;
 }
 
-/**
- * 15-minute steps for the tee-off picker, unless an older event was saved off the quarter hour:
- * a value that does not fit the step would block the browser from submitting the edit form.
- */
-function teeTimeStep(value: string | null | undefined) {
-  const match = value ? /^(\d{1,2}):(\d{2})/.exec(value) : null;
-  return !match || Number(match[2]) % 15 === 0 ? 900 : 60;
-}
-
 function Required() {
   return (
     <span aria-hidden="true" className="ml-0.5 text-danger">
@@ -295,24 +287,8 @@ function EventForm({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="block">
-          <span className={fieldLabel}>
-            วันที่
-            <Required />
-          </span>
-          <input className={fieldInput} defaultValue={event?.event_date ?? ""} disabled={disabled} name="eventDate" required type="date" />
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>เวลาออกรอบ</span>
-          <input
-            className={fieldInput}
-            defaultValue={teeOff}
-            disabled={disabled}
-            name="teeOffTime"
-            step={teeTimeStep(teeOff)}
-            type="time"
-          />
-        </label>
+        <DateField defaultValue={event?.event_date} disabled={disabled} label="วันที่" name="eventDate" required />
+        <TimeField anyMinute defaultValue={teeOff} disabled={disabled} label="เวลาออกรอบ" name="teeOffTime" />
         <label className="block sm:col-span-2">
           <span className={fieldLabel}>สนาม</span>
           <input className={fieldInput} defaultValue={event?.venue ?? ""} disabled={disabled} name="venue" placeholder="เว้นว่างได้ถ้ายังไม่ได้จอง" />

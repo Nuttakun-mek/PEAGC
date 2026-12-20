@@ -4,6 +4,7 @@ import { Pin } from "lucide-react";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreatePanel } from "@/components/create-panel";
 import { LoadErrorBanner, StatusBanner, toneForStatus } from "@/components/status-banner";
+import { DateField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonPrimary, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
@@ -241,12 +242,7 @@ export default async function AdminContentPage({ searchParams }: { searchParams:
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className={fieldLabel} htmlFor="award-date">
-                      วันที่ได้รับ<Required />
-                    </label>
-                    <input className={fieldInput} id="award-date" name="awardedAt" required type="date" />
-                  </div>
+                  <DateField label="วันที่ได้รับ" name="awardedAt" required />
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>

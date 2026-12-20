@@ -7,6 +7,7 @@ import { EventsCopyLinkButton } from "@/components/events-copy-link-button";
 import { EventsPlayerTees } from "@/components/events-player-tees";
 import { StatusBanner, toneForStatus } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
+import { TimeField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import {
@@ -152,12 +153,6 @@ const views = [
 
 /** Registration list columns from xl up (below that each row stacks with small labels). */
 const rowGrid = "xl:grid-cols-[minmax(0,1.7fr)_8.5rem_minmax(0,1.4fr)_minmax(0,1.3fr)_auto]";
-
-/** 15-minute steps unless the stored time is off the quarter hour (the browser would refuse to submit it). */
-function teeTimeStep(value: string | null | undefined) {
-  const match = value ? /^(\d{1,2}):(\d{2})/.exec(value) : null;
-  return !match || Number(match[2]) % 15 === 0 ? 900 : 60;
-}
 
 function playerName(row: Registration) {
   const member = row.members;
@@ -630,20 +625,7 @@ export default async function EventOperationsPage({ params, searchParams }: Page
                   <option value="shotgun">Shotgun</option>
                 </select>
               </label>
-              <label className="block">
-                <span className={fieldLabel}>
-                  เวลาแรก
-                  <span aria-hidden="true" className="ml-0.5 text-danger">*</span>
-                </span>
-                <input
-                  className={fieldInput}
-                  defaultValue={event.tee_off_time?.slice(0, 5) ?? "07:00"}
-                  name="firstTeeTime"
-                  required
-                  step={teeTimeStep(event.tee_off_time)}
-                  type="time"
-                />
-              </label>
+              <TimeField anyMinute defaultValue={event.tee_off_time ?? "07:00"} label="เวลาแรก" name="firstTeeTime" required />
               <label className="block">
                 <span className={fieldLabel}>ห่างกัน (นาที)</span>
                 <input className={`${fieldInput} tabular-nums`} defaultValue={8} inputMode="numeric" max={60} min={1} name="intervalMinutes" type="number" />
@@ -690,20 +672,7 @@ export default async function EventOperationsPage({ params, searchParams }: Page
                     <option value="shotgun">Shotgun</option>
                   </select>
                 </label>
-                <label className="block">
-                  <span className={fieldLabel}>
-                    เวลาแรก
-                    <span aria-hidden="true" className="ml-0.5 text-danger">*</span>
-                  </span>
-                  <input
-                    className={fieldInput}
-                    defaultValue={event.tee_off_time?.slice(0, 5) ?? "07:00"}
-                    name="firstTeeTime"
-                    required
-                    step={teeTimeStep(event.tee_off_time)}
-                    type="time"
-                  />
-                </label>
+                <TimeField anyMinute defaultValue={event.tee_off_time ?? "07:00"} label="เวลาแรก" name="firstTeeTime" required />
                 <label className="block">
                   <span className={fieldLabel}>ห่างกัน (นาที)</span>
                   <input className={`${fieldInput} tabular-nums`} defaultValue={8} inputMode="numeric" max={60} min={1} name="intervalMinutes" type="number" />
@@ -898,11 +867,7 @@ export default async function EventOperationsPage({ params, searchParams }: Page
                       <form action={updatePairingGroup} className="mt-3 grid grid-cols-3 gap-2">
                         <input name="eventId" type="hidden" value={event.id} />
                         <input name="groupId" type="hidden" value={group.id} />
-                        <label className="block">
-                          <span className={fieldLabel}>เวลา</span>
-                          {/* No 15-minute step here: generated tee times run every few minutes (07:08, 07:16 …). */}
-                          <input className={fieldInputClass("sm")} defaultValue={group.tee_time?.slice(0, 5) ?? ""} name="teeTime" type="time" />
-                        </label>
+                        <TimeField anyMinute defaultValue={group.tee_time} label="เวลา" name="teeTime" size="sm" />
                         <label className="block">
                           <span className={fieldLabel}>หลุมเริ่ม</span>
                           <input className={`${fieldInputClass("sm")} tabular-nums`} defaultValue={group.start_hole} inputMode="numeric" max={18} min={1} name="startHole" type="number" />

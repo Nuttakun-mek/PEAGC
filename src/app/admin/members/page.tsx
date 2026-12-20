@@ -24,6 +24,7 @@ import { CreatePanel } from "@/components/create-panel";
 import { MemberAvatar } from "@/components/member-avatar";
 import { MembersBulkApproveBar } from "@/components/members-bulk-approve-bar";
 import { LoadErrorBanner, StatusBanner, toneForStatus } from "@/components/status-banner";
+import { DateField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
@@ -592,10 +593,7 @@ function MemberForm({
           </select>
           {member ? <span className={fieldHint}>ระงับหรือพ้นสภาพพร้อมเหตุผล ใช้กล่อง &quot;สถานะสมาชิกภาพ&quot; ด้านบน</span> : null}
         </label>
-        <label className="block">
-          <span className={fieldLabel}>วันที่สมัคร</span>
-          <input className={fieldInput} defaultValue={member?.joined_at ?? ""} disabled={disabled} name="joinedAt" type="date" />
-        </label>
+        <DateField defaultValue={member?.joined_at} disabled={disabled} label="วันที่เข้าร่วม" name="joinedAt" />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
@@ -710,16 +708,7 @@ function LifecyclePanel({
           ) : null}
           <form action={setMembershipExpiry} className="grid gap-3 rounded-lg bg-canvas p-3 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-end">
             <input name="memberId" type="hidden" value={member.id} />
-            <label className="block">
-              <span className={fieldLabel}>ใช้ได้ถึง</span>
-              <input
-                className={fieldInputClass("sm")}
-                defaultValue={member.membership_expires_at ?? ""}
-                disabled={disabled}
-                name="membershipExpiresAt"
-                type="date"
-              />
-            </label>
+            <DateField defaultValue={member.membership_expires_at} disabled={disabled} label="ใช้ได้ถึง" name="membershipExpiresAt" size="sm" />
             <label className="block">
               <span className={fieldLabel}>
                 เหตุผล

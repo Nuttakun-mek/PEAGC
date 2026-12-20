@@ -328,6 +328,8 @@ export function parseTimeRanges(input: string): TimeRange[] | null {
 
 export type SlotPlanInput = {
   from: string;
+  /** dates inside the range with no class (holidays) */
+  skipDates?: readonly string[];
   times: TimeRange[];
   to: string;
   weekdays: number[];
@@ -350,7 +352,7 @@ export function planSlots(input: SlotPlanInput): { error: string } | { items: Sl
 
   const items: SlotPlanItem[] = [];
   for (let date = input.from; date <= input.to; date = addDays(date, 1)) {
-    if (!input.weekdays.includes(weekdayOf(date))) {
+    if (!input.weekdays.includes(weekdayOf(date)) || input.skipDates?.includes(date)) {
       continue;
     }
     for (const range of input.times) {
@@ -362,7 +364,7 @@ export function planSlots(input: SlotPlanInput): { error: string } | { items: Sl
   }
 
   if (!items.length) {
-    return { error: "ไม่มีวันที่ตรงกับวันในสัปดาห์ที่เลือก" };
+    return { error: "ช่วงวันที่นี้ไม่มีวันที่ตรงกับวันในสัปดาห์ที่เลือก" };
   }
   return { items };
 }

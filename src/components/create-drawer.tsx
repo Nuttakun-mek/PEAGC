@@ -3,7 +3,7 @@
 import { Plus, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import { type ButtonVariant, buttonClass } from "@/components/ui/styles";
+import { type ButtonVariant, type ControlSize, buttonClass } from "@/components/ui/styles";
 
 const SUBMITTED_KEY = "peagc:create-drawer";
 /** A submit older than this is not the one the current page answers. */
@@ -46,6 +46,7 @@ export function CreateDrawer({
   failed,
   hint,
   label,
+  size = "md",
   title,
   variant = "primary",
   version,
@@ -56,6 +57,7 @@ export function CreateDrawer({
   hint?: string;
   /** button text, e.g. "เพิ่มคอร์ส" */
   label: string;
+  size?: ControlSize;
   /** panel title, e.g. "เพิ่มคอร์สเรียน" */
   title: string;
   variant?: ButtonVariant;
@@ -77,7 +79,7 @@ export function CreateDrawer({
 
   return (
     <>
-      <button className={`${buttonClass(variant, "md")} w-fit shrink-0`} data-create-drawer="" onClick={() => dialogRef.current?.showModal()} type="button">
+      <button className={`${buttonClass(variant, size)} w-fit shrink-0`} data-create-drawer="" onClick={() => dialogRef.current?.showModal()} type="button">
         <Plus className="size-4" aria-hidden="true" />
         {label}
       </button>

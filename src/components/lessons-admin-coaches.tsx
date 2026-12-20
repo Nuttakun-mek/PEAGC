@@ -13,8 +13,9 @@ import type { StaffName } from "@/app/admin/lessons/data";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreateDrawer } from "@/components/create-drawer";
 import { Required, UnitInput, cardFlat, sectionTitle } from "@/components/lessons-admin-fields";
+import { MoreSettings } from "@/components/ui/more-settings";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { buttonClass, buttonDanger, buttonPrimary, fieldHint, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
+import { buttonClass, buttonDanger, buttonPrimary, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { formatPhone, orUnset, phoneHref } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { formatHours } from "@/lib/lessons/admin";
@@ -43,7 +44,7 @@ function CoachForm({ coach, disabled }: { coach?: LessonCoach; disabled: boolean
   return (
     <form action={saveLessonCoach} className="@container grid gap-4">
       {coach ? <input name="coachId" type="hidden" value={coach.id} /> : null}
-      <div className="grid gap-4 @xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)]">
+      <div className="grid gap-4 @md:grid-cols-[minmax(0,1fr)_9rem_10rem]">
         <label className="block">
           <span className={fieldLabel}>ชื่อ-นามสกุล<Required /></span>
           <input className={fieldInput} defaultValue={coach?.full_name ?? ""} disabled={disabled} name="fullName" required />
@@ -56,18 +57,20 @@ function CoachForm({ coach, disabled }: { coach?: LessonCoach; disabled: boolean
           <span className={fieldLabel}>เบอร์โทร</span>
           <input className={fieldInput} defaultValue={coach?.phone ?? ""} disabled={disabled} inputMode="tel" name="phone" placeholder="08x-xxx-xxxx" type="tel" />
         </label>
+      </div>
+      <MoreSettings hint="สถานะ ประวัติย่อ">
         <label className="block">
           <span className={fieldLabel}>สถานะ</span>
-          <select className={fieldInput} defaultValue={coach?.status ?? "active"} disabled={disabled} name="status">
+          <select className={`${fieldInput} sm:max-w-48`} defaultValue={coach?.status ?? "active"} disabled={disabled} name="status">
             <option value="active">สอนอยู่</option>
             <option value="inactive">พักการสอน</option>
           </select>
         </label>
-      </div>
-      <label className="block">
-        <span className={fieldLabel}>ประวัติย่อ</span>
-        <textarea className={fieldTextarea} defaultValue={coach?.bio ?? ""} disabled={disabled} name="bio" placeholder="ประสบการณ์ ความถนัด (สมาชิกเห็นข้อความนี้)" rows={2} />
-      </label>
+        <label className="block">
+          <span className={fieldLabel}>ประวัติย่อ</span>
+          <textarea className={fieldTextarea} defaultValue={coach?.bio ?? ""} disabled={disabled} name="bio" placeholder="ประสบการณ์ ความถนัด (สมาชิกเห็นข้อความนี้)" rows={2} />
+        </label>
+      </MoreSettings>
       <button className={`${buttonPrimary} w-full @md:w-fit`} disabled={disabled} type="submit">
         <SaveIcon className="size-4" aria-hidden="true" />
         {coach ? "บันทึกการแก้ไข" : "บันทึกผู้สอน"}
@@ -120,32 +123,31 @@ function VenueForm({ disabled, venue }: { disabled: boolean; venue?: LessonVenue
   return (
     <form action={saveLessonVenue} className="@container grid gap-4">
       {venue ? <input name="venueId" type="hidden" value={venue.id} /> : null}
-      <div className="grid gap-4 @xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)]">
-        <label className="block">
-          <span className={fieldLabel}>ชื่อสถานที่<Required /></span>
-          <input className={fieldInput} defaultValue={venue?.name ?? ""} disabled={disabled} name="name" placeholder="เช่น สนามไดร์ฟ กฟภ." required />
-        </label>
+      <label className="block">
+        <span className={fieldLabel}>ชื่อสถานที่<Required /></span>
+        <input className={fieldInput} defaultValue={venue?.name ?? ""} disabled={disabled} name="name" placeholder="เช่น สนามไดร์ฟ กฟภ." required />
+      </label>
+      <div className="grid max-w-md grid-cols-2 gap-4">
         <UnitInput defaultValue={venue?.bay_count ?? 1} disabled={disabled} hint="1 = ใช้ทั้งสถานที่" label={<>จำนวนช่องซ้อม<Required /></>} max="500" min="1" name="bayCount" required unit="ช่อง" />
         <UnitInput defaultValue={venue?.capacity_per_bay ?? 1} disabled={disabled} label={<>รับได้ต่อช่อง<Required /></>} max="100" min="1" name="capacityPerBay" required unit="คน" />
-        <label className="block">
-          <span className={fieldLabel}>สถานะ</span>
-          <select className={fieldInput} defaultValue={venue?.status ?? "active"} disabled={disabled} name="status">
-            <option value="active">ใช้งาน</option>
-            <option value="inactive">ปิดใช้งาน</option>
-          </select>
-        </label>
       </div>
-      <div className="grid gap-4 @xl:grid-cols-2">
+      <MoreSettings hint="จุดนัดพบ หมายเหตุ สถานะ">
         <label className="block">
           <span className={fieldLabel}>ที่อยู่ / จุดนัดพบ</span>
           <input className={fieldInput} defaultValue={venue?.address ?? ""} disabled={disabled} name="address" />
         </label>
         <label className="block">
-          <span className={fieldLabel}>หมายเหตุ</span>
+          <span className={fieldLabel}>หมายเหตุ (สมาชิกเห็น)</span>
           <input className={fieldInput} defaultValue={venue?.note ?? ""} disabled={disabled} name="note" placeholder="เช่น ปิดวันจันทร์" />
-          <span className={fieldHint}>สมาชิกเห็นหมายเหตุนี้</span>
         </label>
-      </div>
+        <label className="block">
+          <span className={fieldLabel}>สถานะ</span>
+          <select className={`${fieldInput} sm:max-w-48`} defaultValue={venue?.status ?? "active"} disabled={disabled} name="status">
+            <option value="active">ใช้งาน</option>
+            <option value="inactive">ปิดใช้งาน</option>
+          </select>
+        </label>
+      </MoreSettings>
       <button className={`${buttonPrimary} w-full @md:w-fit`} disabled={disabled} type="submit">
         <SaveIcon className="size-4" aria-hidden="true" />
         {venue ? "บันทึกการแก้ไข" : "บันทึกสถานที่"}

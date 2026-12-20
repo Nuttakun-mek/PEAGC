@@ -18,13 +18,12 @@ const thaiDate = new Intl.DateTimeFormat("th-TH", {
   year: "numeric",
 });
 
-const thaiDateWithWeekday = new Intl.DateTimeFormat("th-TH", {
-  day: "numeric",
-  month: "short",
-  timeZone: BANGKOK_TZ,
-  weekday: "short",
-  year: "numeric",
-});
+/** Written out here: Node and browsers disagree on the Thai short weekday ("จ." or "จันทร์"). */
+const weekdayShort = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
+
+function shortWeekday(date: Date) {
+  return weekdayShort[new Date(date.getTime() + 7 * 60 * 60 * 1000).getUTCDay()];
+}
 
 function toDate(value: string) {
   // A bare calendar date is a Bangkok day; noon keeps it on the same day in every zone.
@@ -42,16 +41,8 @@ export function formatThaiDate(value: string | null | undefined, fallback = UNSE
 export function formatThaiDateWithWeekday(value: string | null | undefined, fallback = UNSET) {
   if (!value) return fallback;
   const date = toDate(value);
-  return Number.isNaN(date.getTime()) ? fallback : thaiDateWithWeekday.format(date);
+  return Number.isNaN(date.getTime()) ? fallback : `${shortWeekday(date)} ${thaiDate.format(date)}`;
 }
-
-const thaiDateShort = new Intl.DateTimeFormat("th-TH", {
-  day: "numeric",
-  month: "short",
-  timeZone: BANGKOK_TZ,
-  weekday: "short",
-  year: "2-digit",
-});
 
 const thaiDateLongParts = new Intl.DateTimeFormat("th-TH", {
   day: "numeric",
@@ -79,7 +70,7 @@ const thaiDateTimeShort = new Intl.DateTimeFormat("th-TH", {
 export function formatThaiDateShort(value: string | null | undefined, fallback = UNSET) {
   if (!value) return fallback;
   const date = toDate(value);
-  return Number.isNaN(date.getTime()) ? fallback : thaiDateShort.format(date);
+  return Number.isNaN(date.getTime()) ? fallback : `${shortWeekday(date)} ${thaiDateTimeShort.format(date)}`;
 }
 
 /** Detail pages: "2026-11-16" → "จันทร์ 16 พฤศจิกายน 2569" (no "วัน…ที่" filler). */

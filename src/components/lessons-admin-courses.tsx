@@ -8,6 +8,7 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreateDrawer } from "@/components/create-drawer";
 import { ProgramForm, Required, UnitInput, cardFlat, lessonLevelLabels, lessonSlotStatusLabels, sectionTitle } from "@/components/lessons-admin-fields";
 import { type PickerCoach, type PickerVenue } from "@/components/lessons-admin-pickers";
+import { MoreSettings } from "@/components/ui/more-settings";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonDanger, buttonPrimary, buttonSecondary, fieldHint, fieldInput, fieldInputClass, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { UNSET, formatFee, formatPhone, formatThaiDate, formatThaiDateShort, orUnset } from "@/lib/display";
@@ -41,38 +42,40 @@ function PackageForm({ disabled, pkg, programs }: { disabled: boolean; pkg?: Les
   return (
     <form action={saveLessonPackage} className="@container grid gap-4">
       {pkg ? <input name="packageId" type="hidden" value={pkg.id} /> : null}
-      <div className="grid gap-4 @xl:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_minmax(0,1fr)]">
-        <label className="block">
-          <span className={fieldLabel}>ชื่อแพ็กเกจ<Required /></span>
-          <input className={fieldInput} defaultValue={pkg?.name ?? ""} disabled={disabled} name="name" placeholder="เช่น แพ็กเกจ 8 ครั้ง" required />
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>ใช้กับคอร์ส</span>
-          <select className={fieldInput} defaultValue={pkg?.program_id ?? ""} disabled={disabled} name="programId">
-            <option value="">ทุกคอร์ส</option>
-            {programs.map((program) => (
-              <option key={program.id} value={program.id}>{program.name}</option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>สถานะ</span>
-          <select className={fieldInput} defaultValue={pkg?.status ?? "active"} disabled={disabled} name="status">
-            <option value="active">เปิดขาย</option>
-            <option value="inactive">ปิดขาย</option>
-          </select>
-        </label>
-      </div>
-      <div className="grid gap-4 @md:grid-cols-2 @3xl:grid-cols-4">
-        <UnitInput defaultValue={pkg?.credits ?? 8} disabled={disabled} label={<>จำนวนครั้ง<Required /></>} max="1000" min="1" name="credits" required unit="ครั้ง" />
-        <UnitInput defaultValue={pkg?.valid_days ?? 60} disabled={disabled} hint="นับจากวันที่ชำระเงินผ่าน" label={<>ใช้ได้ภายใน<Required /></>} max="3650" min="1" name="validDays" required unit="วัน" />
-        <UnitInput defaultValue={pkg && pkg.price > 0 ? pkg.price : undefined} disabled={disabled} label="ราคา" name="price" placeholder="0 = ฟรี" step="0.01" unit="บาท" />
-        <UnitInput defaultValue={pkg?.max_per_member ?? undefined} disabled={disabled} hint="เว้นว่าง = ไม่จำกัด (เช่น ทดลองเรียนฟรีคนละ 1 ครั้ง)" label="ซื้อได้คนละไม่เกิน" min="1" name="maxPerMember" unit="ครั้ง" />
-      </div>
       <label className="block">
-        <span className={fieldLabel}>รายละเอียด</span>
-        <textarea className={fieldTextarea} defaultValue={pkg?.description ?? ""} disabled={disabled} name="description" placeholder="เช่น เรียนได้ 8 ครั้ง ภายใน 60 วัน จองรอบไหนก็ได้" rows={2} />
+        <span className={fieldLabel}>ชื่อแพ็กเกจ<Required /></span>
+        <input className={fieldInput} defaultValue={pkg?.name ?? ""} disabled={disabled} name="name" placeholder="เช่น แพ็กเกจ 8 ครั้ง" required />
       </label>
+      <div className="grid gap-4 @sm:grid-cols-3">
+        <UnitInput defaultValue={pkg?.credits ?? 8} disabled={disabled} label={<>จำนวนครั้ง<Required /></>} max="1000" min="1" name="credits" required unit="ครั้ง" />
+        <UnitInput defaultValue={pkg?.valid_days ?? 60} disabled={disabled} label={<>ใช้ได้ภายใน<Required /></>} max="3650" min="1" name="validDays" required unit="วัน" />
+        <UnitInput defaultValue={pkg && pkg.price > 0 ? pkg.price : undefined} disabled={disabled} label="ราคา" name="price" placeholder="0 = ฟรี" step="0.01" unit="บาท" />
+      </div>
+      <MoreSettings hint="คอร์สที่ใช้ได้ จำกัดต่อคน สถานะ รายละเอียด">
+        <div className="grid gap-4 @sm:grid-cols-2">
+          <label className="block">
+            <span className={fieldLabel}>ใช้กับคอร์ส</span>
+            <select className={fieldInput} defaultValue={pkg?.program_id ?? ""} disabled={disabled} name="programId">
+              <option value="">ทุกคอร์ส</option>
+              {programs.map((program) => (
+                <option key={program.id} value={program.id}>{program.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className="block">
+            <span className={fieldLabel}>สถานะ</span>
+            <select className={fieldInput} defaultValue={pkg?.status ?? "active"} disabled={disabled} name="status">
+              <option value="active">เปิดขาย</option>
+              <option value="inactive">ปิดขาย</option>
+            </select>
+          </label>
+        </div>
+        <UnitInput defaultValue={pkg?.max_per_member ?? undefined} disabled={disabled} hint="เว้นว่าง = ไม่จำกัด (เช่น ทดลองเรียนฟรีคนละ 1 ครั้ง)" label="ซื้อได้คนละไม่เกิน" min="1" name="maxPerMember" unit="ครั้ง" />
+        <label className="block">
+          <span className={fieldLabel}>รายละเอียด</span>
+          <textarea className={fieldTextarea} defaultValue={pkg?.description ?? ""} disabled={disabled} name="description" placeholder="เช่น เรียนได้ 8 ครั้ง ภายใน 60 วัน จองรอบไหนก็ได้" rows={2} />
+        </label>
+      </MoreSettings>
       <button className={`${buttonPrimary} w-full @md:w-fit`} disabled={disabled} type="submit">
         <SaveIcon className="size-4" aria-hidden="true" />
         {pkg ? "บันทึกการแก้ไข" : "บันทึกแพ็กเกจ"}

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
+import { DateField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
 import { buttonClass, card, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
@@ -328,14 +329,8 @@ export default async function AuditPage({ searchParams }: PageProps) {
           <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[repeat(5,minmax(0,1fr))_auto] lg:items-end">
             {access.isBypass ? <input name="bypass" type="hidden" value="admin" /> : null}
             {filters.entityId ? <input name="entityId" type="hidden" value={filters.entityId} /> : null}
-            <label className="block min-w-0">
-              <span className={fieldLabel}>ตั้งแต่</span>
-              <input className={fieldInputClass("sm")} defaultValue={filters.from} name="from" type="date" />
-            </label>
-            <label className="block min-w-0">
-              <span className={fieldLabel}>ถึง</span>
-              <input className={fieldInputClass("sm")} defaultValue={filters.to} name="to" type="date" />
-            </label>
+            <DateField defaultValue={filters.from} key={`from-${filters.from}`} label="ตั้งแต่" name="from" size="sm" />
+            <DateField defaultValue={filters.to} key={`to-${filters.to}`} label="ถึง" name="to" size="sm" />
             <label className="block min-w-0">
               <span className={fieldLabel}>เรื่อง</span>
               <select className={fieldInputClass("sm")} defaultValue={filters.entity} name="entity">
