@@ -5,6 +5,7 @@ import { useRef, useState } from "react";
 
 import { hh69DuplicateCohort } from "@/app/admin/enroll/actions";
 import { Hh69Required, hh69CheckRow, hh69CheckboxClass } from "@/components/hh69/admin-ui";
+import { Hh69DatePicker } from "@/components/hh69/pickers";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonClass, fieldHint, fieldInput, fieldLabel } from "@/components/ui/styles";
 import { HH69_SLUG_MAX, HH69_SLUG_MIN, HH69_SLUG_PATTERN, type Hh69CopyKind, hh69NormalizeSlug } from "@/lib/hh69/admin";
@@ -47,6 +48,7 @@ export function Hh69AdminDuplicateButton({
   const [kind, setKind] = useState<Hh69CopyKind>("test");
   const [title, setTitle] = useState(suggestions.test.title);
   const [slug, setSlug] = useState(suggestions.test.slug);
+  const [firstDate, setFirstDate] = useState("");
   const [edited, setEdited] = useState({ slug: false, title: false });
 
   function choose(next: Hh69CopyKind) {
@@ -145,6 +147,16 @@ export function Hh69AdminDuplicateButton({
               />
               <span className={fieldHint}>{`ลิงก์ของสำเนา: ${HH69_PATH}/${hh69NormalizeSlug(slug) || "…"}`}</span>
             </label>
+
+            {kind === "copy" ? (
+              <div>
+                <span className={fieldLabel}>วันเรียนครั้งแรกของโครงการใหม่</span>
+                <div className="mt-1.5">
+                  <Hh69DatePicker aria-label="วันเรียนครั้งแรกของโครงการใหม่" clearable name="firstDate" onChange={setFirstDate} value={firstDate} />
+                </div>
+                <span className={fieldHint}>ทุกกลุ่มเลื่อนตามโดยคงวันในสัปดาห์และเวลาเดิม ช่วงเปิดรับสมัครเลื่อนเท่ากัน เว้นว่าง = ใช้วันเดิม ตรวจวันงดเรียนของปีใหม่อีกครั้งก่อนเผยแพร่</span>
+              </div>
+            ) : null}
 
             <label className={hh69CheckRow}>
               <input className={hh69CheckboxClass} defaultChecked name="copyRounds" type="checkbox" />

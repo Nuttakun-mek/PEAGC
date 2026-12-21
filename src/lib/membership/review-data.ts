@@ -102,7 +102,8 @@ export async function linkReviewedApplicants({
   pick: (link: { booking_id: string; checks: ApplicantChecks }) => boolean;
   supabase: SupabaseClient;
 }) {
-  const matched = await runApplicantMatching(memberId, actorUserId);
+  // Only suggest: an application staff left unticked must stay unlinked.
+  const matched = await runApplicantMatching(memberId, actorUserId, false);
   if (!matched) return 0;
   let linked = matched.linked;
 

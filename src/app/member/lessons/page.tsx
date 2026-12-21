@@ -10,6 +10,7 @@ import { LessonsMemberBookingCard } from "@/components/lessons-member-booking-ca
 import { LessonsMemberCredits, LessonsMemberPackages } from "@/components/lessons-member-credits";
 import { LessonsMemberHistory } from "@/components/lessons-member-history";
 import { LessonsMemberSlotBrowser, type MySlotBooking } from "@/components/lessons-member-slot-browser";
+import { MemberProjectLessons } from "@/components/member-project-lessons";
 import { MemberSection } from "@/components/member-section";
 import { MemberTabBar } from "@/components/member-tab-bar";
 import { StatusBanner, toneForStatus, type BannerTone } from "@/components/status-banner";
@@ -28,6 +29,8 @@ import {
   memberBookingPhase,
 } from "@/lib/lessons/member-view";
 import { describeLessonRules } from "@/lib/lessons/rules";
+import { loadMyProjects, sampleMyProjects } from "@/lib/hh69/my-projects";
+import type { MyProject } from "@/lib/hh69/project-flow";
 import { getClubModules } from "@/lib/modules-server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -130,10 +133,12 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
   // The member's own lesson-entitlement history (RLS: own rows only); shown when there is any.
   let entitlementEvents: EntitlementEvent[] = [];
   let tabModules = { events: true, lessons: true, scores: true };
+  let myProjects: MyProject[] = [];
 
   if (demo) {
     member = sampleLessonMember;
     data = sampleMemberLessons();
+    myProjects = sampleMyProjects(requestTime());
   } else {
     const supabase = await createClient();
     const { data: row } = await supabase
@@ -146,7 +151,10 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
       redirect("/member");
     }
     member = row as unknown as LessonMember;
-    tabModules = await getClubModules(supabase, member.club_id);
+    [tabModules, myProjects] = await Promise.all([
+      getClubModules(supabase, member.club_id),
+      member.status === "active" ? loadMyProjects(supabase) : Promise.resolve([]),
+    ]);
     if (tabModules.lessons) {
       [data, { rows: entitlementEvents }] = await Promise.all([
         loadMemberLessons(supabase, member, { scope: "full" }),
@@ -187,6 +195,7 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
       <main className="min-h-screen bg-canvas px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 text-ink sm:px-6 lg:pb-10">
         <div className="mx-auto grid w-full max-w-3xl gap-5">
           {header}
+          <MemberProjectLessons projects={myProjects} />
           <StatusBanner tone="info">ชมรมยังไม่เปิดจองเรียน ติดตามประกาศจากชมรม</StatusBanner>
         </div>
         <MemberTabBar current="lessons" events={tabModules.events} hrefs={tabHrefs} lessons={false} scores={tabModules.scores} />
@@ -273,6 +282,8 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
             ขาดเรียน {overview?.recent_no_shows ?? rules.no_show_limit} ครั้งใน {rules.no_show_window_days} วัน จองใหม่ได้ตั้งแต่ {formatThaiDateTime(blockedUntil)}
           </StatusBanner>
         ) : null}
+
+        <MemberProjectLessons projects={myProjects} />
 
         {v2 ? (
           <div className="grid grid-cols-2 gap-3">

@@ -79,7 +79,7 @@ export function Hh69AdminSessions({
   cohortId: string;
   credits: Map<string, Hh69CreditRow>;
   disabled: boolean;
-  query: { made?: string; released?: string; seated?: string; status?: string };
+  query: { made?: string; moved?: string; released?: string; seated?: string; status?: string };
   rounds: Hh69Round[];
   sessionCount: number;
   sessions: Hh69SessionRow[];
@@ -92,7 +92,7 @@ export function Hh69AdminSessions({
   const result = query.status?.startsWith("s-") ? query.status.slice(2) : null;
   const message =
     result === "sessions-generated"
-      ? `สร้างตารางแล้ว: คาบใหม่ ${query.made ?? 0} คาบ · ลงชื่อผู้เรียน ${query.seated ?? 0} ที่นั่ง${Number(query.released ?? 0) > 0 ? ` · คืนที่นั่งของผู้ที่ยกเลิกการสมัคร ${query.released} ที่นั่ง` : ""}`
+      ? `สร้างตารางแล้ว: คาบใหม่ ${query.made ?? 0} คาบ · ลงชื่อผู้เรียน ${query.seated ?? 0} ที่นั่ง${Number(query.moved ?? 0) > 0 ? ` · ปรับคาบที่ยังไม่ถึง ${query.moved} คาบ` : ""}${Number(query.released ?? 0) > 0 ? ` · คืนที่นั่งของผู้ที่ยกเลิกการสมัคร ${query.released} ที่นั่ง` : ""}`
       : result
         ? sessionMessages[result]
         : null;
@@ -126,8 +126,8 @@ export function Hh69AdminSessions({
           <h2 className="text-h3 font-semibold text-ink">คาบเรียน</h2>
           <p className="mt-0.5 text-sm text-ink-muted">
             {sessionCount
-              ? `มีคาบในระบบ ${sessionCount} คาบ กดอัปเดตเมื่อเพิ่มกลุ่มหรือผู้สมัคร (คาบที่มีอยู่แล้วไม่ถูกแก้ไข)`
-              : "ยังไม่ได้สร้างตาราง กดสร้างเพื่อแตกกลุ่มเรียนเป็นคาบตามวันที่ และลงชื่อผู้เรียนทุกคนในคาบของกลุ่มตนเอง"}
+              ? `มีคาบในระบบ ${sessionCount} คาบ ระบบปรับให้เองเมื่อมีคนสมัคร ยกเลิก หรือแก้กลุ่มเรียน (คาบที่เริ่มหรือเช็กชื่อแล้วไม่ถูกแก้ไข)`
+              : "ยังไม่ได้สร้างตาราง กดสร้างเพื่อแตกกลุ่มเรียนเป็นคาบตามวันที่ และลงชื่อผู้เรียนทุกคนในคาบของกลุ่มตนเอง กดครั้งเดียว หลังจากนั้นระบบปรับให้เอง"}
           </p>
         </div>
         <form action={hh69GenerateSessions}>

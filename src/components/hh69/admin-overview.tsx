@@ -4,6 +4,7 @@ import { BadgeX, CircleCheck, CircleDashed } from "lucide-react";
 import { hh69CancelBooking } from "@/app/admin/enroll/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { Hh69AdminAutoRefresh } from "@/components/hh69/admin-auto-refresh";
+import { Hh69CopyTextButton } from "@/components/hh69/admin-roster";
 import { Hh69SeatBar, hh69RoundState } from "@/components/hh69/admin-rounds";
 import { Hh69Required, hh69SectionTitle } from "@/components/hh69/admin-ui";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -18,6 +19,7 @@ import {
   hh69ModeLabels,
   hh69AdminRoundLabel,
 } from "@/lib/hh69/admin";
+import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
 import { hh69OrderRounds } from "@/lib/hh69/series";
 import type { Hh69Booking, Hh69Cohort, Hh69Round } from "@/lib/hh69/types";
 import { appIcons } from "@/lib/icons";
@@ -189,6 +191,10 @@ export type Hh69BookingsProps = {
   filter: Hh69BookingFilter;
   /** Path of the project page; the search form submits to it. */
   formAction: string;
+  /** Ready-made invitation for learners who are not members yet. */
+  inviteText: string;
+  /** Member behind each application; null when that could not be read. */
+  members: Map<string, Hh69ApplicantMember> | null;
   /** Same tab with the filters but no cancel / status, for links and returnTo. */
   hrefFor: (extra: { cancel?: string | null }) => string;
   rounds: Hh69Round[];
@@ -207,7 +213,8 @@ export function Hh69AdminBookings(props: Hh69BookingsProps) {
   const order = new Map(bookings.map((row, index) => [row.id, index + 1]));
   const returnTo = props.hrefFor({});
   const visible = shown.slice(0, HH69_TABLE_LIMIT);
-  const filtered = Boolean(filter.q || filter.roundId || filter.showCancelled);
+  const withoutMember = props.members ? bookings.filter((row) => !row.cancelled_at && !row.anonymized_at && !props.members?.has(row.id)).length : 0;
+  const filtered = Boolean(filter.q || filter.roundId || filter.showCancelled || filter.noMember);
 
   return (
     <div className="mt-6 grid gap-5">
@@ -221,12 +228,15 @@ export function Hh69AdminBookings(props: Hh69BookingsProps) {
               </h2>
               <p className="text-sm text-ink-muted">เรียงตามลำดับการสมัคร (ใครยืนยันก่อนอยู่บน)</p>
             </div>
-            <a className={buttonClass("secondary", "md")} download href={props.exportHref}>
-              <DownloadIcon className="size-4" aria-hidden="true" />
-              Export Excel
-            </a>
+            <div className="flex flex-wrap gap-2">
+              {withoutMember ? <Hh69CopyTextButton className={buttonClass("secondary", "md")} label="คัดลอกข้อความชวนสมัครสมาชิก" text={props.inviteText} /> : null}
+              <a className={buttonClass("secondary", "md")} download href={props.exportHref}>
+                <DownloadIcon className="size-4" aria-hidden="true" />
+                Export Excel
+              </a>
+            </div>
           </div>
-          <form action={props.formAction} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem_auto_auto] md:items-end" method="get">
+          <form action={props.formAction} className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem_auto_auto] md:items-end xl:grid-cols-[minmax(0,1fr)_16rem_auto_auto_auto]" method="get">
             <input name="tab" type="hidden" value="bookings" />
             {props.bypass ? <input name="bypass" type="hidden" value="admin" /> : null}
             <label className="block">
@@ -248,6 +258,12 @@ export function Hh69AdminBookings(props: Hh69BookingsProps) {
               <input className="size-5 shrink-0 accent-brand-600" defaultChecked={filter.showCancelled} name="cancelled" type="checkbox" value="1" />
               แสดงที่ยกเลิก
             </label>
+            {props.members ? (
+              <label className="flex h-11 items-center gap-2 text-sm font-medium text-ink">
+                <input className="size-5 shrink-0 accent-brand-600" defaultChecked={filter.noMember} name="nomember" type="checkbox" value="1" />
+                ยังไม่สมัครสมาชิก ({withoutMember})
+              </label>
+            ) : null}
             <button className={buttonPrimary} type="submit">
               <SearchIcon className="size-4" aria-hidden="true" />
               ค้นหา
@@ -286,6 +302,7 @@ export function Hh69AdminBookings(props: Hh69BookingsProps) {
                 const hidden = Boolean(row.anonymized_at);
                 const href = phoneHref(row.phone);
                 const cancelling = props.cancelId === row.id && !row.cancelled_at;
+                const member = props.members && !hidden && !row.cancelled_at ? hh69MemberState(props.members.get(row.id)) : null;
                 return (
                   <li className={`scroll-mt-24 px-5 py-3 ${row.cancelled_at ? "bg-canvas" : ""}`} id={`booking-${row.id}`} key={row.id}>
                     <div className={`grid grid-cols-2 gap-x-4 gap-y-2 text-sm lg:items-start lg:gap-3 ${tableColumns}`}>
@@ -303,6 +320,15 @@ export function Hh69AdminBookings(props: Hh69BookingsProps) {
                       <span className="min-w-0">
                         <span className={cellLabel}>ชื่อ</span>
                         <span className="block break-words font-semibold text-ink">{hidden ? "ลบข้อมูลแล้ว" : hh69ApplicantName(row)}</span>
+                        {member?.memberId ? (
+                          <Link className="mt-1 inline-block" href={`/admin/members/${member.memberId}`}>
+                            <StatusBadge tone={member.tone}>{member.label}</StatusBadge>
+                          </Link>
+                        ) : member ? (
+                          <span className="mt-1 inline-block">
+                            <StatusBadge tone={member.tone}>{member.label}</StatusBadge>
+                          </span>
+                        ) : null}
                       </span>
                       <span className="min-w-0">
                         <span className={cellLabel}>รหัสพนักงาน · สมาชิก</span>

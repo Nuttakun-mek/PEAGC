@@ -106,11 +106,13 @@ export async function hh69LoadCoaches(supabase: SupabaseClient, clubId: string |
 export async function hh69LoadClubSessions(db: Hh69Db, clubId: string, from: string, to: string): Promise<Loaded<ProjectSessionRow[]>> {
   const { data, error } = await db
     .from("sessions")
-    .select("id, cohort_id, kind, starts_at, ends_at, capacity, coach_name, status, cohorts!inner(title, club_id), seats(status)")
+    .select("id, cohort_id, kind, starts_at, ends_at, capacity, coach_name, status, cohorts!inner(title, club_id, is_published), seats(status)")
     .eq("cohorts.club_id", clubId)
     .gte("starts_at", from)
     .lt("starts_at", to)
     .order("starts_at", { ascending: true })
     .limit(500);
-  return { data: (data ?? []) as unknown as ProjectSessionRow[], error };
+  // Sessions exist from the moment a group is added: a project still being prepared, with nobody in it, stays out of the calendar.
+  const rows = ((data ?? []) as unknown as Array<ProjectSessionRow & { cohorts: { is_published: boolean } }>).filter((row) => row.cohorts.is_published || row.seats?.length);
+  return { data: rows, error };
 }

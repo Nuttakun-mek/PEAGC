@@ -105,10 +105,13 @@ function loaded<T>(context: string, result: { data: unknown; error: { code?: str
   return { available: true, rows: (result.data ?? []) as T[] };
 }
 
-/** After a member is approved: link their earlier lesson applications. Never throws. */
-export async function runApplicantMatching(memberId: string, actorUserId: string | null) {
+/**
+ * After a member is approved: link their earlier lesson applications (same employee code and name).
+ * `linkMatches` false only lists them as suggestions, for staff who tick each one. Never throws.
+ */
+export async function runApplicantMatching(memberId: string, actorUserId: string | null, linkMatches = true) {
   try {
-    const { data, error } = await createAdminClient().rpc("match_lesson_applicants", { actor: actorUserId, target_member_id: memberId });
+    const { data, error } = await createAdminClient().rpc("match_lesson_applicants", { actor: actorUserId, link_matches: linkMatches, target_member_id: memberId });
     if (error) {
       if (classifyDbError(error) !== "schema-outdated") logDbError("lessons.match_applicants", error);
       return null;

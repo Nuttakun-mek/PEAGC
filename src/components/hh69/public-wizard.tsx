@@ -35,6 +35,7 @@ import { Hh69ConfirmSummary } from "./public-confirm";
 import { Hh69Done, type Hh69DoneRecord } from "./public-done";
 import { hh69FieldDomId, Hh69ApplicantFields } from "./public-fields";
 import { Hh69PublicHeader } from "./public-header";
+import { Hh69MemberPrefill } from "./public-member-prefill";
 import { HH69_ROUNDS_HEAD_ID, hh69RoundBlockedReason, hh69RoundDomId, Hh69RoundsStep } from "./public-rounds";
 import { HH69_STEPS, Hh69Stepper } from "./public-stepper";
 import { HH69_DRAFT_KEY, hh69DoneKey, hh69ParseJson, hh69StorageSet, useHh69Stored } from "./public-storage";
@@ -245,6 +246,16 @@ export function Hh69Wizard({
       setFieldErrors(remaining);
       if (!Object.keys(remaining).length && notice?.step === 1) setNotice(null);
     }
+  }
+
+  /** Signed-in members: their own member data into the form, so the employee code is the approved one. */
+  function fillFromMember(values: Partial<Hh69ApplicantDraft>) {
+    const next = { ...draft };
+    for (const field of HH69_FIELDS) if (values[field]) next[field] = values[field];
+    setEdits(next);
+    hh69StorageSet(HH69_DRAFT_KEY, JSON.stringify(next));
+    setFieldErrors({});
+    if (notice?.step === 1) setNotice(null);
   }
 
   function roundsProblem(): { message: string; targets: string[] } | null {
@@ -503,6 +514,7 @@ export function Hh69Wizard({
               {step === 1 ? (
                 <>
                   <p className="mb-4 text-base text-ink-muted">กรอกตามข้อมูลพนักงาน ช่องที่มี * ต้องกรอก</p>
+                  {preview ? null : <Hh69MemberPrefill onFill={fillFromMember} />}
                   <Hh69ApplicantFields cohort={cohort} draft={draft} errors={fieldErrors} onChange={changeField} shakeClass={shakeClass} />
                 </>
               ) : null}

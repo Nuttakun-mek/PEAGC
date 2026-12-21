@@ -5,6 +5,7 @@ import type { PostgrestError } from "@supabase/supabase-js";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
 import type { hh69Session } from "./db";
+import type { Hh69ApplicantMember, Hh69ScheduleStatus } from "./project-flow";
 import type { Hh69Booking, Hh69Cohort, Hh69Round, Hh69Settings } from "./types";
 
 /**
@@ -66,16 +67,6 @@ export async function hh69LoadBookings(db: Hh69Db, cohortId: string): Promise<Lo
   return { data: data ?? [], error };
 }
 
-/** Round ids of every booking of a cohort (cancelled too): a round with any of them cannot be deleted. */
-export async function hh69LoadBookingRoundIds(db: Hh69Db, cohortId: string): Promise<Loaded<Map<string, number>>> {
-  const { data, error } = await fetchAllRows<{ id: string; round_id: string }>((from, to) =>
-    db.from("bookings").select("id, round_id").eq("cohort_id", cohortId).order("id").range(from, to),
-  );
-  const counts = new Map<string, number>();
-  (data ?? []).forEach((row) => counts.set(row.round_id, (counts.get(row.round_id) ?? 0) + 1));
-  return { data: counts, error };
-}
-
 /** Group and seat counts of the listed projects, from one read of their groups. */
 export async function hh69LoadProjectRounds(db: Hh69Db, cohortIds: string[]): Promise<Loaded<Pick<Hh69Round, "booked" | "capacity" | "cohort_id" | "is_open">[]>> {
   if (!cohortIds.length) return { data: [], error: null };
@@ -83,6 +74,18 @@ export async function hh69LoadProjectRounds(db: Hh69Db, cohortIds: string[]): Pr
     db.from("rounds").select("id, cohort_id, capacity, booked, is_open").in("cohort_id", cohortIds).order("id").range(from, to),
   );
   return { data: data ?? [], error };
+}
+
+/** The club member behind each application of a cohort, by employee code (empty before migration 20261221090000). */
+export async function hh69LoadApplicantMembers(db: Hh69Db, cohortId: string): Promise<Loaded<Map<string, Hh69ApplicantMember>>> {
+  const { data, error } = await db.rpc("applicant_members", { target_cohort: cohortId });
+  return { data: new Map(((data ?? []) as Hh69ApplicantMember[]).map((row) => [row.booking_id, row])), error };
+}
+
+/** Running and coming projects of a club with learners not yet in a class or not yet members. */
+export async function hh69LoadScheduleStatus(db: Hh69Db, clubId: string): Promise<Loaded<Hh69ScheduleStatus[]>> {
+  const { data, error } = await db.rpc("schedule_status", { target_club: clubId });
+  return { data: (data ?? []) as Hh69ScheduleStatus[], error };
 }
 
 /** Text of the pages without a project; a new project starts from it when there is no other project. */

@@ -32,7 +32,7 @@ describe("class groups in the admin", () => {
   });
 
   it("speaks of groups, not rounds", () => {
-    expect(hh69AdminStatusText("round-created")).toBe("เพิ่มกลุ่มเรียนแล้ว");
+    expect(hh69AdminStatusText("round-created")).toContain("เพิ่มกลุ่มเรียนแล้ว");
     expect(hh69AdminStatusText("round-has-bookings")).toContain("ลบกลุ่มนี้ไม่ได้");
     expect(hh69AdminStatusText("cohort-sessions-invalid")).toBe("จำนวนครั้งที่เรียนต้องเป็น 1–52 ครั้ง");
     expect(hh69AdminStatusText("forbidden")).not.toContain("half-half-69");

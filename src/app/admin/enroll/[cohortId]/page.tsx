@@ -17,6 +17,7 @@ import { buttonClass, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
 import { publicOrigin } from "@/lib/auth/recovery";
+import { type Hh69ApplicantMember, hh69InviteText } from "@/lib/hh69/project-flow";
 import {
   hh69AdminCohortPhase,
   hh69AdminHref,
@@ -34,7 +35,7 @@ import {
   parseHh69AdminTab,
 } from "@/lib/hh69/admin";
 import { hh69SortBookings } from "@/lib/hh69/admin-export";
-import { HH69_ROUND_COLUMNS, hh69CountBookings, hh69LoadBookingRoundIds, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
+import { HH69_ROUND_COLUMNS, hh69CountBookings, hh69LoadApplicantMembers, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
 import { hh69MondayOf, hh69WeekRange } from "@/lib/hh69/session-plan";
@@ -79,6 +80,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   const bypass = access.isBypass;
   const now = hh69Now();
   const filter: Hh69BookingFilter = {
+    noMember: query.nomember === "1",
     q: (text(query.q) ?? "").trim().slice(0, 80),
     roundId: isHh69Id(query.round) ? query.round : null,
     showCancelled: query.cancelled === "1",
@@ -88,6 +90,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   let rounds: Hh69Round[] = [];
   let bookings: Hh69Booking[] = [];
   let bookingCounts: Map<string, number> | null = null;
+  let members: Map<string, Hh69ApplicantMember> | null = null;
   let counts = { remaining: 0, total: 0 };
   let countsFailed = false;
   let bookingsFailed = false;
@@ -112,6 +115,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
       bookings = hh69SortBookings(sample.bookings);
       bookingCounts = new Map();
       for (const row of bookings) bookingCounts.set(row.round_id, (bookingCounts.get(row.round_id) ?? 0) + 1);
+      members = new Map(bookings[0] ? [[bookings[0].id, { booking_id: bookings[0].id, linked: true, member_code: "PEAGC-0100", member_id: "sample", member_status: "active" }]] : []);
       counts = { remaining: bookings.filter((row) => !row.anonymized_at).length, total: bookings.length };
     }
   } else if (isHh69Id(cohortId)) {
@@ -122,10 +126,10 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
     cohort = loaded.data && (!access.clubId || !loaded.data.club_id || loaded.data.club_id === access.clubId) ? loaded.data : null;
     if (cohort) {
       const id = cohort.id;
-      const [roundResult, bookingResult, roundIdResult, countResult, slugResult] = await Promise.all([
+      const [roundResult, bookingResult, memberResult, countResult, slugResult] = await Promise.all([
         tab === "overview" || tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadRounds(db, id) : null,
-        tab === "overview" || tab === "bookings" || sessionTabs ? hh69LoadBookings(db, id) : null,
-        tab === "rounds" ? hh69LoadBookingRoundIds(db, id) : null,
+        tab === "overview" || tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadBookings(db, id) : null,
+        tab === "rounds" || tab === "bookings" ? hh69LoadApplicantMembers(db, id) : null,
         tab === "settings" || tab === "pdpa" ? hh69CountBookings(db, id) : null,
         hh69LoadSlugs(db),
       ]);
@@ -139,9 +143,14 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         bookingsFailed = Boolean(bookingResult.error);
         issues.push({ error: bookingResult.error, label: "รายชื่อผู้สมัคร" });
       }
-      if (roundIdResult) {
-        bookingCounts = roundIdResult.error ? null : roundIdResult.data;
-        issues.push({ error: roundIdResult.error, label: "ประวัติการสมัคร" });
+      if (bookingResult && !bookingResult.error) {
+        bookingCounts = new Map();
+        for (const row of bookings) bookingCounts.set(row.round_id, (bookingCounts.get(row.round_id) ?? 0) + 1);
+      }
+      if (memberResult) {
+        members = memberResult.error ? null : memberResult.data;
+        // Missing only until migration 20261221090000: the lists then simply show no member status.
+        if (!hh69SchemaMissing(memberResult.error)) issues.push({ error: memberResult.error, label: "สถานะสมาชิกของผู้สมัคร" });
       }
       if (countResult) {
         counts = { remaining: countResult.remaining, total: countResult.total };
@@ -210,6 +219,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   const href = (key: Hh69AdminTab, extra: Partial<Parameters<typeof hh69AdminHref>[0]> = {}) => hh69AdminHref({ bypass, cohort: project.id, tab: key, ...extra });
   const returnTo = href(tab);
   const phase = hh69AdminCohortPhase(project, now);
+  const signUpUrl = `${origin}/login?mode=signup`;
   const updatedLabel = `${hh69BangkokClock(new Date(now).toISOString(), { seconds: true })} น.`;
 
   return (
@@ -242,7 +252,18 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         ) : null}
 
         {tab === "rounds" ? (
-          <Hh69AdminRounds bookingCounts={bookingCounts} cohortId={project.id} disabled={bypass} returnTo={returnTo} rounds={rounds} schedule={hh69Schedule(project)} />
+          <Hh69AdminRounds
+            bookingCounts={bookingCounts}
+            bookings={bookings}
+            cohortId={project.id}
+            disabled={bypass}
+            members={members}
+            projectTitle={project.title}
+            returnTo={returnTo}
+            rounds={rounds}
+            schedule={hh69Schedule(project)}
+            signUpUrl={signUpUrl}
+          />
         ) : null}
 
         {tab === "bookings" ? (
@@ -257,9 +278,11 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             exportHref={`${HH69_ADMIN_PATH}/export?cohort=${project.id}${bypass ? "&bypass=admin" : ""}`}
             filter={filter}
             formAction={`${HH69_ADMIN_PATH}/${project.id}`}
-            hrefFor={({ cancel }) => href("bookings", { cancel, cancelled: filter.showCancelled, q: filter.q || undefined, round: filter.roundId })}
+            hrefFor={({ cancel }) => href("bookings", { cancel, cancelled: filter.showCancelled, noMember: filter.noMember, q: filter.q || undefined, round: filter.roundId })}
+            inviteText={hh69InviteText(project.title, signUpUrl)}
+            members={members}
             rounds={rounds}
-            shown={hh69FilterBookings(bookings, filter)}
+            shown={hh69FilterBookings(bookings, members ? filter : { ...filter, noMember: false }, members ?? undefined)}
             updatedLabel={updatedLabel}
           />
         ) : null}
@@ -271,7 +294,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             cohortId={project.id}
             credits={credits}
             disabled={bypass}
-            query={{ made: text(query.made), released: text(query.released), seated: text(query.seated), status }}
+            query={{ made: text(query.made), moved: text(query.moved), released: text(query.released), seated: text(query.seated), status }}
             rounds={rounds}
             sessionCount={sessionCount}
             sessions={sessions}

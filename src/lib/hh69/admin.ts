@@ -48,6 +48,8 @@ export type Hh69AdminQuery = {
   /** Booking whose "ยกเลิก" reason form is open on the ผู้สมัคร tab. */
   cancel?: string | null;
   cancelled?: boolean;
+  /** ผู้สมัคร tab: only people who have not signed up as members. */
+  noMember?: boolean;
   /** Project (cohort id): its page /admin/enroll/<id>. Without it, the project list. */
   cohort?: string | null;
   hash?: string;
@@ -67,6 +69,7 @@ export function hh69AdminHref(query: Hh69AdminQuery = {}) {
   if (query.q) params.set("q", query.q);
   if (query.round) params.set("round", query.round);
   if (query.cancelled) params.set("cancelled", "1");
+  if (query.noMember) params.set("nomember", "1");
   if (query.cancel) params.set("cancel", query.cancel);
   if (query.bypass) params.set("bypass", "admin");
   if (query.status) params.set("status", query.status);
@@ -311,18 +314,21 @@ export function hh69SeatPercent(round: Pick<Hh69Round, "booked" | "capacity">) {
   return Math.min(100, Math.round((round.booked / round.capacity) * 100));
 }
 
-export type Hh69BookingFilter = { q: string; roundId: string | null; showCancelled: boolean };
+export type Hh69BookingFilter = { noMember?: boolean; q: string; roundId: string | null; showCancelled: boolean };
 
 /** Search by name / nickname / employee code / phone / ref, one round, active only unless asked. */
-export function hh69FilterBookings<T extends Pick<Hh69Booking, "cancelled_at" | "emp_id" | "first_name" | "last_name" | "nickname" | "phone" | "ref" | "round_id">>(
+export function hh69FilterBookings<T extends Pick<Hh69Booking, "cancelled_at" | "emp_id" | "first_name" | "last_name" | "nickname" | "phone" | "ref" | "round_id"> & { id?: string }>(
   bookings: T[],
   filter: Hh69BookingFilter,
+  /** Applications of people who are (or asked to be) members; needed for "ยังไม่สมัครสมาชิก". */
+  memberBookings?: { has: (id: string) => boolean },
 ): T[] {
   const q = filter.q.trim().toLowerCase();
   const qDigits = q.replace(/\D/g, "");
   return bookings.filter((row) => {
     if (!filter.showCancelled && row.cancelled_at) return false;
     if (filter.roundId && row.round_id !== filter.roundId) return false;
+    if (filter.noMember && (row.cancelled_at || (row.id && memberBookings?.has(row.id)))) return false;
     if (!q) return true;
     const text = [row.first_name, row.last_name, `${row.first_name} ${row.last_name}`, row.nickname ?? "", row.emp_id, row.ref]
       .join(" ")
@@ -450,6 +456,14 @@ const statusMessages: Record<string, string> = {
   "anonymize-failed": "ลบข้อมูลส่วนบุคคลไม่สำเร็จ",
   "anonymize-mismatch": "ชื่อโครงการที่พิมพ์ไม่ตรง ยังไม่ได้ลบข้อมูล",
   "booking-cancelled": "ยกเลิกการจองแล้ว ที่นั่งว่างกลับมาให้คนอื่นจองได้",
+  "booking-already-in-group": "ย้ายไม่ได้ ผู้เรียนคนนี้อยู่ในกลุ่มปลายทางแล้ว",
+  "booking-forbidden": "บัญชีนี้ไม่มีสิทธิ์จัดการรับสมัครเรียน",
+  "booking-group-full": "กลุ่มนั้นเพิ่งเต็ม เลือกกลุ่มอื่นหรือสลับกับผู้เรียนในกลุ่มนั้นแทน",
+  "booking-moved": "ย้ายกลุ่มแล้ว คาบที่ยังไม่ถึงเปลี่ยนตามกลุ่มใหม่ คาบที่เรียนไปแล้วยังอยู่ครบ",
+  "booking-not-active": "การสมัครนี้ถูกยกเลิกไปแล้ว ย้ายกลุ่มไม่ได้",
+  "booking-same-group": "ผู้เรียนอยู่ในกลุ่มนี้อยู่แล้ว",
+  "booking-swap-gone": "ผู้เรียนที่เลือกสลับด้วยย้ายหรือยกเลิกไปแล้ว เลือกใหม่อีกครั้ง",
+  "booking-swapped": "สลับกลุ่มแล้ว คาบที่ยังไม่ถึงของทั้งสองคนเปลี่ยนตามกลุ่มใหม่",
   "booking-not-found": "ไม่พบการจองนี้ หรือถูกยกเลิกไปแล้ว",
   "bypass-readonly": "โหมดทดลองบันทึกจริงไม่ได้",
   "cancel-failed": "ยกเลิกการจองไม่สำเร็จ",
@@ -459,9 +473,10 @@ const statusMessages: Record<string, string> = {
   "cohort-delete-failed": "ลบโครงการไม่สำเร็จ",
   "cohort-deleted": "ลบโครงการแล้ว",
   "cohort-duplicate-failed": "ทำสำเนาโครงการไม่สำเร็จ",
-  "cohort-duplicated": "ทำสำเนาโครงการแล้ว ยังไม่เผยแพร่ ตรวจช่วงเปิดรับและกลุ่มเรียน แล้วเปิด \"เผยแพร่\" ที่แท็บตั้งค่าโครงการเมื่อพร้อม",
+  "cohort-duplicated": "ทำสำเนาโครงการแล้ว ยังไม่เผยแพร่ ตรวจช่วงเปิดรับ วันงดเรียน และกลุ่มเรียน แล้วเปิด \"เผยแพร่\" ที่แท็บตั้งค่าโครงการเมื่อพร้อม",
   "cohort-duplicated-test":
     "สร้างโครงการทดสอบแล้ว และเผยแพร่ไว้ให้ลองสมัครผ่านลิงก์ของโครงการนี้ได้ทันที ลิงก์หลัก /enroll จะไม่พาคนมาที่นี่ ทดสอบเสร็จแล้วลบได้ทั้งโครงการพร้อมการสมัครทดสอบที่แท็บตั้งค่าโครงการ",
+  "cohort-first-date-invalid": "วันเรียนครั้งแรกไม่ถูกต้อง เลือกจากปฏิทินใหม่",
   "cohort-has-bookings": "ลบโครงการนี้ไม่ได้ เพราะมีประวัติการสมัครอยู่ (รวมที่ยกเลิกแล้ว) ให้ปิดรับสมัครหรือเลิกเผยแพร่แทน",
   "cohort-max-invalid": "จำนวนกลุ่มเรียนที่สมัครได้ต่อคนต้องเป็น 1–5",
   "cohort-mode-invalid": "เลือกวิธีเปิดรับสมัครให้ถูกต้อง",
@@ -480,22 +495,27 @@ const statusMessages: Record<string, string> = {
   "cohort-url-invalid": "ลิงก์ค้นหาหมายเลขสมาชิกต้องขึ้นต้นด้วย https://",
   "cohort-window-invalid": "เวลาปิดรับต้องอยู่หลังเวลาเปิดรับ",
   forbidden: "บัญชีนี้ไม่มีสิทธิ์จัดการรับสมัครเรียน",
+  "move-failed": "ย้ายกลุ่มไม่สำเร็จ ลองอีกครั้ง",
+  "move-missing": "เลือกกลุ่มหรือผู้เรียนที่จะสลับด้วยก่อน",
+  "schedule-not-synced": "บันทึกแล้ว แต่ตารางคาบเรียนยังไม่ปรับตาม กด \"อัปเดตตารางเรียน\" ที่แท็บคาบเรียน",
   "hh69-schema-missing": "ฐานข้อมูลรับสมัครเรียนยังไม่พร้อม ข้อมูลยังไม่ถูกบันทึก",
   "round-capacity-invalid": `จำนวนที่นั่งต้องเป็น ${HH69_MIN_CAPACITY}–${HH69_MAX_CAPACITY} คน`,
   "round-closed": "ปิดรับกลุ่มนี้แล้ว คนที่สมัครไว้ยังอยู่ครบ",
-  "round-created": "เพิ่มกลุ่มเรียนแล้ว",
+  "round-created": "เพิ่มกลุ่มเรียนแล้ว ระบบสร้างคาบเรียนของกลุ่มนี้ให้แล้ว",
   "round-deleted": "ลบกลุ่มเรียนแล้ว",
   "round-has-bookings": "ลบกลุ่มนี้ไม่ได้ เพราะมีประวัติการสมัครอยู่ (รวมที่ยกเลิกแล้ว) ให้ปิดรับกลุ่มนี้แทน",
   "round-missing": "กรุณาเลือกวันเรียนครั้งแรก เวลาเริ่ม เวลาเลิก ใส่ผู้สอน และจำนวนที่นั่งให้ครบ",
   "round-not-found": "ไม่พบกลุ่มเรียนนี้",
   "round-opened": "เปิดรับกลุ่มนี้แล้ว",
   "round-save-failed": "บันทึกกลุ่มเรียนไม่สำเร็จ",
-  "round-saved": "บันทึกกลุ่มเรียนแล้ว",
+  "round-saved": "บันทึกกลุ่มเรียนแล้ว คาบที่ยังไม่ถึงปรับตามให้แล้ว",
   "round-time-invalid": "เวลาเลิกต้องอยู่หลังเวลาเริ่ม",
   "text-corrupted": "ข้อความภาษาไทยเสียหาย (แสดงเป็น ???) กรุณาพิมพ์ใหม่ก่อนบันทึก",
 };
 
 const successKeys = new Set([
+  "booking-moved",
+  "booking-swapped",
   "booking-cancelled",
   "cohort-created",
   "cohort-created-published",
@@ -512,7 +532,7 @@ const successKeys = new Set([
   "anonymized",
   "cohort-saved-terms",
 ]);
-const warningKeys = new Set(["bypass-readonly"]);
+const warningKeys = new Set(["bypass-readonly", "schedule-not-synced"]);
 
 /** Thai text for a `?status=` key (with "key:value" forms), or null for unknown keys. */
 export function hh69AdminStatusText(status: string, shared: Record<string, string> = {}) {

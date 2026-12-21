@@ -120,7 +120,7 @@ test("staff approve: the member gets PEAGC-0100 and the lesson application is li
     ).rows,
     links: (await db.query<{ method: string; status: string }>("select status, method from public.lesson_applicant_links where member_id = $1", [row.id])).rows,
   }));
-  expect(links).toEqual([{ method: "auto", status: "linked" }]);
+  expect(links).toEqual([{ method: "staff_confirmed", status: "linked" }]);
   expect(events).toEqual([
     { delta_sessions: E2E.sessionCount, event_type: "granted", member_code: "PEAGC-0100" },
     { delta_sessions: 0, event_type: "linked_member", member_code: "PEAGC-0100" },

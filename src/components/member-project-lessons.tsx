@@ -1,0 +1,90 @@
+import { CalendarCheck2, MapPin, UserRound } from "lucide-react";
+
+import { MemberSection } from "@/components/member-section";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { formatThaiDateShort } from "@/lib/display";
+import { hh69BangkokClock } from "@/lib/hh69/admin";
+import type { MyProject, MyProjectLesson } from "@/lib/hh69/project-flow";
+
+const statusView: Record<string, { label: string; tone: "danger" | "info" | "success" | "warning" }> = {
+  absent: { label: "ขาด", tone: "danger" },
+  attended: { label: "มาเรียน", tone: "success" },
+  booked: { label: "จองแล้ว", tone: "info" },
+  late: { label: "มาสาย", tone: "warning" },
+};
+
+function when(lesson: MyProjectLesson) {
+  return `${formatThaiDateShort(lesson.startsAt)} · ${hh69BangkokClock(lesson.startsAt)}–${hh69BangkokClock(lesson.endsAt)} น.`;
+}
+
+const name = (lesson: MyProjectLesson) => (lesson.makeup ? "คาบสำรอง" : `ครั้งที่ ${lesson.index}`);
+
+/**
+ * "คาบเรียนของฉัน": the member's classes in sign-up projects, straight from the project's own
+ * sessions. Shown whether or not the club's booking module is open: these seats are already theirs.
+ */
+export function MemberProjectLessons({ projects }: { projects: MyProject[] }) {
+  if (!projects.length) return null;
+  return (
+    <MemberSection icon={CalendarCheck2} id="project-lessons" title="คาบเรียนของฉัน">
+      <ul className="grid gap-5">
+        {projects.map((project) => {
+          const next = project.upcoming[0];
+          return (
+            <li className="min-w-0" key={project.bookingId}>
+              <h3 className="text-base font-semibold text-ink">{project.title}</h3>
+              <p className="text-sm text-ink-muted">
+                เรียนแล้ว {project.attended} จาก {project.sessionCount} ครั้ง
+                {project.absent ? ` · ขาด ${project.absent} ครั้ง` : ""}
+                {project.lessons.length && project.remaining ? ` · ยังไม่ได้ลงคาบ ${project.remaining} ครั้ง` : ""}
+              </p>
+              {next ? (
+                <div className="mt-3 rounded-lg bg-brand-50 px-4 py-3">
+                  <p className="text-sm font-medium text-ink-muted">ครั้งถัดไป · {name(next)}</p>
+                  <p className="text-h3 font-semibold tabular-nums text-ink">{when(next)}</p>
+                  <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-muted">
+                    {next.location ? (
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin aria-hidden="true" className="size-4 shrink-0" />
+                        {next.location}
+                      </span>
+                    ) : null}
+                    {next.coach ? (
+                      <span className="inline-flex items-center gap-1">
+                        <UserRound aria-hidden="true" className="size-4 shrink-0" />
+                        {next.coach}
+                      </span>
+                    ) : null}
+                  </p>
+                </div>
+              ) : (
+                <p className="mt-3 rounded-lg bg-canvas px-4 py-3 text-base text-ink-muted">
+                  {project.lessons.length ? "ไม่มีคาบที่กำลังจะถึง" : "รอเจ้าหน้าที่จัดตารางเรียน"}
+                </p>
+              )}
+              {project.lessons.length ? (
+                <details className="mt-1">
+                  <summary className="flex min-h-11 cursor-pointer items-center text-base font-semibold text-brand-600">ดูทั้งหมด {project.lessons.length} คาบ</summary>
+                  <ol className="divide-y divide-line">
+                    {project.lessons.map((lesson) => {
+                      const view = statusView[lesson.status] ?? statusView.booked;
+                      return (
+                        <li className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm" key={lesson.id}>
+                          <span className="min-w-0">
+                            <span className="font-medium text-ink">{name(lesson)}</span> <span className="tabular-nums text-ink-muted">{when(lesson)}</span>
+                          </span>
+                          <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </details>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-4 text-sm text-ink-muted">ถ้ามาไม่ได้หรือต้องการเปลี่ยนกลุ่ม ติดต่อเจ้าหน้าที่ชมรม</p>
+    </MemberSection>
+  );
+}

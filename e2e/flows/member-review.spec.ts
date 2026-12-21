@@ -144,6 +144,6 @@ test("bulk: only the rows whose data agrees are ticked, approved and linked", as
 
   expect((await state(unknown)).member.status).toBe("pending_verification");
   const { links, member } = await state(exact);
-  expect(links).toEqual([{ method: "auto", status: "linked" }]);
+  expect(links).toEqual([{ method: "staff_confirmed", status: "linked" }]);
   expect(member).toMatchObject({ department: "แผนกจากฐานสมาคม", employee_match_status: "matched", status: "active" });
 });

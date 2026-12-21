@@ -9,6 +9,8 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { EventsMemberHandicap } from "@/components/events-member-handicap";
 import { EventsRegistrationExtras } from "@/components/events-member-registration-extras";
 import { EventsMemberScoreCards } from "@/components/events-member-score-cards";
+import { MemberProjectLessons } from "@/components/member-project-lessons";
+import { loadMyProjects, sampleMyProjects } from "@/lib/hh69/my-projects";
 import { LessonsMemberSummary } from "@/components/lessons-member-summary";
 import { MembershipMemberCard } from "@/components/membership-member-card";
 import { MemberSection, memberCard } from "@/components/member-section";
@@ -389,6 +391,11 @@ function TodoItem({
   );
 }
 
+/** One timestamp per request (server component). */
+function requestTime() {
+  return Date.now();
+}
+
 export default async function MemberPage({ searchParams }: MemberPageProps) {
   const params = await searchParams;
   const access = await resolveAccess({
@@ -485,6 +492,7 @@ export default async function MemberPage({ searchParams }: MemberPageProps) {
     { data: announcements },
     { data: awards },
     { data: notifications },
+    myProjects,
   ] = await Promise.all([
     supabase
       ? !modules.events
@@ -552,6 +560,8 @@ export default async function MemberPage({ searchParams }: MemberPageProps) {
           .order("created_at", { ascending: false })
           .limit(8)
       : { data: access.isBypass ? sampleMemberNotifications(bangkokDate()) : [] },
+    // Seats from a sign-up project are already theirs, so they show even while booking is closed.
+    supabase && memberId && isActive ? loadMyProjects(supabase) : access.isBypass ? sampleMyProjects(requestTime()) : [],
   ]);
 
   const visibleOpenEvents =
@@ -816,7 +826,9 @@ export default async function MemberPage({ searchParams }: MemberPageProps) {
               <StatusBanner tone="warning">โหมดทดลอง ข้อมูลในหน้านี้เป็นตัวอย่าง</StatusBanner>
             ) : null}
 
-            {nothingOpen ? (
+            <MemberProjectLessons projects={myProjects} />
+
+            {nothingOpen && !myProjects.length ? (
               <div className={memberCard}>
                 <p className="text-h3 font-semibold text-ink">ยังไม่เปิดจองเรียนและสมัครกิจกรรม</p>
                 <p className="mt-1 text-sm text-ink-muted">ชมรมกำลังเตรียมข้อมูล ติดตามประกาศจากชมรม</p>

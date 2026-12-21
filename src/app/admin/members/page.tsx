@@ -13,10 +13,15 @@ import {
 } from "@/app/admin/members/actions";
 import { applyLifecycleFilter, applyMemberListFilters, memberListColumns, membersQuery, withSponsors } from "@/app/admin/members/member-query";
 import { type MemberCodeReservation, MemberCodeReservations, RESERVED_CODES_LIST_ID } from "@/components/member-code-reservations";
+import { Hh69NoMemberNotice } from "@/components/hh69/admin-schedule-notice";
 import { LessonApplicantQueue } from "@/components/lesson-applicant-queue";
 import { MemberReviewCard } from "@/components/member-review-card";
 import { PasswordRequestQueue } from "@/components/password-request-queue";
 import { CoachRequestQueue } from "@/components/member-coach-role";
+import { hh69SchemaMissing } from "@/lib/hh69/admin";
+import { hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
+import { HH69_SAMPLE_COHORT_ID } from "@/lib/hh69/admin-sample";
+import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
 import { type ApplicantLink, loadApplicantQueue } from "@/lib/lessons/applicant-links";
 import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
 import { buildMemberReview, type MemberReview } from "@/lib/membership/review";
@@ -773,6 +778,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   let dataRequests: DataRequest[] = [];
   let reservations: MemberCodeReservation[] = [];
   let applicantQueue: ApplicantLink[] = [];
+  let scheduleStatus: Hh69ScheduleStatus[] = [];
   let reservationsAvailable = true;
   let pinnedMember: MemberRow | null = null;
   let reviews = new Map<string, MemberReview>();
@@ -825,6 +831,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       ],
       ["sample-2", buildMemberReview({ applicants: [], directory: null, directoryLoaded: true, member: all[1] })],
     ]);
+    scheduleStatus = [{ cohort_id: HH69_SAMPLE_COHORT_ID, learners: 30, title: "โครงการกอล์ฟตัวอย่าง", unseated: 0, without_member: 27 }];
     reservations = [{ created_at: `${addDays(today, -5)}T03:00:00Z`, id: "res-1", member_code: "PEAGC-0009", note: "สำรองสำหรับประธานชมรม" }];
     applicantQueue = [
       {
@@ -845,7 +852,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     const clubId = access.clubId;
     // Three round trips instead of one per query: what does not depend on the membership
     // settings runs together with them; the list and the counts (which need the settings) next.
-    const [settingsResult, typeResult, nextCodeResult, leftResult, reservationResult, applicantResult] = await Promise.all([
+    const [settingsResult, typeResult, nextCodeResult, leftResult, reservationResult, applicantResult, scheduleResult] = await Promise.all([
       loadMembershipSettings(supabase, clubId),
       supabase.from("member_types").select("id, name").eq("club_id", clubId).neq("status", "archived").order("name"),
       // Same function the save uses, so the hint matches the number that will be issued.
@@ -860,7 +867,11 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       supabase.from("member_code_reservations").select("id, member_code, note, created_at").eq("club_id", clubId).order("member_code", { ascending: true }).limit(200),
       // Lesson applications that partly match a new member (migration 20261219100000).
       loadApplicantQueue(supabase, clubId),
+      // Learners of running projects who are not members yet (migration 20261221090000).
+      hh69LoadScheduleStatus(supabase.schema("hh69"), clubId),
     ]);
+    scheduleStatus = scheduleResult.data;
+    if (scheduleResult.error && !hh69SchemaMissing(scheduleResult.error)) logDbError("admin.members schedule_status", scheduleResult.error);
     settings = settingsResult.settings;
     schemaReady = classifyDbError(settingsResult.error) !== "schema-outdated";
 
@@ -1313,6 +1324,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         ) : null}
 
         <PasswordRequestQueue clubId={access.clubId ?? null} isBypass={access.isBypass} suffix={access.isBypass ? "?bypass=admin" : ""} />
+        <Hh69NoMemberNotice rows={scheduleStatus} />
         <LessonApplicantQueue disabled={access.isBypass} rows={applicantQueue} suffix={access.isBypass ? "?bypass=admin" : ""} />
         <CoachRequestQueue clubId={access.clubId ?? null} isBypass={access.isBypass} />
 

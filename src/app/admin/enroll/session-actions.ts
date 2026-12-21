@@ -2,11 +2,9 @@
 
 import { requireStaffClub } from "@/lib/auth/staff";
 import { hh69FromDateAndTime, isHh69Id } from "@/lib/hh69/admin";
-import { HH69_ROUND_COLUMNS, hh69LoadCohort } from "@/lib/hh69/admin-data";
 import { hh69Session } from "@/lib/hh69/db";
-import { hh69PlanSessions } from "@/lib/hh69/session-plan";
-import { hh69Schedule } from "@/lib/hh69/series";
-import { HH69_ADMIN_PATH, type Hh69Round } from "@/lib/hh69/types";
+import { hh69SyncSchedule } from "@/lib/hh69/schedule-sync";
+import { HH69_ADMIN_PATH } from "@/lib/hh69/types";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { logDbError } from "@/lib/supabase/errors";
 
@@ -40,24 +38,13 @@ export async function hh69GenerateSessions(formData: FormData) {
   const cohortId = getString(formData, "cohortId");
   if (!isHh69Id(cohortId)) redirect(`${HH69_ADMIN_PATH}?status=not-found`);
   const db = await staffDb();
-  const { data: cohort } = await hh69LoadCohort(db, cohortId);
-  if (!cohort) back(cohortId, "not-found");
-  const { data: rounds, error: roundsError } = await db.from("rounds").select(HH69_ROUND_COLUMNS).eq("cohort_id", cohortId).limit(1000);
-  if (roundsError) {
-    logDbError("hh69.generate_sessions rounds", roundsError);
-    back(cohortId, "sessions-failed");
-  }
-  const plan = hh69PlanSessions((rounds ?? []) as Hh69Round[], hh69Schedule(cohort));
-  const { data, error } = await db.rpc("schedule_cohort", { sessions: plan, target_cohort: cohortId });
-  if (error) {
-    logDbError("hh69.schedule_cohort", error);
-    back(cohortId, "sessions-failed");
-  }
-  const result = (data ?? {}) as { released?: number; seats?: number; sessions?: number };
+  const { result } = await hh69SyncSchedule(db, cohortId);
+  if (!result) back(cohortId, "sessions-failed");
   back(cohortId, "sessions-generated", undefined, {
-    made: String(result.sessions ?? 0),
-    released: String(result.released ?? 0),
-    seated: String(result.seats ?? 0),
+    made: String(result.sessions),
+    moved: String(result.moved),
+    released: String(result.released),
+    seated: String(result.seats),
   });
 }
 

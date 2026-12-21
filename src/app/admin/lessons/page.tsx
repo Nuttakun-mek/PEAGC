@@ -37,6 +37,10 @@ import { buttonPrimary, buttonSecondary, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
 import { hh69SchemaMissing } from "@/lib/hh69/admin";
+import { Hh69ScheduleNotice } from "@/components/hh69/admin-schedule-notice";
+import { hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
+import { HH69_SAMPLE_COHORT_ID } from "@/lib/hh69/admin-sample";
+import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
 import { hh69LoadClubSessions } from "@/lib/hh69/sessions";
 import { appIcons } from "@/lib/icons";
 import {
@@ -261,6 +265,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let acks: number | null = null;
   let coachRequests: CoachRequestRow[] = [];
   let projectSessions: ProjectSession[] = [];
+  let scheduleStatus: Hh69ScheduleStatus[] = [];
 
   if (bypass) {
     const sample = lessonSampleData(today);
@@ -304,6 +309,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
     };
     hours = coachHours(slots);
     projectSessions = sampleProjectSessions(today);
+    scheduleStatus = [{ cohort_id: HH69_SAMPLE_COHORT_ID, learners: 30, title: "โครงการกอล์ฟตัวอย่าง", unseated: 30, without_member: 27 }];
   } else if (access.clubId) {
     const supabase = await createClient();
     const clubId = access.clubId;
@@ -319,11 +325,14 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         listFrom = list.from;
         issues.push({ error: list.error, label: "รอบเรียน" });
       } else {
-        const [loaded, closureResult, projectResult] = await Promise.all([
+        const [loaded, closureResult, projectResult, statusResult] = await Promise.all([
           loadSlotsBetween(supabase, clubId, range.from, range.to, base.v2),
           base.v2 ? loadClosures(supabase, clubId, range.from, range.to) : Promise.resolve({ closures: [], error: null }),
           hh69LoadClubSessions(supabase.schema("hh69"), clubId, `${range.from}T00:00:00+07:00`, `${addDays(range.to, 1)}T00:00:00+07:00`),
+          hh69LoadScheduleStatus(supabase.schema("hh69"), clubId),
         ]);
+        scheduleStatus = statusResult.data;
+        if (!hh69SchemaMissing(statusResult.error)) issues.push({ error: statusResult.error, label: "โครงการที่ยังไม่จัดตาราง" });
         projectSessions = projectResult.data.map((row) => toProjectSession(row));
         // Without the sign-up schema there are no project classes to show.
         if (!hh69SchemaMissing(projectResult.error)) issues.push({ error: projectResult.error, label: "คาบเรียนของโครงการรับสมัคร" });
@@ -473,6 +482,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
 
         {tab === "calendar" ? (
           <div className="mt-6 grid gap-4">
+            <Hh69ScheduleNotice rows={scheduleStatus} />
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
               <StatusBadge tone={phase.tone}>{phase.label}</StatusBadge>
               <span className="min-w-0 flex-1 text-sm text-ink-muted">{phaseDetail(bookingPhase, rules)}</span>

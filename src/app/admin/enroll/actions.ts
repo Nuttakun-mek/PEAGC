@@ -7,6 +7,7 @@ import {
   HH69_MIN_CAPACITY,
   type Hh69RoundInsert,
   hh69AdminHref,
+  hh69BangkokDate,
   hh69CapacityStatus,
   hh69FromDateAndTime,
   hh69FromDatetimeLocal,
@@ -20,6 +21,8 @@ import {
 } from "@/lib/hh69/admin";
 import { HH69_COHORT_COLUMNS, HH69_ROUND_COLUMNS, hh69LoadCohort } from "@/lib/hh69/admin-data";
 import { hh69Session } from "@/lib/hh69/db";
+import { hh69ShiftDays } from "@/lib/hh69/project-flow";
+import { hh69SyncSchedule } from "@/lib/hh69/schedule-sync";
 import { HH69_MAX_SESSION_COUNT, hh69ParseSkipDates, hh69RoundWeekdays } from "@/lib/hh69/series";
 import { HH69_ADMIN_PATH, type Hh69Cohort, type Hh69RegMode, type Hh69Round } from "@/lib/hh69/types";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
@@ -54,6 +57,12 @@ async function requireHh69Admin() {
 /** Back to the tab the form came from, with the result for the banner. */
 function finish(formData: FormData, status: string): never {
   redirect(hh69WithStatus(hh69SafeReturnTo(formData.get("returnTo")), status));
+}
+
+/** The save went through; when the class sessions could not follow it, the banner says what to press. */
+async function syncedStatus(db: Awaited<ReturnType<typeof hh69Session>>, cohortId: string, status: string) {
+  const { result } = await hh69SyncSchedule(db, cohortId);
+  return result ? status : "schedule-not-synced";
 }
 
 /** Status key for a failed write: schema not enabled, permission, or the action's own key. */
@@ -194,7 +203,9 @@ export async function hh69SaveCohort(formData: FormData) {
     entityType: "hh69.cohorts",
     metadata: { source: "admin.enroll", terms_version: after.terms_version },
   });
-  finish(formData, after.terms_version > before.data.terms_version ? `cohort-saved-terms:${after.terms_version}` : "cohort-saved");
+  const status = after.terms_version > before.data.terms_version ? `cohort-saved-terms:${after.terms_version}` : "cohort-saved";
+  const scheduleChanged = after.session_count !== before.data.session_count || after.skip_dates.join() !== before.data.skip_dates.join();
+  finish(formData, scheduleChanged ? await syncedStatus(db, cohortId, status) : status);
 }
 
 /**
@@ -216,11 +227,23 @@ export async function hh69DuplicateCohort(formData: FormData) {
   if (slugProblem) finish(formData, slugProblem);
   if (anyCorruptedText([title])) finish(formData, "text-corrupted");
 
+  // Next year's project: its groups start on the date given, on the same weekdays and times.
+  const firstDate = isTest ? "" : getString(formData, "firstDate");
+  let shiftDays = 0;
+  if (firstDate) {
+    const { data: first, error: firstError } = await db.from("rounds").select("starts_at").eq("cohort_id", cohortId).order("starts_at").limit(1).maybeSingle();
+    if (firstError) finish(formData, failure("cohort-duplicate-failed", firstError));
+    const shift = first ? hh69ShiftDays(hh69BangkokDate(first.starts_at as string), firstDate) : 0;
+    if (shift === null) finish(formData, "cohort-first-date-invalid");
+    shiftDays = shift;
+  }
+
   const { data, error } = await db.rpc("duplicate_cohort", {
     p_cohort_id: cohortId,
     p_copy_rounds: copyRounds,
     p_is_test: isTest,
     p_publish: isTest,
+    p_shift_days: shiftDays,
     p_slug: slug,
     p_title: title,
   });
@@ -236,8 +259,11 @@ export async function hh69DuplicateCohort(formData: FormData) {
     clubId,
     entityId: data,
     entityType: "hh69.cohorts",
-    metadata: { copy_rounds: copyRounds, from_cohort_id: cohortId, source: "admin.enroll" },
+    metadata: { copy_rounds: copyRounds, from_cohort_id: cohortId, shift_days: shiftDays, source: "admin.enroll" },
   });
+  // Its sessions too, so whoever applies lands in them at once. "" = the copy itself is the news.
+  const unsynced = copyRounds ? await syncedStatus(db, data, "") : "";
+  if (unsynced) redirect(hh69AdminHref({ cohort: data, status: unsynced, tab: "sessions" }));
   redirect(hh69AdminHref({ cohort: data, status: isTest ? "cohort-duplicated-test" : "cohort-duplicated", tab: "overview" }));
 }
 
@@ -350,7 +376,7 @@ export async function hh69SaveRound(formData: FormData) {
       entityType: "hh69.rounds",
       metadata: { cohort_id: cohortId, source: "admin.enroll" },
     });
-    finish(formData, "round-created");
+    finish(formData, await syncedStatus(db, cohortId, "round-created"));
   }
 
   if (!isHh69Id(roundId)) finish(formData, "round-not-found");
@@ -381,7 +407,7 @@ export async function hh69SaveRound(formData: FormData) {
     entityType: "hh69.rounds",
     metadata: { cohort_id: before.round.cohort_id, source: "admin.enroll" },
   });
-  finish(formData, "round-saved");
+  finish(formData, await syncedStatus(db, before.round.cohort_id, "round-saved"));
 }
 
 /** เปิด/ปิดรับกลุ่มเรียนเดียว. Closing keeps the people already booked. */
@@ -437,6 +463,46 @@ export async function hh69DeleteRound(formData: FormData) {
 }
 
 // ---------- bookings ----------
+
+/**
+ * ย้าย / สลับกลุ่มเรียน: "round:<id>" moves the learner to a group with a free seat, "swap:<booking id>"
+ * trades places with a learner of another group. Classes already attended stay where they were.
+ */
+export async function hh69MoveBooking(formData: FormData) {
+  const { audit, clubId, db, userId } = await requireHh69Admin();
+  const bookingId = getString(formData, "bookingId");
+  const [kind, targetId] = getString(formData, "target").split(":");
+  if (!isHh69Id(bookingId)) finish(formData, "booking-not-found");
+  if (!isHh69Id(targetId) || !["round", "swap"].includes(kind)) finish(formData, "move-missing");
+
+  const ids = kind === "swap" ? [bookingId, targetId] : [bookingId];
+  const { data: rows, error: readError } = await db.from("bookings").select("id, ref, cohort_id, round_id").in("id", ids);
+  if (readError) finish(formData, failure("move-failed", readError));
+  const before = rows?.find((row) => row.id === bookingId);
+  const other = rows?.find((row) => row.id === targetId);
+  if (!before || (kind === "swap" && !other)) finish(formData, "booking-not-found");
+
+  const targetRound = other ? other.round_id : targetId;
+  const { data, error } = await db.rpc("move_booking", { swap_with: other?.id ?? null, target_booking: bookingId, target_round: targetRound });
+  if (error) {
+    logDbError("hh69.move_booking", error);
+    finish(formData, failure("move-failed", error));
+  }
+  const result = String(data);
+  if (result === "moved" || result === "swapped") {
+    await recordAudit(audit, {
+      action: "hh69_booking.moved",
+      actorUserId: userId,
+      after: { round_id: targetRound },
+      before: { ref: before.ref, round_id: before.round_id },
+      clubId,
+      entityId: bookingId,
+      entityType: "hh69.bookings",
+      metadata: { cohort_id: before.cohort_id, source: "admin.enroll", swapped_with: other?.ref ?? null },
+    });
+  }
+  finish(formData, `booking-${result}`);
+}
 
 /** Cancels one booking with a reason (hh69.cancel_booking frees the seat under a row lock). */
 export async function hh69CancelBooking(formData: FormData) {
