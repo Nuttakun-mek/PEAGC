@@ -45,11 +45,14 @@ import { loadDay } from "@/lib/hh69/day-board-load";
 import type { Hh69ApplicantMember } from "@/lib/hh69/project-flow";
 import { hh69SessionResults } from "@/lib/hh69/session-plan";
 import { Hh69ProjectClassForm } from "@/components/hh69/admin-project-class";
-import { Hh69ScheduleNotice } from "@/components/hh69/admin-schedule-notice";
+import { Hh69ScheduleNotice, Hh69WaitNotice } from "@/components/hh69/admin-schedule-notice";
 import { type Hh69ClassProject, hh69ClassProject, hh69LoadApplicantMembers, hh69LoadClassProject, hh69LoadCohorts, hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
 import { HH69_SAMPLE_COHORT_ID, hh69AdminSample } from "@/lib/hh69/admin-sample";
 import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
-import { type Hh69ClassDetail, hh69LoadClass, hh69LoadClubSessions } from "@/lib/hh69/sessions";
+import { type Hh69ClassDetail, hh69LoadClass, hh69LoadClubSessions, hh69LoadWaits } from "@/lib/hh69/sessions";
+import { type ClassLearner, lessonNumber, loadClassLearners } from "@/lib/hh69/class-learners";
+import { loadCheckinMinutes } from "@/lib/hh69/learner-rules";
+import { type WaitQueue, waitNotices, waitQueues, waitResult } from "@/lib/hh69/waits";
 import { formatThaiTime } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import {
@@ -79,8 +82,10 @@ import {
   coachRequestKindLabels,
   sampleCoachRequests,
 } from "@/lib/lessons/coach-requests";
+import { type CoachCodeBook, coachCodeProblem, sampleCoachCodeBook } from "@/lib/lessons/coach-code";
+import { loadCoachCodeBook, loadCoachCodes } from "@/lib/lessons/coach-code-load";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
-import { type ProjectSession, SAMPLE_PROJECT_SESSION_ID, sampleProjectSessions, toProjectSession } from "@/lib/lessons/project-sessions";
+import { type ProjectSession, type ProjectSessionRow, SAMPLE_PROJECT_SESSION_ID, sampleProjectSessions, toProjectSession } from "@/lib/lessons/project-sessions";
 import { defaultLessonRules } from "@/lib/lessons/rules";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
 import type { LessonClosure, LessonRosterRow } from "@/lib/lessons/types";
@@ -111,6 +116,7 @@ const statusMessages: Record<string, string> = {
   "coach-archived": "เก็บผู้สอนถาวรแล้ว",
   "coach-created": "เพิ่มผู้สอนแล้ว",
   "coach-email-invalid": "อีเมลไม่ถูกต้อง",
+  "coach-format-failed": "บันทึกรูปแบบรหัสผู้สอนไม่สำเร็จ",
   "coach-link-failed": "เชื่อมบัญชีผู้สอนไม่สำเร็จ",
   "coach-link-unavailable": "ยังไม่ได้ตั้งค่ากุญแจผู้ดูแลฐานข้อมูล (SUPABASE_SECRET_KEY) จึงเชื่อมบัญชีผู้สอนไม่ได้",
   "coach-login-linked": "เชื่อมบัญชีแล้ว ผู้สอนเข้าสู่ระบบแล้วเห็นตารางสอนของตัวเองได้เลย",
@@ -119,8 +125,18 @@ const statusMessages: Record<string, string> = {
   "coach-login-unlinked": "ยกเลิกการเชื่อมบัญชีแล้ว",
   "coach-missing": "กรุณากรอกชื่อผู้สอน",
   "coach-not-found": "ไม่พบผู้สอนคนนี้",
+  "coach-prefix-invalid": "คำนำหน้ารหัสต้องเป็นตัวอักษรอังกฤษหรือตัวเลข 2–10 ตัว",
+  "coach-prefix-saved": "บันทึกคำนำหน้าแล้ว รหัสผู้สอนทุกคนเปลี่ยนตามแล้ว",
   "coach-save-failed": "บันทึกผู้สอนไม่สำเร็จ",
   "coach-saved": "บันทึกผู้สอนแล้ว",
+  "coach-type-created": "เพิ่มประเภทผู้สอนแล้ว",
+  "coach-type-deleted": "ลบประเภทผู้สอนแล้ว",
+  "coach-type-in-use": "ลบประเภทนี้ไม่ได้ เพราะมีผู้สอนใช้อยู่ (นับผู้สอนที่เก็บถาวรด้วย)",
+  "coach-type-letters-invalid": "ตัวอักษรของประเภทต้องเป็นตัวอักษรอังกฤษ 1–5 ตัว",
+  "coach-type-name-invalid": "ชื่อประเภทต้องมี 1–80 ตัวอักษร",
+  "coach-type-not-found": "ไม่พบประเภทผู้สอนนี้ อาจถูกลบไปแล้ว",
+  "coach-type-saved": "บันทึกประเภทผู้สอนแล้ว",
+  "coach-type-taken": "ตัวอักษรนี้มีประเภทอื่นใช้แล้ว ใช้ตัวอักษรอื่น",
   "credits-adjust-failed": "ปรับเครดิตไม่สำเร็จ",
   "day-close-failed": "งดเรียนไม่สำเร็จ",
   "generate-nothing-new": "รอบในช่วงนี้มีอยู่แล้วทั้งหมด ไม่ได้สร้างรอบใหม่",
@@ -182,6 +198,8 @@ const statusMessages: Record<string, string> = {
 const conflictWords: Record<string, string> = { coach: "ผู้สอน", venue: "สถานที่" };
 
 function statusText(status: string, notBookableYet: string) {
+  // จัดให้เรียน / นำออกจากคิว in the class panel (answerWait).
+  if (status.startsWith("wait-")) return waitResult(status.slice(5)).text;
   if (status === "slot-created") return `${statusMessages[status]}${notBookableYet}`;
   if (statusMessages[status]) return statusMessages[status];
   const [key, ...rest] = status.split(":");
@@ -197,6 +215,10 @@ function statusText(status: string, notBookableYet: string) {
       return value || null;
     case "rpc":
       return rpcErrorMessage(value);
+    case "coach-created-code":
+      return `เพิ่มผู้สอนแล้ว แต่ยังไม่ได้รหัส: ${coachCodeProblem(value)}`;
+    case "coach-saved-code":
+      return `บันทึกข้อมูลผู้สอนแล้ว แต่รหัสยังไม่เปลี่ยน: ${coachCodeProblem(value)}`;
     case "credits-adjusted": {
       const [delta, remaining] = rest.map(Number);
       return `${delta > 0 ? `เติมเครดิต ${delta}` : `หักเครดิต ${Math.abs(delta)}`} ครั้งแล้ว แพ็กเกจนั้นเหลือ ${remaining} ครั้ง สมาชิกได้รับแจ้งเตือนในแอป`;
@@ -215,12 +237,13 @@ function statusText(status: string, notBookableYet: string) {
 }
 
 function bannerTone(status: string): BannerTone {
+  if (status.startsWith("wait-")) return waitResult(status.slice(5)).done ? "success" : "error";
   const key = status.split(":")[0];
   // "program-missing", "slot-missing"…: a required field was empty.
   if (key.endsWith("-missing")) return "error";
   if (["day-closed", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn"].includes(key)) return "success";
-  if (["slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
-  if (["day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
+  if (["coach-created-code", "slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
+  if (["coach-saved-code", "coach-type-in-use", "day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
   return toneForStatus(status);
 }
 
@@ -297,10 +320,12 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let hours = new Map<string, { hours: number; rounds: number }>();
   let staffNames = new Map<string, StaffName>();
   let logins: LoginOption[] = [];
+  let coachCodeBook: CoachCodeBook | null = null;
   let acks: number | null = null;
   let coachRequests: CoachRequestRow[] = [];
   let projectSessions: ProjectSession[] = [];
   let scheduleStatus: Hh69ScheduleStatus[] = [];
+  let waiting: WaitQueue[] = [];
   // "สร้างรอบเรียน" is for a club course, or for a sign-up project (?for=project): then with its learners.
   let projects: { id: string; title: string }[] = [];
   let classProject: Hh69ClassProject | null = null;
@@ -312,7 +337,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let daySlots: AdminLessonSlot[] = [];
   // ?class=<id> on the calendar: the panel of one project class.
   const classId = tab === "calendar" && !query.slot && isUuid(params.class) ? params.class : "";
-  let classPanel: { item: Hh69ClassDetail; members: Map<string, Hh69ApplicantMember> | null } | null = null;
+  let classPanel: { checkinMinutes?: number; coachCode?: string; item: Hh69ClassDetail; learners?: Map<string, ClassLearner>; members: Map<string, Hh69ApplicantMember> | null } | null = null;
   const forProject = tab === "create" && params.for === "project";
 
   if (bypass) {
@@ -364,6 +389,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
       pendingEnrollments: sample.enrollments.filter((row) => row.status === "pending_payment").map((row) => ({ ...row, member_name: "สมชาย ใจงาม (ชาย)" })),
     };
     hours = coachHours(slots);
+    coachCodeBook = sampleCoachCodeBook(sample.coaches.map((coach) => coach.id));
     projectSessions = sampleProjectSessions(today);
     if (classId === SAMPLE_PROJECT_SESSION_ID) classPanel = sampleClassPanel(today);
     scheduleStatus = [{ cohort_id: HH69_SAMPLE_COHORT_ID, learners: 30, title: "โครงการกอล์ฟตัวอย่าง", unseated: 30, without_member: 27 }];
@@ -401,7 +427,10 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
 
     if (tab === "calendar") {
       // Coach leave / swap requests (migration 20261126090000): the queue above the calendar.
+      // Everyone waiting for a project class or group: counts on the calendar, the notice above it and the class panel.
+      const waitsLoad = hh69LoadWaits(supabase.schema("hh69"), { clubId });
       const requestsLoad = base.v2 ? loadCoachRequests(supabase, clubId, today) : Promise.resolve({ error: null, requests: [] as CoachRequestRow[] });
+      let projectRows: ProjectSessionRow[] = [];
       if (query.view === "list") {
         const list = await loadSlotList(supabase, clubId, base.v2, LIST_PAST_DAYS, LIST_LIMIT);
         calendarSlots = list.slots;
@@ -416,14 +445,18 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         ]);
         scheduleStatus = statusResult.data;
         if (!hh69SchemaMissing(statusResult.error)) issues.push({ error: statusResult.error, label: "โครงการที่ยังไม่จัดตาราง" });
-        projectSessions = projectResult.data.map((row) => toProjectSession(row));
+        projectRows = projectResult.data;
         // Without the sign-up schema there are no project classes to show.
         if (!hh69SchemaMissing(projectResult.error)) issues.push({ error: projectResult.error, label: "คาบเรียนของโครงการรับสมัคร" });
         calendarSlots = loaded.slots;
         closures = closureResult.closures;
         issues.push({ error: loaded.error, label: "รอบเรียน" }, { error: closureResult.error, label: "วันงดเรียน" });
       }
-      const requestResult = await requestsLoad;
+      const [requestResult, waitRows, learners] = await Promise.all([requestsLoad, waitsLoad, loadClassLearners(supabase.schema("hh69"), projectRows.map((row) => row.id))]);
+      waiting = waitQueues(waitRows.data, requestTime());
+      if (!hh69SchemaMissing(waitRows.error)) issues.push({ error: waitRows.error, label: "คิวรอของโครงการ" });
+      const waitingFor = new Map(waiting.map((queue) => [queue.targetId, queue.people.length]));
+      projectSessions = projectRows.map((row) => toProjectSession({ ...row, waiting: waitingFor.get(row.id) }, { numberOf: (seat) => lessonNumber(learners.get(seat)) }));
       coachRequests = requestResult.requests;
       issues.push({ error: requestResult.error, label: "คำขอลา / สลับรอบของผู้สอน" });
 
@@ -431,9 +464,14 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         const db = supabase.schema("hh69");
         const found = await hh69LoadClass(db, clubId, classId);
         if (found.data) {
-          const matched = await hh69LoadApplicantMembers(db, found.data.cohort_id);
+          const [matched, minutes, codes, learners] = await Promise.all([
+            hh69LoadApplicantMembers(db, found.data.cohort_id),
+            loadCheckinMinutes(db, [found.data.cohort_id]),
+            found.data.coach_id ? loadCoachCodes(supabase, clubId) : new Map<string, string>(),
+            loadClassLearners(db, [found.data.id]),
+          ]);
           if (matched.error) logDbError("admin.lessons class members", matched.error);
-          classPanel = { item: found.data, members: matched.error ? null : matched.data };
+          classPanel = { checkinMinutes: minutes.get(found.data.cohort_id), coachCode: codes.get(found.data.coach_id ?? ""), item: found.data, learners, members: matched.error ? null : matched.data };
         } else issues.push({ error: found.error, label: "รายชื่อในคาบ" });
       }
 
@@ -462,14 +500,17 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
 
     if (tab === "coaches" && base.v2) {
       const month = monthRange(today);
-      const [monthSlots, names, memberLogins] = await Promise.all([
+      const [monthSlots, names, memberLogins, codeBook] = await Promise.all([
         loadSlotsBetween(supabase, clubId, `${today.slice(0, 7)}-01`, month.lastOfMonth, true),
         loadStaffNames(supabase, clubId),
         loadMemberLogins(supabase, clubId),
+        loadCoachCodeBook(supabase, clubId),
       ]);
       hours = coachHours(monthSlots.slots);
       staffNames = names.names;
       logins = memberLogins.logins;
+      coachCodeBook = codeBook.book;
+      issues.push({ error: codeBook.error, label: "รหัสผู้สอน" });
       if (memberLogins.error) logDbError("admin.lessons member logins", memberLogins.error);
       issues.push({ error: monthSlots.error, label: "ชั่วโมงสอน" });
       if (names.error) logDbError("admin.lessons staff names", names.error);
@@ -614,6 +655,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         {tab === "calendar" ? (
           <div className="mt-6 grid gap-4">
             <Hh69ScheduleNotice rows={scheduleStatus} />
+            <Hh69WaitNotice rows={waitNotices(waiting)} />
             {/* Not while a club round is open: its form may hold changes that are not saved yet. */}
             {bypass || panel ? null : <Hh69AdminAutoRefresh seconds={15} updatedLabel={updatedLabel} />}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
@@ -685,11 +727,15 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
             {classPanel ? (
               <LessonsAdminDrawer closeHref={calendarReturnTo} title={`ผู้เรียนในคาบ ${classPanel.item.title}`}>
                 <Hh69ClassPanel
+                  checkinMinutes={classPanel.checkinMinutes}
                   closeHref={calendarReturnTo}
+                  coachCode={classPanel.coachCode}
                   disabled={bypass}
                   item={classPanel.item}
+                  learners={classPanel.learners}
                   members={classPanel.members}
                   nowMs={requestTime()}
+                  queue={waiting.find((queue) => queue.targetId === classId)}
                   returnTo={lessonsAdminHref({ ...query, bypass, extra: { class: classPanel.item.id } })}
                 />
               </LessonsAdminDrawer>
@@ -796,6 +842,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
           <LessonsAdminCoaches
             {...drawer}
             bypass={bypass}
+            codeBook={coachCodeBook}
             coaches={base.coaches}
             hours={hours}
             logins={logins}

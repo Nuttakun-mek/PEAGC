@@ -323,6 +323,7 @@ test("staff keep their menu on the instructor's page; a tick there counts on the
     return Number(text?.match(/เรียนแล้ว (\d+)/)?.[1]);
   };
   const before = await attended();
+  await expect(student.getByRole("link", { name: /^กลับหน้า(ผู้สอน|เจ้าหน้าที่)/ })).toHaveCount(0); // an ordinary member has nowhere else to go
 
   // The instructor: no staff menu, their own class marked, one tap.
   const pro = await (await browser.newContext()).newPage();

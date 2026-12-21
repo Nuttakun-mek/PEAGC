@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonSecondary, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { UNSET, formatThaiDateLong, formatThaiDateShort, orUnset } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
-import { type ProjectSession, isFullClass, shortCoach, withProjects } from "@/lib/lessons/project-sessions";
+import { type ProjectSession, groupNumber, isFullClass, learnerText, projectNote, shortCoach, waitingNote, withProjects } from "@/lib/lessons/project-sessions";
 import {
   type AdminLessonProgram,
   type AdminLessonSlot,
@@ -77,6 +77,8 @@ export type CalendarProps = {
   /** rounds with a pending coach leave / swap request or without a coach after a leave */
   coachFlags?: Record<string, CoachFlag>;
   coaches: LessonCoach[];
+  /** another page showing this calendar (the instructor's): its own addresses, without the list view */
+  links?: { class: (id: string) => string; to: (patch: Partial<CalendarQuery>) => string };
   programs: AdminLessonProgram[];
   /** classes of the sign-up projects in the same weeks; each opens its own panel */
   projectSessions?: ProjectSession[];
@@ -89,16 +91,18 @@ export type CalendarProps = {
   venues: LessonVenue[];
 };
 
-function href(props: Pick<CalendarProps, "bypass" | "query">, patch: Partial<CalendarQuery>) {
+function href(props: Pick<CalendarProps, "bypass" | "links" | "query">, patch: Partial<CalendarQuery>) {
+  if (props.links) return props.links.to(patch);
   return lessonsAdminHref({ ...props.query, slot: "", ...patch, bypass: props.bypass });
 }
 
 /** ?class=<id>: the panel of a project class, on the same calendar. */
-function classHref(props: Pick<CalendarProps, "bypass" | "query">, id: string) {
+function classHref(props: Pick<CalendarProps, "bypass" | "links" | "query">, id: string) {
+  if (props.links) return props.links.class(id);
   return lessonsAdminHref({ ...props.query, bypass: props.bypass, extra: { class: id }, slot: "" });
 }
 
-const learnersText = (session: ProjectSession) => session.learners.join(", ") || (session.taken ? `${session.taken} คน` : "ยังไม่มีผู้เรียน");
+const learnersText = (session: ProjectSession) => session.learners.map(learnerText).join(", ") || (session.taken ? `${session.taken} คน` : "ยังไม่มีผู้เรียน");
 
 /** Coach line of a round: "ต้องหาผู้สอนแทน" (danger) after an approved leave, or the coach + a pending request. */
 function CoachLine({ flag, name }: { flag: CoachFlag | undefined; name: string | null | undefined }) {
@@ -225,13 +229,6 @@ function projectLook(session: ProjectSession) {
   return isFullClass(session) ? { card: "border-success/60 bg-success-bg", text: "text-success" } : { card: "border-brand-600/60 bg-brand-50", text: "text-brand-600" };
 }
 
-/** "5/10 · ว่าง 1": the class of the course, and the places left while it is not full. */
-function projectNote(session: ProjectSession) {
-  if (session.cancelled) return "";
-  const free = session.capacity - session.taken;
-  return [session.number ?? session.kindLabel, free > 0 ? `ว่าง ${free}` : ""].filter(Boolean).join(" · ");
-}
-
 /** A round in the time grid: as tall as it lasts, beside the rounds it overlaps. */
 function GridSlot({ placed, props, scale }: { placed: PlacedSlot<AdminLessonSlot & { fill: SlotFill }>; props: CalendarProps; scale: Scale }) {
   const { slot } = placed;
@@ -261,7 +258,17 @@ function GridSlot({ placed, props, scale }: { placed: PlacedSlot<AdminLessonSlot
   );
 }
 
-/** A project class in the time grid: when, which class of the course, one line per learner. */
+/** The name gives way in a narrow cell, the number stays. */
+function LearnerLine({ learner }: { learner: ProjectSession["learners"][number] }) {
+  return (
+    <span className="flex min-w-0 gap-1 font-medium text-ink">
+      <span className="truncate">{learner.name}</span>
+      {learner.number ? <span className="shrink-0 tabular-nums">{learner.number}</span> : null}
+    </span>
+  );
+}
+
+/** A project class in the time grid: when, then one line per learner with the class they are at. */
 function GridProject({ placed, props, scale }: { placed: PlacedSlot<ProjectSession>; props: CalendarProps; scale: Scale }) {
   const { slot } = placed;
   const look = projectLook(slot);
@@ -280,9 +287,7 @@ function GridProject({ placed, props, scale }: { placed: PlacedSlot<ProjectSessi
       </span>
       {slot.learners.length ? (
         slot.learners.map((learner, index) => (
-          <span className="block truncate font-medium text-ink" key={`${learner}-${index}`}>
-            {learner}
-          </span>
+          <LearnerLine key={`${learner.name}-${index}`} learner={learner} />
         ))
       ) : (
         <span className="block truncate text-ink-subtle">{learnersText(slot)}</span>
@@ -310,7 +315,7 @@ function ProjectCard({ props, session }: { props: CalendarProps; session: Projec
 }
 
 function projectLabel(session: ProjectSession) {
-  return `${session.kindLabel}${session.number ? ` ครั้งที่ ${session.number}` : ""} ${session.title} ${formatTimeRange(session.start_time, session.end_time)} ${session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน`} ${session.learners.join(", ")} ผู้สอน ${orUnset(session.coach, "ไม่ระบุ")}`;
+  return `${session.kindLabel}${groupNumber(session) ? ` ครั้งที่ ${session.number}` : ""} ${session.title} ${formatTimeRange(session.start_time, session.end_time)} ${session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน${session.waiting ? ` รอคิว ${session.waiting} คน` : ""}`} ${session.learners.map(learnerText).join(", ")} ผู้สอน ${orUnset(session.coach, "ไม่ระบุ")}`;
 }
 
 /**
@@ -471,9 +476,12 @@ function MonthView({ props }: { props: CalendarProps }) {
               <ul className="mt-1 grid gap-1">
                 {classes.map((session) => (
                   <li key={session.id}>
-                    <Link aria-label={projectLabel(session)} className={`flex items-center gap-1.5 truncate rounded border border-dashed ${projectLook(session).card} px-1 py-0.5 text-xs text-ink`} href={classHref(props, session.id)} scroll={false}>
-                      <span className="tabular-nums">{session.start_time}</span>
-                      <span className="truncate">{learnersText(session)}</span>
+                    <Link aria-label={projectLabel(session)} className={`block rounded border border-dashed ${projectLook(session).card} px-1 py-0.5 text-xs leading-4 text-ink`} href={classHref(props, session.id)} scroll={false}>
+                      <span className="flex justify-between gap-1">
+                        <span className="tabular-nums">{session.start_time}</span>
+                        {waitingNote(session) ? <span className="shrink-0 font-medium">{waitingNote(session)}</span> : null}
+                      </span>
+                      {session.learners.length ? session.learners.map((learner, index) => <LearnerLine key={`${learner.name}-${index}`} learner={learner} />) : <span className="block truncate text-ink-subtle">{learnersText(session)}</span>}
                     </Link>
                   </li>
                 ))}
@@ -539,12 +547,12 @@ export function LessonsAdminCalendar(props: CalendarProps & { returnTo: string }
         </div>
       ) : null}
       {query.view === "month" ? <MonthView props={props} /> : query.view === "week" ? <WeekView props={props} returnTo={props.returnTo} /> : null}
-      {query.view !== "list" ? <FillLegend projects={[...new Set((props.projectSessions ?? []).map((session) => session.title))]} /> : null}
+      {query.view !== "list" ? <FillLegend rounds={!props.links || props.slots.length > 0} projects={[...new Set((props.projectSessions ?? []).map((session) => session.title))]} /> : null}
     </div>
   );
 }
 
-function FillLegend({ projects }: { projects: string[] }) {
+function FillLegend({ projects, rounds }: { projects: string[]; /** the club's own rounds have these colours */ rounds: boolean }) {
   const items: Array<{ label: string; tone: StatusTone }> = [
     { label: "ยังมีที่ว่าง", tone: "info" },
     { label: "ใกล้เต็ม / เต็ม (80% ขึ้นไป)", tone: "warning" },
@@ -552,7 +560,7 @@ function FillLegend({ projects }: { projects: string[] }) {
   ];
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-muted" aria-label="ความหมายของสี">
-      {items.map((item) => (
+      {(rounds ? items : []).map((item) => (
         <li className="flex items-center gap-1.5" key={item.label}>
           <span aria-hidden="true" className={`size-2.5 rounded-full ${toneBar[item.tone]}`} />
           {item.label}
@@ -584,8 +592,8 @@ function CalendarToolbar({ props }: { props: CalendarProps }) {
   ].filter((filter) => filter.options.length > 1 || filter.value);
   return (
     <div className="flex flex-col gap-2 md:flex-row md:flex-wrap md:items-center md:justify-between">
-      <nav aria-label="มุมมองปฏิทิน" className="grid grid-cols-3 rounded-lg border border-line bg-white p-0.5 md:flex">
-        {(["week", "month", "list"] as const).map((view) => (
+      <nav aria-label="มุมมองปฏิทิน" className="grid auto-cols-fr grid-flow-col rounded-lg border border-line bg-white p-0.5 md:flex">
+        {(props.links ? (["week", "month"] as const) : (["week", "month", "list"] as const)).map((view) => (
           <Link
             aria-current={query.view === view ? "page" : undefined}
             className={`inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-semibold transition ${query.view === view ? "bg-brand-600 text-white" : "text-ink-muted hover:text-brand-600"}`}

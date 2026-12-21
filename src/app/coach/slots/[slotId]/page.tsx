@@ -145,7 +145,7 @@ export default async function CoachSlotPage({ params, searchParams }: PageProps)
     return (
       <main className="min-h-screen bg-canvas px-4 pb-10 pt-5 text-ink sm:px-6">
         <div className="mx-auto grid w-full max-w-3xl gap-5">
-          <CoachHeader hasMemberRow={portal.hasMemberRow} isBypass={demo} isStaff={portal.isStaff} name={portal.displayName} />
+          <CoachHeader code={portal.coach ? portal.codes.get(portal.coach.id) : undefined} hasMemberRow={portal.hasMemberRow} isBypass={demo} isStaff={portal.isStaff} name={portal.displayName} />
           {portal.problem ? (
             <StatusBanner title={coachProblemText[portal.problem].title} tone="info">
               {coachProblemText[portal.problem].body}
@@ -182,7 +182,7 @@ export default async function CoachSlotPage({ params, searchParams }: PageProps)
   return (
     <main className="min-h-screen bg-canvas px-4 pb-10 pt-5 text-ink sm:px-6">
       <div className="mx-auto grid w-full max-w-3xl gap-5">
-        <CoachHeader hasMemberRow={portal.hasMemberRow} isBypass={demo} isStaff={portal.isStaff} name={portal.displayName} />
+        <CoachHeader code={portal.coach ? portal.codes.get(portal.coach.id) : undefined} hasMemberRow={portal.hasMemberRow} isBypass={demo} isStaff={portal.isStaff} name={portal.displayName} />
         <span className="sr-only" id="coach-content" tabIndex={-1} />
         <Link className="inline-flex h-11 w-fit items-center gap-1.5 text-base font-semibold text-brand-600 hover:underline" href={`/coach${backQuery}`}>
           <ArrowLeft className="size-4" aria-hidden="true" />

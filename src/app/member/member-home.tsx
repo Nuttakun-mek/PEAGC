@@ -1,8 +1,10 @@
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { Check, ListTodo, LogOut, MapPin, ShieldAlert, UserPlus, UsersRound } from "lucide-react";
+import { ArrowLeft, Check, ListTodo, LogOut, MapPin, ShieldAlert, UserPlus, UsersRound } from "lucide-react";
 
 import { signOut } from "@/app/actions/auth";
+import { staffHomeFor } from "@/lib/auth/roles";
+import { getSessionRoles } from "@/lib/auth/session";
 import { AuthCard } from "@/components/auth-card";
 import { CLUB_NAME, ClubCrest } from "@/components/brand";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
@@ -11,8 +13,10 @@ import { EventsRegistrationExtras } from "@/components/events-member-registratio
 import { EventsMemberScoreCards } from "@/components/events-member-score-cards";
 import { MemberProjectLessons } from "@/components/member-project-lessons";
 import type { MemberHomeData } from "@/lib/members/member-home";
+import { withBoards } from "@/lib/hh69/class-board";
 import { loadMyProjects, sampleMyProjects } from "@/lib/hh69/my-projects";
 import { myProjects as myProjectsOf } from "@/lib/hh69/project-flow";
+import type { ClassBoard } from "@/lib/hh69/self-service";
 import { LessonsMemberSummary } from "@/components/lessons-member-summary";
 import { MembershipMemberCard } from "@/components/membership-member-card";
 import { MemberSection, memberCard } from "@/components/member-section";
@@ -63,6 +67,17 @@ import {
   uploadEventPaymentProof,
 } from "@/app/member/actions";
 
+/** An instructor or a staff member on their own member page: the way back to where they work. */
+function WorkLink({ href }: { href: string | null }) {
+  if (!href) return null;
+  return (
+    <Link className={`${buttonClass("secondary", "md")} w-full sm:w-fit`} href={href}>
+      <ArrowLeft aria-hidden="true" className="size-4" />
+      {href === "/coach" ? "กลับหน้าผู้สอน" : "กลับหน้าเจ้าหน้าที่"}
+    </Link>
+  );
+}
+
 /** Always at the top of the page, next to the member's name: icon only on phones. */
 function SignOutButton({ className }: { className: string }) {
   return (
@@ -77,7 +92,8 @@ function SignOutButton({ className }: { className: string }) {
 
 /** Staff looking at this page as a member (/admin/members/<id>/view): nothing on it can be used. */
 export type MemberHomeViewer = {
-  data: MemberHomeData;
+  /** boards: missing before migration 20261222090000 */
+  data: MemberHomeData & { boards?: ClassBoard[] };
   memberId: string;
   /** staff role may read payment records */
   payments: boolean;
@@ -479,6 +495,8 @@ export async function MemberHome({
       ? await getClubModules(supabase, currentMember.club_id)
       : { ...defaultModuleState };
   const nothingOpen = !Object.values(modules).some(Boolean);
+  // Not in the preview, nor when staff look at someone else's page.
+  const workHref = access.isBypass || viewer || !access.userId ? null : staffHomeFor((await getSessionRoles(access.userId)).map((role) => role.role_key));
 
   if (!currentMember && !access.isBypass) {
     return (
@@ -490,6 +508,9 @@ export async function MemberHome({
           <EditIcon className="size-4" aria-hidden="true" />
           กรอกข้อมูลสมาชิก
         </Link>
+        <div className="mt-3 grid empty:hidden">
+          <WorkLink href={workHref} />
+        </div>
         <form action={signOut} className="mt-3">
           <button className={`${buttonClass("secondary", "lg")} w-full`} type="submit">
             <LogOut className="size-4" aria-hidden="true" /> ออกจากระบบ
@@ -581,7 +602,7 @@ export async function MemberHome({
           .limit(8)
       : { data: access.isBypass ? sampleMemberNotifications(bangkokDate()) : [] },
     // Seats from a sign-up project are already theirs, so they show even while booking is closed.
-    viewer ? myProjectsOf(viewer.data.projects, requestTime()) : supabase && memberId && isActive ? loadMyProjects(supabase) : access.isBypass ? sampleMyProjects(requestTime()) : [],
+    viewer ? withBoards(myProjectsOf(viewer.data.projects, requestTime()), viewer.data.boards) : supabase && memberId && isActive ? loadMyProjects(supabase) : access.isBypass ? sampleMyProjects(requestTime()) : [],
   ]);
 
   const visibleOpenEvents =
@@ -846,6 +867,7 @@ export async function MemberHome({
               </div>
             </header>
             <span className="sr-only" id="member-content" tabIndex={-1} />
+            <WorkLink href={workHref} />
 
             {params.status && statusMessages[params.status] ? (
               <StatusBanner floating tone={toneForStatus(params.status)}>
@@ -858,7 +880,7 @@ export async function MemberHome({
               <StatusBanner tone="warning">โหมดทดลอง ข้อมูลในหน้านี้เป็นตัวอย่าง</StatusBanner>
             ) : null}
 
-            <MemberProjectLessons projects={myProjects} />
+            <MemberProjectLessons bypass={access.isBypass} projects={myProjects} />
 
             {nothingOpen && !myProjects.length ? (
               <div className={memberCard}>

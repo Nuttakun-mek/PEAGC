@@ -5,7 +5,7 @@ import type { Hh69SeatStatus } from "./session-plan";
 export type DayViewer = "coach" | "staff" | "student";
 
 /** Staff and instructors get all of it; a learner gets it for their own seat and an empty object for the rest. */
-export type DaySeat = { booking_id?: string; id?: string; learner?: string; mine?: boolean; status?: Hh69SeatStatus };
+export type DaySeat = { booking_id?: string; id?: string; learner?: string; mine?: boolean; /** "5/10": which class of the course it is for this learner */ number?: string | null; status?: Hh69SeatStatus };
 
 export type DayClass = {
   capacity: number;
@@ -63,7 +63,7 @@ export function sampleDay(day: string, viewer: DayViewer): DayClass[] {
     seats: learners.map((learner, seat) => {
       const mine = id === "sample-1" && seat === 0;
       if (viewer === "student") return mine ? { learner, mine, status: "booked" } : {};
-      return { booking_id: `${id}-${seat}`, id: `${id}-${seat}`, learner, status: "booked" };
+      return { booking_id: `${id}-${seat}`, id: `${id}-${seat}`, learner, number: `${index + 4 - seat}/10`, status: "booked" };
     }),
     session_index: index,
     starts_at: `${day}T${from}:00+07:00`,

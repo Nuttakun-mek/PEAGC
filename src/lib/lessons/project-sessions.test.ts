@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isFullClass, mondayOf, shortCoach, toProjectSession, withProjects } from "./project-sessions";
+import { isFullClass, learnerText, mondayOf, projectNote, shortCoach, toProjectSession, withProjects } from "./project-sessions";
 
 const row = {
   capacity: 2,
@@ -35,8 +35,8 @@ describe("project sessions in the lesson calendar", () => {
 
   it("names the people still in the class: first name (nickname), the first name alone without one", () => {
     const seat = (first_name: string, nickname: string | null, status = "booked") => ({ bookings: { first_name, nickname }, status });
-    expect(toProjectSession({ ...row, seats: [seat("สมชาย", "ชาย"), seat("กมล", null), seat("วิภา", "ภา", "cancelled")] }).learners).toEqual(["กมล", "สมชาย (ชาย)"]);
-    expect(toProjectSession({ ...row, seats: [seat("จีรศักดิ์", "-"), seat("นภชสร", " - ")] }).learners).toEqual(["จีรศักดิ์", "นภชสร"]);
+    expect(toProjectSession({ ...row, seats: [seat("สมชาย", "ชาย"), seat("กมล", null), seat("วิภา", "ภา", "cancelled")] }).learners.map(learnerText)).toEqual(["กมล", "สมชาย (ชาย)"]);
+    expect(toProjectSession({ ...row, seats: [seat("จีรศักดิ์", "-"), seat("นภชสร", " - ")] }).learners.map(learnerText)).toEqual(["จีรศักดิ์", "นภชสร"]);
     expect(toProjectSession(row).learners).toEqual([]); // names not loaded
   });
 
@@ -46,9 +46,26 @@ describe("project sessions in the lesson calendar", () => {
     expect(toProjectSession({ ...row, cohorts, kind: "makeup", session_index: null }).number).toBeNull();
   });
 
+  it("puts each learner's own number behind the name and drops the group's", () => {
+    const cohorts = { session_count: 10, title: "กอล์ฟคนละครึ่ง รุ่น 1" };
+    const seats = [
+      { bookings: { first_name: "สมชาย", nickname: "นุ่น" }, id: "a", status: "booked" },
+      { bookings: { first_name: "กมล", nickname: null }, id: "b", status: "booked" },
+    ];
+    const session = toProjectSession({ ...row, capacity: 3, cohorts, seats, session_index: 5 }, { numberOf: (seat) => (seat === "a" ? "5/10" : "4/10") });
+    expect(session.learners.map(learnerText)).toEqual(["กมล 4/10", "สมชาย (นุ่น) 5/10"]);
+    expect(projectNote(session)).toBe("ว่าง 1");
+  });
+
   it("is full when every place is taken, never when cancelled", () => {
     const full = toProjectSession(row);
     expect([isFullClass(full), isFullClass({ ...full, taken: 1 }), isFullClass({ ...full, cancelled: true })]).toEqual([true, false, false]);
+  });
+
+  it("notes the class number, then places left and people waiting", () => {
+    const cohorts = { session_count: 10, title: "กอล์ฟคนละครึ่ง รุ่น 1" };
+    const note = (patch: object) => projectNote(toProjectSession({ ...row, cohorts, session_index: 5, ...patch }));
+    expect([note({}), note({ waiting: 2 }), note({ capacity: 3 }), note({ status: "cancelled", waiting: 2 })]).toEqual(["5/10", "5/10 · รอ 2", "5/10 · ว่าง 1", ""]);
   });
 
   it("shortens an instructor's name to what fits in a cell", () => {

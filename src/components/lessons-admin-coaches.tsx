@@ -13,13 +13,16 @@ import type { LoginOption, StaffName } from "@/app/admin/lessons/data";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreateDrawer } from "@/components/create-drawer";
 import { EditRow } from "@/components/edit-row";
+import { LessonsAdminCoachCodes } from "@/components/lessons-admin-coach-codes";
 import { Required, UnitInput, cardFlat, sectionTitle } from "@/components/lessons-admin-fields";
+import { LessonsCoachCodeFields } from "@/components/lessons-coach-code-fields";
 import { MoreSettings } from "@/components/ui/more-settings";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonDanger, buttonPrimary, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { formatPhone, orUnset, phoneHref } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { formatHours } from "@/lib/lessons/admin";
+import type { CoachCodeBook, CoachCodeRow } from "@/lib/lessons/coach-code";
 import { lessonCoachStatusLabels, lessonVenueStatusLabels } from "@/lib/lessons/labels";
 import type { LessonCoach, LessonVenue } from "@/lib/lessons/types";
 
@@ -28,6 +31,8 @@ import type { LessonCoach, LessonVenue } from "@/lib/lessons/types";
 
 type CoachesProps = {
   bypass: boolean;
+  /** instructor codes; null before the migration: nothing about codes is shown */
+  codeBook: CoachCodeBook | null;
   coaches: LessonCoach[];
   /** the status shown on the page is an error (keeps a submitted add panel or edit row open) */
   failed: boolean;
@@ -42,7 +47,7 @@ type CoachesProps = {
   version: number;
 };
 
-function CoachForm({ coach, disabled }: { coach?: LessonCoach; disabled: boolean }) {
+function CoachForm({ code, codeBook, coach, disabled }: { code?: CoachCodeRow; codeBook: CoachCodeBook | null; coach?: LessonCoach; disabled: boolean }) {
   const SaveIcon = appIcons.save;
   return (
     <form action={saveLessonCoach} className="@container grid gap-4">
@@ -61,6 +66,15 @@ function CoachForm({ coach, disabled }: { coach?: LessonCoach; disabled: boolean
           <input className={fieldInput} defaultValue={coach?.phone ?? ""} disabled={disabled} inputMode="tel" name="phone" placeholder="08x-xxx-xxxx" type="tel" />
         </label>
       </div>
+      {codeBook ? (
+        <LessonsCoachCodeFields
+          book={codeBook}
+          coachId={coach?.id}
+          disabled={disabled}
+          key={`${code?.type_id}-${code?.code_no}`}
+          saved={{ no: code?.code_no ?? null, typeId: code?.type_id ?? null }}
+        />
+      ) : null}
       <MoreSettings hint="สถานะ ประวัติย่อ">
         <label className="block">
           <span className={fieldLabel}>สถานะ</span>
@@ -174,6 +188,8 @@ export function LessonsAdminCoaches(props: CoachesProps) {
     );
   }
 
+  const codes = new Map(props.codeBook?.rows.map((row) => [row.coach_id, row]));
+
   return (
     <>
       <section className={`mt-6 scroll-mt-24 ${cardFlat}`} id="coaches">
@@ -182,8 +198,8 @@ export function LessonsAdminCoaches(props: CoachesProps) {
             <h2 className={sectionTitle}>ผู้สอน {props.coaches.length} คน</h2>
             <p className="mt-1 text-sm text-ink-muted">ชั่วโมงสอน{props.monthLabel}</p>
           </div>
-          <CreateDrawer failed={props.failed} hint="ชื่อ ชื่อเล่น เบอร์โทร" label="เพิ่มผู้สอน" title="เพิ่มผู้สอน" version={props.version}>
-            <CoachForm disabled={props.bypass} />
+          <CreateDrawer failed={props.failed} hint={props.codeBook ? "ชื่อ ชื่อเล่น เบอร์โทร ประเภท" : "ชื่อ ชื่อเล่น เบอร์โทร"} label="เพิ่มผู้สอน" title="เพิ่มผู้สอน" version={props.version}>
+            <CoachForm codeBook={props.codeBook} disabled={props.bypass} />
           </CreateDrawer>
         </div>
         <datalist id={LOGIN_LIST_ID}>
@@ -200,6 +216,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
             {props.coaches.map((coach) => {
               const hours = props.hours.get(coach.id) ?? { hours: 0, rounds: 0 };
               const phone = phoneHref(coach.phone);
+              const code = codes.get(coach.id);
               return (
                 <EditRow
                   failed={props.failed}
@@ -213,6 +230,12 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                             {coach.full_name}
                             {coach.nickname ? <span className="font-normal text-ink-muted"> ({coach.nickname})</span> : null}
                           </p>
+                          {code ? (
+                            <StatusBadge className="tabular-nums" tone="info">
+                              <span className="sr-only">รหัสผู้สอน </span>
+                              {code.code}
+                            </StatusBadge>
+                          ) : null}
                           <StatusBadge tone={coach.status === "active" ? "success" : "neutral"}>{lessonCoachStatusLabels[coach.status] ?? coach.status}</StatusBadge>
                         </div>
                         <p className={`mt-0.5 text-sm ${coach.user_id || coach.status !== "active" ? "text-ink-muted" : "font-medium text-warning"}`}>
@@ -239,7 +262,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                 >
                   <div className="grid gap-3 border-t border-line bg-canvas/60 px-5 py-4">
                     <div className="rounded-lg border border-line bg-white p-4">
-                      <CoachForm coach={coach} disabled={props.bypass} />
+                      <CoachForm code={code} codeBook={props.codeBook} coach={coach} disabled={props.bypass} />
                     </div>
                     <CoachLogin coach={coach} disabled={props.bypass} staff={coach.user_id ? props.staffNames.get(coach.user_id) : undefined} />
                     {props.bypass ? null : (
@@ -261,6 +284,8 @@ export function LessonsAdminCoaches(props: CoachesProps) {
           <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีรายชื่อผู้สอน กด &quot;เพิ่มผู้สอน&quot; ด้านบน แล้วเลือกผู้สอนที่คอร์สหรือตอนสร้างรอบเรียน</p>
         )}
       </section>
+
+      {props.codeBook ? <LessonsAdminCoachCodes book={props.codeBook} disabled={props.bypass} listedCoachIds={props.coaches.map((coach) => coach.id)} /> : null}
 
       <section className={`mt-6 scroll-mt-24 ${cardFlat}`} id="venues">
         <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">

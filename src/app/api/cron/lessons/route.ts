@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { isAuthorizedCronRequest, runLessonCron } from "@/lib/lessons/cron";
+import { isAuthorizedCronRequest, runLessonCron, runProjectCron } from "@/lib/lessons/cron";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 
@@ -9,7 +9,7 @@ export const maxDuration = 60;
 /**
  * Daily lesson jobs (Vercel Cron, see vercel.json): expire waitlist offers, mark no-shows, expire
  * credits + warn before expiry, queue tomorrow's lesson reminders, and tomorrow's event reminders
- * (it already runs at 18:00 Bangkok, the evening before). Every step is idempotent and runs as
+ * (it already runs at 18:00 Bangkok, the evening before); then the queues of the project groups. Every step is idempotent and runs as
  * the service role (the RPCs treat a call without a user as the system).
  */
 export async function GET(request: Request) {
@@ -18,7 +18,9 @@ export async function GET(request: Request) {
   }
 
   const admin = createAdminClient();
-  const result = await runLessonCron((step) => admin.rpc(step));
+  const lessons = await runLessonCron((step) => admin.rpc(step));
+  const projects = await runProjectCron((step) => admin.schema("hh69").rpc(step));
+  const result = { ok: lessons.ok && projects.ok, steps: [...lessons.steps, ...projects.steps] };
 
   for (const step of result.steps) {
     if (!step.ok) {
@@ -27,7 +29,7 @@ export async function GET(request: Request) {
   }
 
   // Before the lessons v2 migration is applied every step fails with "function does not exist".
-  const schemaOutdated = result.steps
+  const schemaOutdated = lessons.steps
     .filter((step) => !step.skipped)
     .every((step) => !step.ok && classifyDbError({ code: step.code, message: step.error }) === "schema-outdated");
 

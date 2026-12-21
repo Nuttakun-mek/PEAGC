@@ -1,4 +1,4 @@
-import { ArrowLeft, CalendarDays } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, CalendarDays } from "lucide-react";
 import Link from "next/link";
 
 import { DayBoard, DayNav } from "@/components/hh69/day-board";
@@ -7,6 +7,8 @@ import { StatusBanner } from "@/components/status-banner";
 import { PageHeader } from "@/components/ui/page-header";
 import { buttonClass } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
+import { boardOpen, moveHref, sampleClassBoards } from "@/lib/hh69/class-board";
+import { loadMyClassBoards } from "@/lib/hh69/class-board-load";
 import { dayParam, sampleDay } from "@/lib/hh69/day-board";
 import { loadDay } from "@/lib/hh69/day-board-load";
 import { bangkokDate } from "@/lib/lessons/booking";
@@ -26,7 +28,10 @@ export default async function MemberClassesPage({ searchParams }: { searchParams
   const now = requestTime();
   const today = bangkokDate(now);
   const day = dayParam(params.date, today);
-  const { classes, failed } = access.isBypass ? { classes: sampleDay(day, "student"), failed: false } : await loadDay(await createClient(), day, "student");
+  const supabase = access.isBypass ? null : await createClient();
+  const [{ classes, failed }, { boards }] = supabase
+    ? await Promise.all([loadDay(supabase, day, "student"), loadMyClassBoards(supabase)])
+    : [{ classes: sampleDay(day, "student"), failed: false }, { boards: sampleClassBoards(now) }];
   const bypass = access.isBypass ? "bypass=member" : "";
 
   return (
@@ -34,10 +39,18 @@ export default async function MemberClassesPage({ searchParams }: { searchParams
       <div className="mx-auto grid w-full max-w-4xl gap-5">
         <PageHeader
           actions={
-            <Link className={buttonClass("secondary", "md")} href={`/member${bypass ? `?${bypass}` : ""}#project-lessons`}>
-              <ArrowLeft aria-hidden="true" className="size-4" />
-              คาบเรียนของฉัน
-            </Link>
+            <>
+              <Link className={buttonClass("secondary", "md")} href={`/member${bypass ? `?${bypass}` : ""}#project-lessons`}>
+                <ArrowLeft aria-hidden="true" className="size-4" />
+                คาบเรียนของฉัน
+              </Link>
+              {boards.some((board) => boardOpen(board.rules)) ? (
+                <Link className={buttonClass("secondary", "md")} href={moveHref({ bypass: access.isBypass })}>
+                  <ArrowRightLeft aria-hidden="true" className="size-4" />
+                  ย้ายหรือยกเลิกคาบเรียน
+                </Link>
+              ) : null}
+            </>
           }
           description="ดูว่าคาบไหนว่างหรือไม่ว่าง"
           title="ตารางเรียนรายวัน"

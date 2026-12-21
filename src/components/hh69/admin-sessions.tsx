@@ -69,6 +69,7 @@ function roundLabel(round: Hh69Round | undefined) {
  */
 export function Hh69AdminSessions({
   bookings,
+  checkinMinutes,
   coaches,
   cohortId,
   credits,
@@ -81,6 +82,8 @@ export function Hh69AdminSessions({
   week,
 }: {
   bookings: Hh69Booking[];
+  /** how long before a class check-in opens in this project (undefined: the usual time) */
+  checkinMinutes?: number;
   coaches: Hh69Coach[];
   cohortId: string;
   credits: Map<string, Hh69CreditRow>;
@@ -178,7 +181,7 @@ export function Hh69AdminSessions({
                 const live = hh69LiveSeats(session.seats);
                 const state = hh69SessionState(session, live.length);
                 const started = new Date(session.starts_at) <= now;
-                const canMark = session.status === "scheduled" && hh69CanMarkAttendance(session.starts_at, now);
+                const canMark = session.status === "scheduled" && hh69CanMarkAttendance(session.starts_at, now, checkinMinutes);
                 const takers = withCredit.filter((booking) => !live.some((seat) => seat.booking_id === booking.id));
                 return (
                   <li className="rounded-lg border border-line p-3" id={`session-${session.id}`} key={session.id}>

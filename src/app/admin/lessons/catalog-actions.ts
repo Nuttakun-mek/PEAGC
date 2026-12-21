@@ -4,13 +4,15 @@ import {
   getId,
   getNumberOrNull,
   getString,
+  type LessonsClient,
   redirectBack,
   requireLessonAdminClub,
   rpcFailureStatus,
 } from "@/app/admin/lessons/action-helpers";
 import { recordAudit } from "@/lib/audit";
 import { parseCreditDelta } from "@/lib/lessons/admin";
-import { failureStatus, logDbError } from "@/lib/supabase/errors";
+import { type SavedCode, coachCodeChanges, coachCodeFailure, parseCodeNo, parseCodePrefix, parseTypeLetters, parseTypeName } from "@/lib/lessons/coach-code";
+import { classifyDbError, failureStatus, logDbError } from "@/lib/supabase/errors";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { anyCorruptedText } from "@/lib/text-integrity";
 
@@ -23,6 +25,8 @@ const coachesTab = "/admin/lessons?tab=coaches";
 /** After a save the row is shown folded ("#…-row"); "#coach-<id>" would open its edit form again (EditRow). */
 const coachRow = (id: string) => `${coachesTab}#coach-${id}-row`;
 const venueRow = (id: string) => `${coachesTab}#venue-${id}-row`;
+/** The folded section "รูปแบบรหัสผู้สอน" (LessonsOpenHash unfolds it again after a save). */
+const codeFormat = `${coachesTab}#instructor-codes`;
 
 function intIn(value: number | null, min: number, max: number) {
   return value !== null && Number.isInteger(value) && value >= min && value <= max;
@@ -177,6 +181,8 @@ export async function saveLessonCoach(formData: FormData) {
       redirectBack(formData, failureStatus("coach-save-failed", error), back);
     }
     await recordAudit(supabase, { action: "lesson_coach.updated", actorUserId: userId, after: payload, before, clubId, entityId: coachId, entityType: "lesson_coaches", metadata: { source: "admin.lessons" } });
+    const problem = await saveCoachCode(supabase, { clubId, coachId, formData, saved: { no: before.code_no ?? null, typeId: before.type_id ?? null }, userId });
+    if (problem) redirectBack(formData, `coach-saved-code:${problem}`, back);
     redirectBack(formData, "coach-saved", coachRow(coachId));
   }
 
@@ -190,7 +196,109 @@ export async function saveLessonCoach(formData: FormData) {
     redirectBack(formData, failureStatus("coach-save-failed", error), back);
   }
   await recordAudit(supabase, { action: "lesson_coach.created", actorUserId: userId, after: payload, clubId, entityId: created.id, entityType: "lesson_coaches", metadata: { source: "admin.lessons" } });
+  const problem = await saveCoachCode(supabase, { clubId, coachId: created.id, formData, saved: { no: null, typeId: null }, userId });
+  // The instructor exists now: open their own form, so a second try does not add them twice.
+  if (problem) redirectBack(formData, `coach-created-code:${problem}`, `${coachesTab}#coach-${created.id}`);
   redirectBack(formData, "coach-created", coachRow(created.id));
+}
+
+/**
+ * The code part of the instructor form, after the instructor is saved. null = done (or nothing to
+ * do); otherwise why the code was not given. The form has no code fields before the migration.
+ */
+async function saveCoachCode(
+  supabase: LessonsClient,
+  { clubId, coachId, formData, saved, userId }: { clubId: string; coachId: string; formData: FormData; saved: SavedCode; userId: string },
+) {
+  if (!formData.has("coachTypeId")) return null;
+  const typeId = getId(formData, "coachTypeId");
+  if (!typeId && getString(formData, "coachTypeId")) return "type-not-found";
+  const no = typeId ? parseCodeNo(getString(formData, "coachCodeNo")) : null;
+  if (no === "invalid") return "invalid";
+  if (!coachCodeChanges(saved, typeId, no)) return null;
+
+  const { data, error } = await supabase.rpc("set_lesson_coach_code", { new_no: no, new_type: typeId, target_coach: coachId });
+  if (error) logDbError("set_lesson_coach_code", error);
+  const problem = coachCodeFailure(data, error ? classifyDbError(error) : null);
+  if (problem) return problem;
+
+  const { data: given } = await supabase.from("lesson_coach_codes").select("type_id, code_no, code").eq("coach_id", coachId).maybeSingle();
+  await recordAudit(supabase, {
+    action: "lesson_coach.code_set",
+    actorUserId: userId,
+    after: given ?? { code_no: null, type_id: null },
+    before: { code_no: saved.no, type_id: saved.typeId },
+    clubId,
+    entityId: coachId,
+    entityType: "lesson_coaches",
+    metadata: { source: "admin.lessons" },
+  });
+  return null;
+}
+
+// ---------- instructor code format ----------
+
+export async function saveCoachCodePrefix(formData: FormData) {
+  const prefix = parseCodePrefix(getString(formData, "prefix"));
+  if (!prefix) redirectBack(formData, "coach-prefix-invalid", codeFormat);
+
+  const { clubId, supabase, userId } = await requireLessonAdminClub();
+  const { data: before } = await supabase.from("lesson_coach_code_settings").select("prefix").eq("club_id", clubId).maybeSingle();
+  const { error } = await supabase
+    .from("lesson_coach_code_settings")
+    .upsert({ club_id: clubId, prefix, updated_at: new Date().toISOString(), updated_by: userId }, { onConflict: "club_id" });
+  if (error) {
+    logDbError("lesson_coach_code_settings.save", error);
+    redirectBack(formData, failureStatus("coach-format-failed", error), codeFormat);
+  }
+  await recordAudit(supabase, { action: "lesson_coach_code.prefix_updated", actorUserId: userId, after: { prefix }, before, clubId, entityId: clubId, entityType: "lesson_coach_code_settings", metadata: { source: "admin.lessons" } });
+  redirectBack(formData, "coach-prefix-saved", codeFormat);
+}
+
+/** Adds an instructor type, or changes the letters and name of one. */
+export async function saveCoachType(formData: FormData) {
+  const typeId = getId(formData, "typeId");
+  const code = parseTypeLetters(getString(formData, "code"));
+  const name = parseTypeName(getString(formData, "name"));
+  if (!code) redirectBack(formData, "coach-type-letters-invalid", codeFormat);
+  if (!name) redirectBack(formData, "coach-type-name-invalid", codeFormat);
+  if (anyCorruptedText([name])) redirectBack(formData, "text-corrupted", codeFormat);
+
+  const { clubId, supabase, userId } = await requireLessonAdminClub();
+  const fail = (error: { code?: string | null; message?: string | null }): never => {
+    logDbError("lesson_coach_types.save", error);
+    redirectBack(formData, classifyDbError(error) === "duplicate" ? "coach-type-taken" : failureStatus("coach-format-failed", error), codeFormat);
+  };
+
+  if (typeId) {
+    const { data: before } = await supabase.from("lesson_coach_types").select("code, name").eq("club_id", clubId).eq("id", typeId).maybeSingle();
+    if (!before) redirectBack(formData, "coach-type-not-found", codeFormat);
+    const { error } = await supabase.from("lesson_coach_types").update({ code, name, updated_at: new Date().toISOString() }).eq("club_id", clubId).eq("id", typeId);
+    if (error) fail(error);
+    await recordAudit(supabase, { action: "lesson_coach_type.updated", actorUserId: userId, after: { code, name }, before, clubId, entityId: typeId, entityType: "lesson_coach_types", metadata: { source: "admin.lessons" } });
+    redirectBack(formData, "coach-type-saved", codeFormat);
+  }
+
+  const { data: created, error } = await supabase.from("lesson_coach_types").insert({ club_id: clubId, code, name }).select("id").maybeSingle();
+  if (error) fail(error);
+  await recordAudit(supabase, { action: "lesson_coach_type.created", actorUserId: userId, after: { code, name }, clubId, entityId: created?.id, entityType: "lesson_coach_types", metadata: { source: "admin.lessons" } });
+  redirectBack(formData, "coach-type-created", codeFormat);
+}
+
+/** The database refuses to delete a type an instructor still has (archived ones count). */
+export async function deleteCoachType(formData: FormData) {
+  const typeId = getId(formData, "typeId");
+  if (!typeId) redirectBack(formData, "coach-type-not-found", codeFormat);
+
+  const { clubId, supabase, userId } = await requireLessonAdminClub();
+  const { data: gone, error } = await supabase.from("lesson_coach_types").delete().eq("club_id", clubId).eq("id", typeId).select("code, name").maybeSingle();
+  if (error) {
+    logDbError("lesson_coach_types.delete", error);
+    redirectBack(formData, classifyDbError(error) === "constraint" ? "coach-type-in-use" : failureStatus("coach-format-failed", error), codeFormat);
+  }
+  if (!gone) redirectBack(formData, "coach-type-not-found", codeFormat);
+  await recordAudit(supabase, { action: "lesson_coach_type.deleted", actorUserId: userId, before: gone, clubId, entityId: typeId, entityType: "lesson_coach_types", metadata: { source: "admin.lessons" } });
+  redirectBack(formData, "coach-type-deleted", codeFormat);
 }
 
 type AdminClient = ReturnType<typeof createAdminClient>;

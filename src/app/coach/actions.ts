@@ -2,6 +2,7 @@
 
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 
+import { withStatus } from "@/lib/lessons/admin";
 import { rpcErrorCode } from "@/lib/lessons/errors";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 import { hh69Session } from "@/lib/hh69/db";
@@ -164,11 +165,13 @@ export async function hh69CoachMarkAttendance(formData: FormData) {
   const seatId = getString(formData, "seatId");
   const mark = getString(formData, "mark");
   const coach = getString(formData, "coach");
-  // From "วันนี้ใครเรียน" the form names its day and the answer goes back there; else to the instructor's own list.
+  // From "วันนี้ใครเรียน" the form names its day; from the calendar's class panel it names the page to return to.
   const day = getString(formData, "day");
-  const fromBoard = /^\d{4}-\d{2}-\d{2}$/.test(day);
-  const back = (status: string) =>
-    `/coach?${new URLSearchParams({ ...(UUID.test(coach) ? { coach } : {}), ...(fromBoard ? { day } : {}), status: `hh69-${status}` }).toString()}#${fromBoard ? "all-classes" : "pair-lessons"}`;
+  const returnTo = getString(formData, "returnTo");
+  const page = /^\/coach(\?[\w=&-]*)?$/.test(returnTo)
+    ? returnTo
+    : `/coach?${new URLSearchParams({ ...(UUID.test(coach) ? { coach } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(day) ? { day } : {}) }).toString()}#all-classes`;
+  const back = (status: string) => withStatus(page, `hh69-${status}`);
   if (!UUID.test(seatId) || !["attended", "late", "absent"].includes(mark)) redirect(back("invalid"));
   await requireSignedIn(formData);
   const { data, error } = await (await hh69Session()).rpc("mark_attendance", { new_status: mark, target_seat: seatId });

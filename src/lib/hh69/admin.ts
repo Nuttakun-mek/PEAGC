@@ -25,6 +25,7 @@ export const hh69AdminTabs = [
   { key: "rounds", label: "กลุ่มเรียน" },
   { key: "bookings", label: "ผู้สมัคร" },
   { key: "sessions", label: "คาบเรียน" },
+  { key: "waits", label: "คิวและประวัติย้าย" },
   { key: "credits", label: "ชั่วโมงเรียน" },
   { key: "settings", label: "ตั้งค่าโครงการ" },
   { key: "pdpa", label: "ข้อมูลส่วนบุคคล" },

@@ -8,11 +8,14 @@ import { buttonClass } from "@/components/ui/styles";
 
 /** Top bar of the coach portal (/coach): club, who is signed in, sign out. Phone first. Staff have their own menu around the page instead (src/app/coach/layout.tsx). */
 export function CoachHeader({
+  code,
   hasMemberRow = false,
   isBypass,
   isStaff,
   name,
 }: {
+  /** the instructor's code, e.g. PEAGC-TP01 */
+  code?: string;
   /** also a club member: link to the member pages */
   hasMemberRow?: boolean;
   isBypass: boolean;
@@ -31,6 +34,12 @@ export function CoachHeader({
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium text-ink-subtle">{CLUB_NAME} · ผู้สอน</p>
         <p className="truncate text-base font-semibold text-ink">{name}</p>
+        {code ? (
+          <p className="truncate text-sm tabular-nums text-ink-muted">
+            <span className="sr-only">รหัสผู้สอน </span>
+            {code}
+          </p>
+        ) : null}
       </div>
       <EnvBadge className="self-start" />
       {hasMemberRow ? (

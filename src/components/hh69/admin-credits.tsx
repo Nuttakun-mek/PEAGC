@@ -64,6 +64,7 @@ export function Hh69AdminCredits({ bookings, credits, members, rounds }: { booki
                   <td className="py-2 pr-3 text-right tabular-nums">
                     {credit?.absent ?? 0}
                     {credit?.makeup_granted ? <span className="text-xs text-ink-subtle"> (ให้ชดเชย {credit.makeup_granted})</span> : null}
+                    {credit?.cancelled_late ? <span className="block whitespace-nowrap text-xs text-warning">ยกเลิกช้า {credit.cancelled_late} ไม่คืนสิทธิ์</span> : null}
                   </td>
                   <td className="py-2 pr-3 text-right tabular-nums">{credit?.upcoming ?? 0}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{credit?.awaiting_check_in ?? 0}</td>

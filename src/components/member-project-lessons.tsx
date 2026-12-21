@@ -1,11 +1,13 @@
-import { CalendarCheck2, MapPin, UserRound } from "lucide-react";
+import { ArrowRightLeft, CalendarCheck2, Hourglass, MapPin, UserRound } from "lucide-react";
 import Link from "next/link";
 
 import { MemberSection } from "@/components/member-section";
 import { StatusBadge } from "@/components/ui/status-badge";
+import { buttonClass } from "@/components/ui/styles";
 import { formatThaiDateShort } from "@/lib/display";
 import { hh69BangkokClock } from "@/lib/hh69/admin";
-import type { MyProject, MyProjectLesson } from "@/lib/hh69/project-flow";
+import { type MyProjectWithBoard, boardOpen, moveHref, waitRows } from "@/lib/hh69/class-board";
+import type { MyProjectLesson } from "@/lib/hh69/project-flow";
 
 const statusView: Record<string, { label: string; tone: "danger" | "info" | "success" | "warning" }> = {
   absent: { label: "ขาด", tone: "danger" },
@@ -18,14 +20,42 @@ function when(lesson: MyProjectLesson) {
   return `${formatThaiDateShort(lesson.startsAt)} · ${hh69BangkokClock(lesson.startsAt)}–${hh69BangkokClock(lesson.endsAt)} น.`;
 }
 
-const name = (lesson: MyProjectLesson) => (lesson.extra ? "คาบพิเศษ" : lesson.makeup ? "คาบสำรอง" : `ครั้งที่ ${lesson.index}`);
+const name = (lesson: MyProjectLesson) => (lesson.extra ? "คาบพิเศษ" : lesson.number ? `ครั้งที่ ${lesson.number}${lesson.makeup ? " (คาบสำรอง)" : ""}` : "คาบที่ขาด");
+
+/** The way to the learner's own board, and what they are waiting for. Nothing when the project leaves it to staff. */
+function SelfService({ board, bypass, nowMs }: { board: MyProjectWithBoard["board"]; bypass: boolean; nowMs: number }) {
+  if (!board || !boardOpen(board.rules)) return null;
+  return (
+    <div className="mt-3">
+      {waitRows(board, nowMs).map((wait) => (
+        <p className="mb-2 flex items-start gap-2 text-sm text-ink" key={wait.id}>
+          <Hourglass aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
+          <span>
+            รอคิว {wait.title} · คิวที่ {wait.position}
+          </span>
+        </p>
+      ))}
+      <Link className={buttonClass("secondary", "md")} href={moveHref({ booking: board.booking_id, bypass })}>
+        <ArrowRightLeft aria-hidden="true" className="size-4" />
+        ย้ายหรือยกเลิกคาบเรียน
+      </Link>
+    </div>
+  );
+}
+
+/** One timestamp per request (server component). */
+function requestTime() {
+  return Date.now();
+}
 
 /**
  * "คาบเรียนของฉัน": the member's classes in sign-up projects, straight from the project's own
  * sessions. Shown whether or not the club's booking module is open: these seats are already theirs.
  */
-export function MemberProjectLessons({ projects }: { projects: MyProject[] }) {
+export function MemberProjectLessons({ bypass = false, projects }: { bypass?: boolean; projects: MyProjectWithBoard[] }) {
   if (!projects.length) return null;
+  const now = requestTime();
+  const allOpen = projects.every((project) => project.board && boardOpen(project.board.rules));
   return (
     <MemberSection icon={CalendarCheck2} id="project-lessons" title="คาบเรียนของฉัน">
       <ul className="grid gap-5">
@@ -63,6 +93,7 @@ export function MemberProjectLessons({ projects }: { projects: MyProject[] }) {
                   {project.lessons.length ? "ไม่มีคาบที่กำลังจะถึง" : "รอเจ้าหน้าที่จัดตารางเรียน"}
                 </p>
               )}
+              <SelfService board={project.board} bypass={bypass} nowMs={now} />
               {project.lessons.length ? (
                 <details className="mt-1">
                   <summary className="flex min-h-11 cursor-pointer items-center text-base font-semibold text-brand-600">ดูทั้งหมด {project.lessons.length} คาบ</summary>
@@ -85,10 +116,10 @@ export function MemberProjectLessons({ projects }: { projects: MyProject[] }) {
           );
         })}
       </ul>
-      <Link className="mt-3 inline-flex min-h-11 items-center text-base font-semibold text-brand-600 underline-offset-4 hover:underline" href="/member/classes">
+      <Link className="mt-3 inline-flex min-h-11 items-center text-base font-semibold text-brand-600 underline-offset-4 hover:underline" href={`/member/classes${bypass ? "?bypass=member" : ""}`}>
         ดูคาบว่างรายวัน
       </Link>
-      <p className="mt-1 text-sm text-ink-muted">ถ้ามาไม่ได้หรือต้องการเปลี่ยนกลุ่ม ติดต่อเจ้าหน้าที่ชมรม</p>
+      {allOpen ? null : <p className="mt-1 text-sm text-ink-muted">ถ้ามาไม่ได้หรือต้องการเปลี่ยนกลุ่ม ติดต่อเจ้าหน้าที่ชมรม</p>}
     </MemberSection>
   );
 }

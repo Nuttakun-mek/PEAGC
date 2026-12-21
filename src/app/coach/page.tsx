@@ -1,17 +1,19 @@
 import Link from "next/link";
-import { ChevronRight, Clock3, MapPin, UserRoundX, UsersRound } from "lucide-react";
+import { ArrowRightLeft, ChevronRight, Clock3, MapPin, UserRoundX, UsersRound } from "lucide-react";
 
 import { CoachHeader } from "@/components/coach-header";
 import { CoachRequestItem } from "@/components/lessons-coach-requests";
 import { formatTimeRange } from "@/components/lesson-slot-table";
 import { DayBoard, DayNav } from "@/components/hh69/day-board";
-import { Hh69CoachSessions } from "@/components/hh69/coach-sessions";
+import { Hh69CoachClassPanel } from "@/components/hh69/coach-class-panel";
+import { LessonsAdminCalendar } from "@/components/lessons-admin-calendar";
+import { LessonsAdminDrawer } from "@/components/lessons-admin-dialog";
 import { MemberSection } from "@/components/member-section";
 import { StatusBanner } from "@/components/status-banner";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, fieldInputClass, fieldLabel } from "@/components/ui/styles";
-import { formatThaiDateLong, formatThaiDateShort } from "@/lib/display";
+import { formatThaiDateLong, formatThaiDateTime } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { addDays, bangkokDate } from "@/lib/lessons/booking";
 import {
@@ -24,11 +26,16 @@ import {
   isRequestableSlot,
   sampleCoachRequests,
 } from "@/lib/lessons/coach-requests";
+import { loadClassLearners } from "@/lib/hh69/class-learners";
+import { type CoachChange, type CoachClass, coachCalendarClasses, coachChangeText, coachClass, coachTaught, sampleCoachClass } from "@/lib/hh69/coach-calendar";
+import { loadClassCheckinMinutes, loadCoachChanges, loadCoachClasses } from "@/lib/hh69/coach-calendar-load";
 import { type DayClass, dayParam, sampleDay } from "@/lib/hh69/day-board";
 import { loadDay } from "@/lib/hh69/day-board-load";
-import { hh69SessionResults } from "@/lib/hh69/session-plan";
+import { HH69_CHECKIN_MINUTES, hh69SessionResults } from "@/lib/hh69/session-plan";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
-import { formatMonthLabel, slotFill } from "@/lib/lessons/calendar";
+import { formatMonthLabel, monthRange, slotFill, weekRange } from "@/lib/lessons/calendar";
+import { type CalendarQuery, isUuid, parseCalendarQuery } from "@/lib/lessons/admin";
+import { type ProjectSession, SAMPLE_PROJECT_SESSION_ID, sampleProjectSessions } from "@/lib/lessons/project-sessions";
 import { coachSchedule, formatHours, monthlyTeaching, previousMonth } from "@/lib/lessons/coach-view";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
 import type { LessonSlotRow } from "@/lib/lessons/types";
@@ -37,10 +44,11 @@ import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 import { coachLabel, coachProblemText, resolveCoachPortal } from "./portal";
 
 type PageProps = {
-  searchParams: Promise<{ bypass?: string; coach?: string; day?: string; error?: string; status?: string }>;
+  /** view / date / class: the calendar and the class open in its panel; day: "วันนี้ใครเรียน" */
+  searchParams: Promise<{ bypass?: string; class?: string; coach?: string; date?: string; day?: string; error?: string; status?: string; view?: string }>;
 };
 
-type CoachSlot = LessonSlotRow & { program_name: string | null };
+type CoachSlot = LessonSlotRow & { program_id: string; program_name: string | null; title: string };
 
 type Attendance = { attended: number; noShow: number; seats: number };
 
@@ -70,6 +78,10 @@ export default async function CoachPage({ searchParams }: PageProps) {
   const lastMonth = previousMonth(month);
   const from = `${lastMonth}-01`;
   const to = [addDays(today, 13), lastDayOfMonth(month)].sort().at(-1) as string;
+  const parsed = parseCalendarQuery(params, today);
+  const query: CalendarQuery = { ...parsed, coach: "", course: "", slot: "", venue: "", view: parsed.view === "month" ? "month" : "week" };
+  const range = query.view === "month" ? monthRange(query.date) : weekRange(query.date);
+  const classId = isUuid(params.class) ? params.class : "";
 
   // Every project class of a day with everyone's name, for instructors and lesson staff.
   const boardDay = dayParam(params.day, today);
@@ -85,6 +97,11 @@ export default async function CoachPage({ searchParams }: PageProps) {
   let requests: CoachRequestRow[] = [];
   let requestsAvailable = true;
   let coachNames = new Map<string, string>();
+  let calendarSlots: CoachSlot[] = [];
+  let classes: ProjectSession[] = [];
+  let classPanel: { checkinMinutes: number; item: CoachClass } | null = null;
+  let changes: CoachChange[] = [];
+  let taught: ReturnType<typeof coachTaught> = [];
 
   if (portal.coach && portal.isBypass) {
     const sample = lessonSampleData(today);
@@ -93,30 +110,51 @@ export default async function CoachPage({ searchParams }: PageProps) {
     coachNames = new Map(sample.coaches.map((coach) => [coach.id, coachLabel(coach)]));
     slots = applySampleNeedsCoach(sample.slots, requests)
       .filter((slot) => slot.coach_id === portal.coach?.id)
-      .map((slot) => ({ ...slot, program_name: slot.program_id ? (names.get(slot.program_id) ?? null) : null }));
+      .map((slot) => ({ ...slot, program_id: slot.program_id ?? "", title: slot.title ?? "", program_name: slot.program_id ? (names.get(slot.program_id) ?? null) : null }));
     const rosterSlot = slots.find((slot) => slot.lesson_date === today && slot.status !== "cancelled");
     if (rosterSlot) attendance.set(rosterSlot.id, { attended: 1, noShow: 0, seats: 4 });
+    calendarSlots = slots.filter((slot) => slot.lesson_date >= range.from && slot.lesson_date <= range.to);
+    classes = sampleProjectSessions(today);
+    if (classId === SAMPLE_PROJECT_SESSION_ID) classPanel = { checkinMinutes: HH69_CHECKIN_MINUTES, item: sampleCoachClass(classId, today) };
   } else if (portal.coach && portal.supabase) {
-    const { data, error } = await portal.supabase
-      .from("lesson_slots")
-      .select(slotColumns)
-      .eq("coach_id", portal.coach.id)
-      .is("archived_at", null)
-      .gte("lesson_date", from)
-      .lte("lesson_date", to)
-      .order("lesson_date", { ascending: true })
-      .order("start_time", { ascending: true })
-      .limit(500);
-    if (error) {
-      loadFailed = true;
-      if (classifyDbError(error) !== "schema-outdated") logDbError("coach.page slots", error);
-    }
-    slots = ((data ?? []) as Array<LessonSlotRow & { lesson_programs?: { name: string | null } | { name: string | null }[] | null }>).map(
-      ({ lesson_programs, ...slot }) => ({
+    const supabase = portal.supabase;
+    const coach = portal.coach;
+    const db = supabase.schema("hh69");
+    const ownId = portal.isStaff && params.coach === coach.id ? coach.id : null;
+    const loadSlots = async (first: string, last: string): Promise<{ failed: boolean; slots: CoachSlot[] }> => {
+      const { data, error } = await supabase
+        .from("lesson_slots")
+        .select(slotColumns)
+        .eq("coach_id", coach.id)
+        .is("archived_at", null)
+        .gte("lesson_date", first)
+        .lte("lesson_date", last)
+        .order("lesson_date", { ascending: true })
+        .order("start_time", { ascending: true })
+        .limit(500);
+      if (error && classifyDbError(error) !== "schema-outdated") logDbError("coach.page slots", error);
+      const slots = ((data ?? []) as Array<CoachSlot & { lesson_programs?: { name: string | null } | { name: string | null }[] | null }>).map(({ lesson_programs, ...slot }) => ({
         ...slot,
         program_name: (Array.isArray(lesson_programs) ? lesson_programs[0]?.name : lesson_programs?.name) ?? null,
-      }),
-    );
+      }));
+      return { failed: Boolean(error), slots };
+    };
+    const [listed, shown, taughtClasses, shownClasses, moved] = await Promise.all([
+      loadSlots(from, to),
+      loadSlots(range.from, range.to),
+      loadCoachClasses(db, ownId, from, lastDayOfMonth(month)),
+      loadCoachClasses(db, ownId, range.from, range.to),
+      loadCoachChanges(db, ownId),
+    ]);
+    slots = listed.slots;
+    calendarSlots = shown.slots;
+    changes = moved;
+    taught = coachTaught(taughtClasses.rows, coach.id);
+    loadFailed = listed.failed || shown.failed || taughtClasses.failed || shownClasses.failed;
+    const learners = await loadClassLearners(db, shownClasses.rows.map((row) => row.session_id));
+    classes = coachCalendarClasses(shownClasses.rows, learners, coachLabel(coach));
+    const opened = classId ? coachClass(shownClasses.rows, learners, classId) : null;
+    if (opened) classPanel = { checkinMinutes: await loadClassCheckinMinutes(db, classId), item: opened };
 
     const scheduleIds = slots.filter((slot) => slot.lesson_date >= today && slot.lesson_date <= addDays(today, 6)).map((slot) => slot.id);
     if (scheduleIds.length) {
@@ -159,8 +197,8 @@ export default async function CoachPage({ searchParams }: PageProps) {
 
   const schedule = coachSchedule(slots, today, 7);
   const coachId = portal.coach?.id ?? "";
-  const thisMonth = monthlyTeaching(slots, coachId, month, now);
-  const previous = monthlyTeaching(slots, coachId, lastMonth, now);
+  const thisMonth = monthlyTeaching([...slots, ...taught], coachId, month, now);
+  const previous = monthlyTeaching([...slots, ...taught], coachId, lastMonth, now);
   const viewingOther = portal.isStaff && portal.coach && params.coach === portal.coach.id;
   const coachQuery = viewingOther ? `?coach=${portal.coach?.id}` : portal.isBypass ? "?bypass=admin" : "";
   const pendingBySlot = new Map(requests.filter((row) => row.status === "pending").map((row) => [row.slot_id, row]));
@@ -169,9 +207,21 @@ export default async function CoachPage({ searchParams }: PageProps) {
   const shownRequests = requests.filter((row) => row.status === "pending" || (row.decided_at ?? row.created_at).slice(0, 10) >= recentFrom);
   const canAsk = !viewingOther && requestsAvailable;
   const message = params.status ? coachRequestStatusMessages[params.status] : undefined;
-  // A tick from "วันนี้ใครเรียน" comes back with its day; one from the instructor's own list is answered inside that list.
-  const boardResult = params.day && params.status?.startsWith("hh69-") ? params.status.slice(5) : null;
+  const checkinResult = params.status?.startsWith("hh69-") ? params.status.slice(5) : null;
   const errorText = params.error ? rpcErrorMessage(params.error, "บันทึกไม่สำเร็จ ลองอีกครั้ง") : null;
+
+  /** The calendar's own addresses: same instructor, same page. */
+  const calendarHref = (patch: Partial<CalendarQuery>, openClass = "") => {
+    const next = { ...query, ...patch };
+    const search = new URLSearchParams({
+      ...(viewingOther ? { coach: coachId } : {}),
+      ...(portal.isBypass ? { bypass: "admin" } : {}),
+      ...(next.view === "month" ? { view: "month" } : {}),
+      ...(next.date === today ? {} : { date: next.date }),
+      ...(openClass ? { class: openClass } : {}),
+    }).toString();
+    return `/coach${search ? `?${search}` : ""}`;
+  };
 
   const slotLink = (slot: CoachSlot) => {
     const fill = slotFill(slot);
@@ -239,11 +289,11 @@ export default async function CoachPage({ searchParams }: PageProps) {
 
   return (
     <main className="min-h-screen bg-canvas px-4 pb-10 pt-5 text-ink sm:px-6">
-      <div className="mx-auto grid w-full max-w-3xl gap-5">
-        <CoachHeader hasMemberRow={portal.hasMemberRow} isBypass={portal.isBypass} isStaff={portal.isStaff} name={portal.displayName} />
+      <div className="mx-auto grid w-full max-w-6xl gap-5">
+        <CoachHeader code={portal.coach ? portal.codes.get(portal.coach.id) : undefined} hasMemberRow={portal.hasMemberRow} isBypass={portal.isBypass} isStaff={portal.isStaff} name={portal.displayName} />
         <span className="sr-only" id="coach-content" tabIndex={-1} />
         <PageHeader
-          description={portal.coach ? (viewingOther ? `ผู้สอน ${coachLabel(portal.coach)}` : formatThaiDateLong(today)) : undefined}
+          description={portal.coach ? (viewingOther ? ["ผู้สอน", coachLabel(portal.coach), portal.codes.get(portal.coach.id)].filter(Boolean).join(" ") : formatThaiDateLong(today)) : undefined}
           title={viewingOther ? "ตารางสอน" : "ตารางสอนของฉัน"}
         />
         {portal.isBypass ? <StatusBanner tone="warning">โหมดทดลอง ข้อมูลในหน้านี้เป็นตัวอย่าง</StatusBanner> : null}
@@ -252,9 +302,9 @@ export default async function CoachPage({ searchParams }: PageProps) {
             {message}
           </StatusBanner>
         ) : null}
-        {boardResult ? (
-          <StatusBanner floating tone={["marked", "unchanged"].includes(boardResult) ? "success" : "error"}>
-            {hh69SessionResults[boardResult] ?? "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"}
+        {checkinResult ? (
+          <StatusBanner floating tone={["marked", "unchanged"].includes(checkinResult) ? "success" : "error"}>
+            {hh69SessionResults[checkinResult] ?? "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"}
           </StatusBanner>
         ) : null}
         {errorText ? (
@@ -275,7 +325,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
                 </option>
                 {portal.coaches.map((coach) => (
                   <option key={coach.id} value={coach.id}>
-                    {coachLabel(coach)}
+                    {[portal.codes.get(coach.id), coachLabel(coach)].filter(Boolean).join(" · ")}
                     {coach.status !== "active" ? " (พักการสอน)" : ""}
                   </option>
                 ))}
@@ -302,33 +352,69 @@ export default async function CoachPage({ searchParams }: PageProps) {
 
         {portal.coach ? (
           <>
-            <MemberSection description={formatThaiDateShort(today)} icon={Clock3} id="today" title="วันนี้">
-              {schedule.today.length ? (
-                <ul className="grid gap-3">{schedule.today.map(slotLink)}</ul>
-              ) : (
-                <p className="text-base text-ink-muted">วันนี้ไม่มีรอบสอน</p>
-              )}
+            <MemberSection className="scroll-mt-4" description="กดที่คาบเพื่อดูรายชื่อ เบอร์โทร และเช็กชื่อ" icon={CalendarIcon} id="calendar" title="ปฏิทินสอน">
+              <LessonsAdminCalendar
+                bypass={portal.isBypass}
+                closures={[]}
+                coaches={[]}
+                links={{ class: (id) => calendarHref({}, id), to: (patch) => (patch.slot ? `/coach/slots/${patch.slot}${coachQuery}` : `${calendarHref(patch)}#calendar`) }}
+                programs={[]}
+                projectSessions={classes}
+                query={query}
+                returnTo={calendarHref({})}
+                selectedClass={classId}
+                slots={calendarSlots}
+                today={today}
+                v2={false}
+                venues={[]}
+              />
             </MemberSection>
 
-            <MemberSection description="6 วันถัดไป" icon={CalendarIcon} id="week" title="สัปดาห์นี้">
-              {schedule.later.length ? (
+            {classPanel ? (
+              <LessonsAdminDrawer closeHref={calendarHref({})} title={`ผู้เรียนในคาบ ${classPanel.item.cohort_title}`}>
+                <Hh69CoachClassPanel
+                  checkinMinutes={classPanel.checkinMinutes}
+                  closeHref={calendarHref({})}
+                  disabled={portal.isBypass}
+                  item={classPanel.item}
+                  nowMs={now}
+                  returnTo={calendarHref({}, classPanel.item.session_id)}
+                />
+              </LessonsAdminDrawer>
+            ) : null}
+
+            {changes.length ? (
+              <MemberSection description="14 วันที่ผ่านมา" icon={ArrowRightLeft} id="changes" title="ผู้เรียนย้ายเข้าออกคาบของคุณ">
+                <ul className="divide-y divide-line">
+                  {changes.map((change) => (
+                    <li className="py-3 text-base first:pt-0 last:pb-0" key={change.id}>
+                      <p className="font-semibold text-ink">{change.learner}</p>
+                      <p className="tabular-nums text-ink">{coachChangeText(change)}</p>
+                      <p className="text-sm tabular-nums text-ink-muted">{formatThaiDateTime(change.at)}</p>
+                    </li>
+                  ))}
+                </ul>
+              </MemberSection>
+            ) : null}
+
+            {/* The club's own rounds (not project classes): roster, lesson notes and leave requests. */}
+            {schedule.today.length || schedule.later.length ? (
+              <MemberSection description="7 วันนี้ กดที่รอบเพื่อเช็กชื่อและจดบันทึก" icon={Clock3} id="week" title="รอบเรียนของชมรม">
                 <div className="grid gap-5">
-                  {schedule.later.map((day) => (
+                  {[...(schedule.today.length ? [{ date: today, slots: schedule.today }] : []), ...schedule.later].map((day) => (
                     <section aria-label={formatThaiDateLong(day.date)} key={day.date}>
-                      <h3 className="mb-2 text-base font-semibold text-ink">{formatThaiDateLong(day.date)}</h3>
-                      <ul className="grid gap-3">{day.slots.map(slotLink)}</ul>
+                      <h3 className="mb-2 text-base font-semibold text-ink">
+                        {day.date === today ? "วันนี้ · " : ""}
+                        {formatThaiDateLong(day.date)}
+                      </h3>
+                      <ul className="grid gap-3 md:grid-cols-2">{day.slots.map(slotLink)}</ul>
                     </section>
                   ))}
                 </div>
-              ) : (
-                <p className="text-base text-ink-muted">ยังไม่มีรอบสอนใน 6 วันถัดไป</p>
-              )}
-            </MemberSection>
+              </MemberSection>
+            ) : null}
 
-            {/* Pair lessons (hh69): the coach's sessions with check-in. */}
-            <Hh69CoachSessions coachId={viewingOther ? portal.coach.id : null} isBypass={portal.isBypass} status={boardResult ? undefined : params.status} />
-
-            {requestsAvailable ? (
+            {requestsAvailable && (shownRequests.length || schedule.today.length || schedule.later.length) ? (
               <MemberSection
                 className="scroll-mt-4"
                 description={pendingBySlot.size ? `รออนุมัติ ${pendingBySlot.size} รายการ` : undefined}
@@ -371,7 +457,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
                   <dd className="text-sm text-ink-muted">{previous.rounds} รอบ</dd>
                 </div>
               </dl>
-              <p className="mt-3 text-sm text-ink-subtle">นับเฉพาะรอบที่ไม่ถูกยกเลิก</p>
+              <p className="mt-3 text-sm text-ink-subtle">นับคาบโครงการและรอบเรียนของชมรมรวมกัน ไม่นับที่ยกเลิก</p>
             </MemberSection>
           </>
         ) : null}

@@ -1,4 +1,5 @@
 import { type Hh69Schedule, type Hh69SeriesRound, hh69RoundSessions } from "./series";
+import { hh69DurationLabel } from "./when";
 
 /**
  * Pair lessons (migration 20261219110000): helpers shared by the admin pages, the coach portal and
@@ -56,9 +57,21 @@ export function hh69SessionState(session: { capacity: number; min_to_run: number
   return "open";
 }
 
-/** Attendance can be marked from 30 minutes before the start (same rule as hh69.mark_attendance). */
-export function hh69CanMarkAttendance(startsAt: string, now: Date = new Date()) {
-  return now.getTime() >= new Date(startsAt).getTime() - 30 * 60_000;
+/** When check-in opens unless the project says otherwise (hh69.cohorts.checkin_open_minutes). */
+export const HH69_CHECKIN_MINUTES = 30;
+
+/** Attendance can be marked from `minutes` before the start (same rule as hh69.mark_attendance). */
+export function hh69CanMarkAttendance(startsAt: string, now: Date = new Date(), minutes: number = HH69_CHECKIN_MINUTES) {
+  return now.getTime() >= new Date(startsAt).getTime() - minutes * 60_000;
+}
+
+/** "เช็กชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ" for the projects shown, given the minutes of each. */
+export function hh69CheckinText(minutes: Iterable<number>) {
+  const all = [...new Set(minutes)];
+  const longest = all.length ? Math.max(...all) : HH69_CHECKIN_MINUTES;
+  if (longest === 0) return "เช็กชื่อได้ตั้งแต่เวลาเริ่มคาบ";
+  const before = `${hh69DurationLabel(longest).replace(/\.$/, ". ")}ก่อนเริ่มคาบ`;
+  return all.length > 1 ? `เช็กชื่อได้เร็วสุด ${before} เวลาต่างกันตามโครงการ` : `เช็กชื่อได้ตั้งแต่ ${before}`;
 }
 
 /** Messages for the text answers of the hh69 session functions. */
@@ -82,7 +95,7 @@ export const hh69SessionResults: Record<string, string> = {
   "other-cohort": "ผู้เรียนต้องอยู่ในโครงการเดียวกับคาบนี้",
   overlap: "ผู้เรียนมีคาบอื่นในเวลาเดียวกัน",
   started: "คาบนี้เริ่มไปแล้ว",
-  "too-early": "เช็คชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ",
+  "too-early": "ยังไม่ถึงเวลาเช็กชื่อของคาบนี้",
   unchanged: "สถานะเดิม ไม่มีการเปลี่ยนแปลง",
 };
 

@@ -2,14 +2,17 @@ import { ChevronRight, Phone, X } from "lucide-react";
 import Link from "next/link";
 
 import { hh69GrantMakeup, hh69MarkDay } from "@/app/admin/enroll/session-actions";
+import { Hh69WaitPeople } from "@/components/hh69/admin-waits";
 import { SubmitButton } from "@/components/submit-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass } from "@/components/ui/styles";
 import { formatPhone, formatThaiDateLong, phoneHref } from "@/lib/display";
 import { hh69ApplicantName, hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
+import { type ClassLearner, lessonNumber } from "@/lib/hh69/class-learners";
 import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
-import { hh69CanMarkAttendance, hh69LiveSeats, hh69OffScheduleName } from "@/lib/hh69/session-plan";
+import { HH69_CHECKIN_MINUTES, hh69CanMarkAttendance, hh69CheckinText, hh69LiveSeats, hh69OffScheduleName } from "@/lib/hh69/session-plan";
 import type { Hh69ClassDetail } from "@/lib/hh69/sessions";
+import type { WaitQueue } from "@/lib/hh69/waits";
 import { mondayOf } from "@/lib/lessons/project-sessions";
 
 const marks = [
@@ -23,25 +26,37 @@ const marks = [
  * for an absence, without leaving the calendar. Changing who is in it stays on the project's page.
  */
 export function Hh69ClassPanel({
+  checkinMinutes = HH69_CHECKIN_MINUTES,
   closeHref,
+  coachCode,
   disabled,
   item,
+  learners,
   members,
   nowMs,
+  queue,
   returnTo,
 }: {
+  /** how long before the class check-in opens, as the project says */
+  checkinMinutes?: number;
   closeHref: string;
+  /** the instructor's code, e.g. PEAGC-TP01 */
+  coachCode?: string;
   disabled: boolean;
   item: Hh69ClassDetail;
+  /** by seat: which class of the course it is for each of them */
+  learners?: ReadonlyMap<string, ClassLearner>;
   /** null: the matching could not be read */
   members: ReadonlyMap<string, Hh69ApplicantMember> | null;
   nowMs: number;
+  /** who waits for this class */
+  queue?: WaitQueue;
   returnTo: string;
 }) {
   const seats = hh69LiveSeats(item.seats).sort((a, b) => hh69ApplicantName(a.booking).localeCompare(hh69ApplicantName(b.booking), "th"));
   const day = hh69BangkokDate(item.starts_at) ?? "";
   const cancelled = item.status === "cancelled";
-  const canMark = !disabled && !cancelled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs));
+  const canMark = !disabled && !cancelled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs), checkinMinutes);
   const free = Math.max(0, item.capacity - seats.length);
 
   return (
@@ -54,10 +69,11 @@ export function Hh69ClassPanel({
               {hh69BangkokClock(item.starts_at)}–{hh69BangkokClock(item.ends_at)} น.
             </h2>
             <p className="mt-0.5 text-sm text-ink">
-              {item.title} · {item.kind === "makeup" ? hh69OffScheduleName(item) : `ครั้งที่ ${item.session_index}`}
+              {item.title} · {item.kind === "makeup" ? hh69OffScheduleName(item) : `ครั้งที่ ${item.session_index} ของกลุ่ม`}
             </p>
             <p className="text-sm text-ink-muted">
               {item.coach || "ยังไม่ระบุผู้สอน"}
+              {coachCode ? ` (${coachCode})` : ""}
               {item.place ? ` · ${item.place}` : ""}
             </p>
           </div>
@@ -72,7 +88,7 @@ export function Hh69ClassPanel({
           <h3 className="text-h3 font-semibold text-ink" id="class-learners">
             ผู้เรียน {seats.length}/{item.capacity} คน
           </h3>
-          {!cancelled && !canMark && !disabled && seats.length ? <p className="mt-0.5 text-sm text-ink-muted">เช็กชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ</p> : null}
+          {!cancelled && !canMark && !disabled && seats.length ? <p className="mt-0.5 text-sm text-ink-muted">{hh69CheckinText([checkinMinutes])}</p> : null}
           <ul className="mt-3 grid gap-3">
             {seats.map((seat) => {
               const name = hh69ApplicantName(seat.booking);
@@ -81,7 +97,9 @@ export function Hh69ClassPanel({
               return (
                 <li className="rounded-xl border border-line bg-white p-4" key={seat.id}>
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <p className="text-base font-semibold text-ink">{name}</p>
+                    <p className="text-base font-semibold text-ink">
+                      {name} <span className="tabular-nums">{lessonNumber(learners?.get(seat.id))}</span>
+                    </p>
                     {member?.memberId ? (
                       <Link className="underline-offset-4 hover:underline" href={`/admin/members/${member.memberId}`}>
                         <StatusBadge tone={member.tone}>{member.label}</StatusBadge>
@@ -134,6 +152,14 @@ export function Hh69ClassPanel({
             {free && !cancelled ? <li className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-ink-muted">ว่าง {free} ที่</li> : null}
           </ul>
         </section>
+        {queue ? (
+          <section aria-labelledby="class-queue">
+            <h3 className="text-h3 font-semibold text-ink" id="class-queue">
+              คิวรอ {queue.people.length} คน
+            </h3>
+            <Hh69WaitPeople disabled={disabled} queue={queue} returnTo={returnTo} />
+          </section>
+        ) : null}
         <Link
           className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-brand-600 hover:underline"
           href={`/admin/enroll/${item.cohort_id}?tab=sessions&week=${mondayOf(day)}#session-${item.id}`}

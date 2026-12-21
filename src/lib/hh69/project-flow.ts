@@ -58,7 +58,7 @@ export type MyProjectLessonRow = {
   starts_at: string | null;
 };
 
-export type MyProjectLesson = { coach: string | null; endsAt: string; /** on top of the course */ extra: boolean; id: string; index: number | null; location: string | null; makeup: boolean; /** absent, and staff gave a make-up for it */ makeupGranted: boolean; startsAt: string; status: string };
+export type MyProjectLesson = { coach: string | null; endsAt: string; /** on top of the course */ extra: boolean; id: string; index: number | null; location: string | null; makeup: boolean; /** absent, and staff gave a make-up for it */ makeupGranted: boolean; /** which class of the course it is for them, as staff see it (hh69.class_learners) */ number: number | null; startsAt: string; status: string };
 
 export type MyProject = {
   absent: number;
@@ -92,6 +92,7 @@ export function myProjects(rows: readonly MyProjectLessonRow[], nowMs: number): 
       location: row.location,
       makeup: row.kind === "makeup",
       makeupGranted: Boolean(row.makeup_granted),
+      number: null,
       startsAt: row.starts_at,
       status: row.seat_status ?? "booked",
     };
@@ -107,6 +108,8 @@ export function myProjects(rows: readonly MyProjectLessonRow[], nowMs: number): 
   const byStart = (a: MyProjectLesson, b: MyProjectLesson) => a.startsAt.localeCompare(b.startsAt);
   for (const project of projects.values()) {
     project.lessons.sort(byStart);
+    let number = 0;
+    for (const lesson of project.lessons) if (!lesson.extra && !lesson.makeupGranted) lesson.number = ++number;
     project.upcoming.sort(byStart);
   }
   return [...projects.values()];

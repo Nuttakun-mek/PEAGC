@@ -119,7 +119,8 @@ test("the lesson calendar names the learners, and a class opens its list without
   const seat = (status: string) => query("update hh69.seats set status = $3 where session_id = $1 and booking_id = $2", [first.id, person.id, status]);
   await seat("cancelled");
   await refresh();
-  await expect(entry).toContainText("1/4 · ว่าง 1");
+  await expect(entry).toContainText("ว่าง 1");
+  await expect(entry).toContainText("1/4"); // behind the one who is still in it
   await expect(entry).not.toHaveClass(/bg-success-bg/);
   await seat("booked");
 
@@ -133,11 +134,16 @@ test("the lesson calendar names the learners, and a class opens its list without
 test("the instructor checks learners in from the coach portal", async ({ page }) => {
   await signIn(page, coach.email, coach.password);
   await expect(page).toHaveURL(/\/coach/);
-  const section = page.locator("#pair-lessons");
-  await expect(section).toContainText("เอหนึ่ง");
+  // Their own calendar: each learner with the class of the course they are at; the class opens beside it.
+  const calendar = page.locator("#calendar");
+  await expect(calendar).toContainText("เอหนึ่ง");
+  const [first] = await query<{ id: string }>("select id from hh69.sessions where round_id = $1 and session_index = 1", [ids.groupA]);
+  await calendar.locator(`a[href*="class=${first.id}"]:visible`).click();
+  const panel = page.getByRole("dialog", { name: /^ผู้เรียนในคาบ/ });
+  await expect(panel.locator("li").filter({ hasText: "เอหนึ่ง" })).toContainText(/1\/\d+/);
+  await expect(panel.locator('a[href^="tel:"]')).toHaveCount(2);
 
-  // Learner rows are the list items nested inside a session's list item.
-  const rowOf = (name: string) => section.locator("li li").filter({ hasText: name });
+  const rowOf = (name: string) => panel.locator("li").filter({ hasText: name });
   const statusOf = async (bookingId: string) =>
     (
       await query<{ status: string }>(
@@ -146,9 +152,9 @@ test("the instructor checks learners in from the coach portal", async ({ page })
       )
     )[0]?.status;
   // The page keeps ?status= after a save, so wait for the database rather than the URL.
-  await rowOf("เอหนึ่ง").getByRole("button", { name: "มา" }).click();
+  await rowOf("เอหนึ่ง").getByRole("button", { name: /^มา:/ }).click();
   await expect.poll(() => statusOf(ids.a1)).toBe("attended");
-  await rowOf("เอสอง").getByRole("button", { name: "ขาด" }).click();
+  await rowOf("เอสอง").getByRole("button", { name: /^ขาด:/ }).click();
   await expect.poll(() => statusOf(ids.a2)).toBe("absent");
 
   const marks = await query<{ booking_id: string; status: string }>(
@@ -161,6 +167,38 @@ test("the instructor checks learners in from the coach portal", async ({ page })
     [[ids.a1, ids.a2]],
   );
   expect(events.map((row) => row.event_type)).toEqual(["absent", "attended"]);
+
+  // The absence gets a make-up: the next class is that learner's first, and the other's second.
+  await query("update hh69.seats set makeup_granted_at = now() where session_id = $1 and booking_id = $2 and status = 'absent'", [first.id, ids.a2]);
+  const [second] = await query<{ day: string; id: string }>("select id, to_char(starts_at at time zone 'Asia/Bangkok', 'YYYY-MM-DD') as day from hh69.sessions where round_id = $1 and session_index = 2", [ids.groupA]);
+  for (const view of ["week", "month"]) {
+    await page.goto(`/coach?view=${view}&date=${second.day}`);
+    const entry = calendar.locator(`a[href*="class=${second.id}"]:visible`);
+    await expect(entry).toContainText(/เอหนึ่ง[^/]*2\/4/);
+    await expect(entry).toContainText(/เอสอง[^/]*1\/4/);
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ height: 900, width });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${view} at ${width}px`).toBeLessThanOrEqual(0);
+      if (process.env.E2E_SHOTS) await page.screenshot({ fullPage: true, path: `${process.env.E2E_SHOTS}/coach-${view}-${width}.png` });
+    }
+  }
+  // Too early to tick: the names and phone numbers only. Hours count the project's classes.
+  await calendar.locator(`a[href*="class=${second.id}"]:visible`).click();
+  await expect(panel.locator('a[href^="tel:"]')).toHaveCount(2);
+  await expect(panel.getByRole("button", { name: /^มา:/ })).toHaveCount(0);
+  await expect(page.locator("#hours")).not.toContainText("0 รอบ · สอนแล้ว 0");
+  await query("update hh69.seats set makeup_granted_at = null where session_id = $1 and booking_id = $2", [first.id, ids.a2]);
+
+  // Staff open the same calendar for this instructor, with their own menu around it.
+  await page.setViewportSize({ height: 900, width: 1280 });
+  await page.context().clearCookies();
+  await signIn(page, admin.email, admin.password);
+  await expect(page).toHaveURL(/\/admin/);
+  const [pro] = await query<{ id: string }>("select id from public.lesson_coaches where user_id = $1", [coach.id]);
+  await page.goto(`/coach?coach=${pro.id}&date=${second.day}`);
+  await expect(calendar.locator(`a[href*="class=${second.id}"]:visible`)).toHaveAttribute("href", new RegExp(`coach=${pro.id}`));
+  await expect(page.getByRole("link", { name: "รายชื่อสมาชิก" })).toBeVisible();
+  if (process.env.E2E_SHOTS) await page.screenshot({ fullPage: true, path: `${process.env.E2E_SHOTS}/coach-staff-1280.png` });
 });
 
 test("staff cancel a seat (credit back) and refill an open seat from another group", async ({ page }) => {
@@ -248,5 +286,16 @@ test("a member who teaches is confirmed as an instructor on the same login", asy
   await expect(proPage).toHaveURL(/\/coach/);
   await expect(proPage.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(proPage.getByText("ยังไม่ได้เชื่อมบัญชี")).toHaveCount(0);
+
+  // To their member page and back again, on a phone (the way back was missing).
+  await proPage.setViewportSize({ height: 812, width: 375 });
+  await proPage.getByRole("link", { exact: true, name: "หน้าสมาชิก" }).click();
+  await expect(proPage).toHaveURL(/\/member$/);
+  await expect(proPage.getByRole("link", { name: "กลับหน้าผู้สอน" })).toBeVisible();
+  expect(await proPage.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+  if (process.env.E2E_SHOTS) await proPage.screenshot({ path: `${process.env.E2E_SHOTS}/member-of-coach-375.png` });
+  await proPage.getByRole("link", { name: "กลับหน้าผู้สอน" }).click();
+  await expect(proPage).toHaveURL(/\/coach$/);
+  await expect(proPage.getByRole("heading", { level: 1 })).toBeVisible();
   await proPage.close();
 });

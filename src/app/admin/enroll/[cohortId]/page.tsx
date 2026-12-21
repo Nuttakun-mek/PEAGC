@@ -10,8 +10,10 @@ import { Hh69AdminCohortForm } from "@/components/hh69/admin-cohort-form";
 import { Hh69AdminBookings, Hh69AdminOverview } from "@/components/hh69/admin-overview";
 import { Hh69AdminNotices, Hh69AdminProjectHeader, Hh69AdminProjectTabs } from "@/components/hh69/admin-project";
 import { Hh69AdminCredits } from "@/components/hh69/admin-credits";
+import { Hh69AdminLearnerRules } from "@/components/hh69/admin-learner-rules";
 import { Hh69AdminRounds } from "@/components/hh69/admin-rounds";
 import { Hh69AdminSessions } from "@/components/hh69/admin-sessions";
+import { Hh69AdminWaits } from "@/components/hh69/admin-waits";
 import { hh69SectionTitle } from "@/components/hh69/admin-ui";
 import { buttonClass, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
@@ -38,6 +40,7 @@ import { hh69SortBookings } from "@/lib/hh69/admin-export";
 import { HH69_ROUND_COLUMNS, hh69CountBookings, hh69LoadApplicantMembers, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
+import { defaultLearnerRules, loadCheckinMinutes, loadLearnerRules, type LoadedLearnerRules } from "@/lib/hh69/learner-rules";
 import { hh69MondayOf, hh69WeekRange } from "@/lib/hh69/session-plan";
 import {
   type Hh69Coach,
@@ -46,11 +49,14 @@ import {
   hh69CountSessions,
   hh69LoadCoaches,
   hh69LoadCredits,
+  hh69LoadMoves,
   hh69LoadUpcoming,
   hh69LoadSessions,
+  hh69LoadWaits,
 } from "@/lib/hh69/sessions";
 import { createClient } from "@/lib/supabase/server";
 import { hh69Schedule } from "@/lib/hh69/series";
+import { type MoveEntry, type WaitQueue, moveEntry, waitQueues } from "@/lib/hh69/waits";
 import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69Round } from "@/lib/hh69/types";
 import { collectLoadErrors } from "@/lib/supabase/errors";
 
@@ -99,12 +105,15 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   let slugs: string[] = [];
   const issues: Issue[] = [];
   // ตารางเรียน / ชั่วโมงเรียน (migration 20261219110000)
+  let waits: { moves: MoveEntry[]; queues: WaitQueue[]; ready: boolean } = { moves: [], queues: [], ready: true };
   const sessionTabs = tab === "sessions" || tab === "credits";
   let sessions: Hh69SessionRow[] = [];
   let credits = new Map<string, Hh69CreditRow>();
   let sessionCount = 0;
   let coaches: Hh69Coach[] = [];
   let upcoming: Map<string, string[]> | null = null;
+  let learnerRules: LoadedLearnerRules | null = null;
+  let checkinMinutes: number | undefined;
   const weekParam = text(query.week);
   let week = hh69MondayOf(hh69BangkokDate(new Date(now).toISOString()) ?? new Date(now).toISOString().slice(0, 10));
 
@@ -119,6 +128,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
       for (const row of bookings) bookingCounts.set(row.round_id, (bookingCounts.get(row.round_id) ?? 0) + 1);
       members = new Map(bookings[0] ? [[bookings[0].id, { booking_id: bookings[0].id, linked: true, member_code: "PEAGC-0100", member_id: "sample", member_status: "active" }]] : []);
       counts = { remaining: bookings.filter((row) => !row.anonymized_at).length, total: bookings.length };
+      learnerRules = { rounds: rounds.map((round) => ({ ...round, move_set: null, weekdays: round.weekdays ?? null })), rules: defaultLearnerRules, state: "ok" };
     }
   } else if (isHh69Id(cohortId)) {
     const db = await hh69Session();
@@ -158,6 +168,13 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         counts = { remaining: countResult.remaining, total: countResult.total };
         countsFailed = Boolean(countResult.error);
         issues.push({ error: countResult.error, label: "จำนวนการสมัคร" });
+      }
+      if (tab === "settings") learnerRules = await loadLearnerRules(db, id);
+      if (tab === "sessions") checkinMinutes = (await loadCheckinMinutes(db, [id])).get(id);
+      if (tab === "waits") {
+        const [waitResult, moveResult] = await Promise.all([hh69LoadWaits(db, { cohortId: id }), hh69LoadMoves(db, id)]);
+        waits = { moves: moveResult.data.map(moveEntry), queues: waitQueues(waitResult.data, now), ready: !hh69SchemaMissing(waitResult.error) && !hh69SchemaMissing(moveResult.error) };
+        if (waits.ready) issues.push({ error: waitResult.error, label: "คิวรอ" }, { error: moveResult.error, label: "ประวัติย้าย" });
       }
       if (sessionTabs) {
         const creditResult = await hh69LoadCredits(db, id);
@@ -301,6 +318,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         {tab === "sessions" ? (
           <Hh69AdminSessions
             bookings={bookings}
+            checkinMinutes={checkinMinutes}
             coaches={coaches}
             cohortId={project.id}
             credits={credits}
@@ -314,6 +332,8 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
           />
         ) : null}
 
+        {tab === "waits" ? <Hh69AdminWaits cohortId={project.id} disabled={bypass} moves={waits.moves} queues={waits.queues} ready={waits.ready} status={status} /> : null}
+
         {tab === "credits" ? <Hh69AdminCredits bookings={bookings} credits={credits} members={members} rounds={rounds} /> : null}
 
         {tab === "settings" ? (
@@ -324,6 +344,10 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
               {/* Keyed by updated_at too, so the form (holiday date boxes included) starts fresh after each save. */}
               <Hh69AdminCohortForm cohort={project} disabled={bypass} key={`${project.id}:${project.updated_at}`} origin={origin} returnTo={returnTo} />
             </section>
+
+            {learnerRules ? (
+              <Hh69AdminLearnerRules cohortId={project.id} disabled={bypass} loaded={learnerRules} returnTo={href("settings", { hash: "learner-rules" })} status={status} />
+            ) : null}
 
             <section className="mt-6 grid gap-3 rounded-xl border border-danger/30 bg-white p-5 shadow-card">
               <h2 className={hh69SectionTitle}>{project.is_test ? "ลบโครงการทดสอบ" : "ลบโครงการ"}</h2>

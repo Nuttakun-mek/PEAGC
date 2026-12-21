@@ -4,6 +4,9 @@ import { hh69OffScheduleName } from "../hh69/session-plan";
 import { HH69_ADMIN_PATH } from "../hh69/types";
 import { addDays } from "./booking";
 
+/** "สมชาย (ชาย)", or the first name alone; number = which class of the course it is for them, "5/10". */
+export type ProjectLearner = { name: string; number: string | null };
+
 /** One class of a sign-up project (schema hh69), shown next to the club's own rounds in the lesson calendar. */
 export type ProjectSession = {
   cancelled: boolean;
@@ -14,15 +17,17 @@ export type ProjectSession = {
   /** the same class on the project's own page */
   href: string;
   id: string;
-  /** "สมชาย (ชาย)", the first name alone without a nickname: everyone in it */
-  learners: string[];
+  /** everyone in it */
+  learners: ProjectLearner[];
   /** "คาบโครงการ", or what a class outside the schedule is called */
   kindLabel: string;
-  /** which class of the course: "5/10"; null for one outside the schedule */
+  /** which class of the group: "5/10"; null for one outside the schedule */
   number: string | null;
   start_time: string;
   taken: number;
   title: string;
+  /** people in the queue for it */
+  waiting: number;
 };
 
 type CohortName = { session_count?: number; title: string };
@@ -38,9 +43,11 @@ export type ProjectSessionRow = {
   is_extra?: boolean;
   kind: string;
   session_index?: number | null;
-  seats: Array<{ bookings?: ShortName | ShortName[] | null; status: string }> | null;
+  seats: Array<{ bookings?: ShortName | ShortName[] | null; id?: string; status: string }> | null;
   starts_at: string;
   status: string;
+  /** from the queue, read apart from the classes */
+  waiting?: number;
 };
 
 /** Monday of the week `date` is in. */
@@ -49,7 +56,7 @@ export function mondayOf(date: string) {
   return addDays(date, -((weekday + 6) % 7));
 }
 
-function shortName(person: ShortName | null | undefined) {
+export function shortName(person: ShortName | null | undefined) {
   const first = person?.first_name.trim() ?? "";
   const nickname = realNickname(person?.nickname);
   return nickname && nickname !== first ? `${first} (${nickname})`.trim() : first;
@@ -58,7 +65,8 @@ function shortName(person: ShortName | null | undefined) {
 /** Everyone the class has room for is in it: shown green. */
 export const isFullClass = (session: Pick<ProjectSession, "cancelled" | "capacity" | "taken">) => !session.cancelled && session.capacity > 0 && session.taken >= session.capacity;
 
-export function toProjectSession(row: ProjectSessionRow, bypass = false): ProjectSession {
+/** numberOf: "5/10" of a seat; without it the names stand alone. */
+export function toProjectSession(row: ProjectSessionRow, { bypass = false, numberOf }: { bypass?: boolean; numberOf?: (seatId: string) => string | null } = {}): ProjectSession {
   const cohort = Array.isArray(row.cohorts) ? row.cohorts[0] : row.cohorts;
   const date = hh69BangkokDate(row.starts_at);
   const taken = (row.seats ?? []).filter((seat) => seat.status !== "cancelled");
@@ -71,16 +79,32 @@ export function toProjectSession(row: ProjectSessionRow, bypass = false): Projec
     href: `${HH69_ADMIN_PATH}/${row.cohort_id}?tab=sessions&week=${mondayOf(date)}${bypass ? "&bypass=admin" : ""}#session-${row.id}`,
     id: row.id,
     learners: taken
-      .map((seat) => (Array.isArray(seat.bookings) ? seat.bookings[0] : seat.bookings))
-      .map(shortName)
-      .filter(Boolean)
-      .sort((a, b) => a.localeCompare(b, "th")),
+      .map((seat) => ({ name: shortName(Array.isArray(seat.bookings) ? seat.bookings[0] : seat.bookings), number: (seat.id && numberOf?.(seat.id)) || null }))
+      .filter((learner) => learner.name)
+      .sort((a, b) => a.name.localeCompare(b.name, "th")),
     kindLabel: row.kind === "makeup" ? hh69OffScheduleName(row) : "คาบโครงการ",
     number: row.session_index && cohort?.session_count ? `${row.session_index}/${cohort.session_count}` : null,
     start_time: hh69BangkokClock(row.starts_at),
     taken: taken.length,
     title: cohort?.title ?? "โครงการรับสมัคร",
+    waiting: row.waiting ?? 0,
   };
+}
+
+/** "รอ 2" while people queue for the class, "" otherwise. */
+export const waitingNote = (session: Pick<ProjectSession, "cancelled" | "waiting">) => (session.cancelled || !session.waiting ? "" : `รอ ${session.waiting}`);
+
+/** "สมชาย (ชาย) 5/10" */
+export const learnerText = (learner: ProjectLearner) => [learner.name, learner.number].filter(Boolean).join(" ");
+
+/** The group's own number, only while no learner carries one: their numbers may differ. */
+export const groupNumber = (session: Pick<ProjectSession, "learners" | "number">) => (session.learners.some((learner) => learner.number) ? null : session.number);
+
+/** "ว่าง 1", "รอ 2", "5/10 · ว่าง 2" when empty: the places left and who queues for it. */
+export function projectNote(session: ProjectSession) {
+  if (session.cancelled) return "";
+  const free = session.capacity - session.taken;
+  return [session.number ? groupNumber(session) : session.kindLabel, free > 0 ? `ว่าง ${free}` : "", waitingNote(session)].filter(Boolean).join(" · ");
 }
 
 /** "โปรจั๊ม (นายนรินทร์ …)" → "โปรจั๊ม": the part that fits in a calendar cell. */
@@ -111,14 +135,14 @@ export function sampleProjectSessions(today: string): ProjectSession[] {
         id: SAMPLE_PROJECT_SESSION_ID,
         kind: "regular",
         seats: [
-          { bookings: { first_name: "สมาชิก", nickname: "หนึ่ง" }, status: "booked" },
-          { bookings: { first_name: "ผู้เรียน", nickname: "สอง" }, status: "booked" },
+          { bookings: { first_name: "สมาชิก", nickname: "หนึ่ง" }, id: "sample-1", status: "booked" },
+          { bookings: { first_name: "ผู้เรียน", nickname: "สอง" }, id: "sample-2", status: "booked" },
         ],
         session_index: 5,
         starts_at: `${today}T19:00:00+07:00`,
         status: "scheduled",
       },
-      true,
+      { bypass: true, numberOf: (seat) => (seat === "sample-1" ? "5/10" : "4/10") },
     ),
   ];
 }

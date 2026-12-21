@@ -10,7 +10,8 @@ import { formatThaiDateWithWeekday } from "@/lib/display";
 import { hh69BangkokClock } from "@/lib/hh69/admin";
 import { type DayClass, type DaySeat, type DayViewer, dayFree, daySummary } from "@/lib/hh69/day-board";
 import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
-import { hh69CanMarkAttendance, hh69OffScheduleName } from "@/lib/hh69/session-plan";
+import type { WithCheckinMinutes } from "@/lib/hh69/learner-rules";
+import { HH69_CHECKIN_MINUTES, hh69CanMarkAttendance, hh69CheckinText, hh69OffScheduleName } from "@/lib/hh69/session-plan";
 import { lessonsAdminHref } from "@/lib/lessons/admin";
 import { addDays } from "@/lib/lessons/booking";
 
@@ -63,7 +64,7 @@ function SeatRow({ canMark, coachPage, day, member, seat }: { canMark: boolean; 
     <li className={`flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2 text-sm ${seat.mine ? "bg-brand-50" : "bg-canvas"}`}>
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="font-medium text-ink">
-          {seat.learner}
+          {seat.learner} {seat.number ? <span className="tabular-nums">{seat.number}</span> : null}
           {seat.mine ? <span className="font-normal text-ink-muted"> (คุณ)</span> : null}
         </span>
         <StatusBadge tone={view.tone}>{seat.mine && seat.status === "booked" ? "จองแล้ว" : view.label}</StatusBadge>
@@ -119,7 +120,7 @@ export function DayBoard({
   nowMs,
   viewer,
 }: {
-  classes: DayClass[];
+  classes: Array<DayClass & WithCheckinMinutes>;
   /** shown on /coach: ticks go back there */
   coachPage?: CoachPage;
   day: string;
@@ -149,7 +150,7 @@ export function DayBoard({
       ) : null}
       <ul className="grid gap-3 md:grid-cols-2">
         {classes.map((item) => {
-          const canMark = (viewer === "staff" || coachPage?.staff || (viewer === "coach" && item.own)) && !disabled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs));
+          const canMark = (viewer === "staff" || coachPage?.staff || (viewer === "coach" && item.own)) && !disabled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs), item.checkin_open_minutes);
           const free = dayFree(item);
           return (
             <li className={`min-w-0 rounded-xl border bg-white p-4 ${item.own || item.seats.some((seat) => seat.mine) ? "border-brand-600" : "border-line"}`} key={item.id}>
@@ -161,7 +162,7 @@ export function DayBoard({
               </p>
               <p className="text-sm text-ink-muted">
                 {item.project}
-                {item.is_test ? " (ทดสอบ)" : ""} · {item.kind === "makeup" ? hh69OffScheduleName(item) : `ครั้งที่ ${item.session_index}`}
+                {item.is_test ? " (ทดสอบ)" : ""} · {item.kind === "makeup" ? hh69OffScheduleName(item) : `ครั้งที่ ${item.session_index}${viewer === "student" ? "" : " ของกลุ่ม"}`}
               </p>
               <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-muted">
                 <span className="inline-flex items-center gap-1">
@@ -192,7 +193,8 @@ export function DayBoard({
       </ul>
       {viewer === "student" ? null : (
         <p className="text-sm text-ink-muted">
-          เช็กชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ{viewer === "coach" && !coachPage?.staff ? " เฉพาะคาบที่ขึ้นว่า \"คาบของฉัน\" ถ้าคาบที่สอนไม่ขึ้น ให้เจ้าหน้าที่เลือกผู้สอนประจำกลุ่ม" : ""}
+          {hh69CheckinText(classes.map((item) => item.checkin_open_minutes ?? HH69_CHECKIN_MINUTES))}
+          {viewer === "coach" && !coachPage?.staff ? " เฉพาะคาบที่ขึ้นว่า \"คาบของฉัน\" ถ้าคาบที่สอนไม่ขึ้น ให้เจ้าหน้าที่เลือกผู้สอนประจำกลุ่ม" : ""}
         </p>
       )}
     </div>

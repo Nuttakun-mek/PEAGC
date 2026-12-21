@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hh69CanMarkAttendance, hh69LiveSeats, hh69MondayOf, hh69OffScheduleName, hh69PlanSessions, hh69SessionState, hh69WeekRange } from "./session-plan";
+import { hh69CanMarkAttendance, hh69CheckinText, hh69LiveSeats, hh69MondayOf, hh69OffScheduleName, hh69PlanSessions, hh69SessionState, hh69WeekRange } from "./session-plan";
 
 describe("hh69PlanSessions", () => {
   it("lists every regular session of every group (Mon+Thu, 4 sessions)", () => {
@@ -49,6 +49,21 @@ describe("hh69CanMarkAttendance", () => {
     expect(hh69CanMarkAttendance(start, new Date("2026-12-21T09:29:00.000Z"))).toBe(false);
     expect(hh69CanMarkAttendance(start, new Date("2026-12-21T09:30:00.000Z"))).toBe(true);
   });
+
+  it("follows the project's own time", () => {
+    const start = "2026-12-21T10:00:00.000Z";
+    expect(hh69CanMarkAttendance(start, new Date("2026-12-21T08:59:00.000Z"), 60)).toBe(false);
+    expect(hh69CanMarkAttendance(start, new Date("2026-12-21T09:00:00.000Z"), 60)).toBe(true);
+    expect(hh69CanMarkAttendance(start, new Date("2026-12-21T09:59:00.000Z"), 0)).toBe(false);
+  });
+});
+
+it("says when check-in opens", () => {
+  expect(hh69CheckinText([])).toBe("เช็กชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ");
+  expect(hh69CheckinText([45, 45])).toBe("เช็กชื่อได้ตั้งแต่ 45 นาทีก่อนเริ่มคาบ");
+  expect(hh69CheckinText([60])).toBe("เช็กชื่อได้ตั้งแต่ 1 ชม. ก่อนเริ่มคาบ");
+  expect(hh69CheckinText([0])).toBe("เช็กชื่อได้ตั้งแต่เวลาเริ่มคาบ");
+  expect(hh69CheckinText([0, 30])).toBe("เช็กชื่อได้เร็วสุด 30 นาทีก่อนเริ่มคาบ เวลาต่างกันตามโครงการ");
 });
 
 describe("hh69MondayOf / hh69WeekRange", () => {

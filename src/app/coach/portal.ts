@@ -6,6 +6,8 @@ import { redirect } from "next/navigation";
 import { resolveAccess } from "@/lib/auth/access";
 import { canAccessArea, hasAdminRole } from "@/lib/auth/roles";
 import { getSessionIdentity, getSessionRoles } from "@/lib/auth/session";
+import { sampleCoachCodeBook } from "@/lib/lessons/coach-code";
+import { loadCoachCodes } from "@/lib/lessons/coach-code-load";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
 import type { LessonCoach } from "@/lib/lessons/types";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
@@ -23,6 +25,8 @@ export type CoachPortalProblem = "schema-outdated" | "not-linked" | "inactive" |
 
 export type CoachPortal = {
   clubId: string | null;
+  /** coach id -> instructor code (PEAGC-TP01); only those who have one */
+  codes: Map<string, string>;
   /** the coach whose schedule is shown */
   coach: LessonCoach | null;
   /** staff only: every coach of the club, for the picker */
@@ -49,6 +53,7 @@ export async function resolveCoachPortal(params: { bypass?: string; coach?: stri
     const coach = sample.coaches.find((item) => item.user_id) ?? sample.coaches[0];
     return {
       clubId: coach.club_id,
+      codes: new Map(sampleCoachCodeBook([coach.id]).rows.map((row) => [row.coach_id, row.code])),
       coach,
       coaches: [],
       displayName: coachLabel(coach),
@@ -76,6 +81,7 @@ export async function resolveCoachPortal(params: { bypass?: string; coach?: stri
     if (!outdated) logDbError("coach.portal own coach", own.error);
     return {
       clubId: null,
+      codes: new Map(),
       coach: null,
       coaches: [],
       displayName: access.displayName,
@@ -92,15 +98,17 @@ export async function resolveCoachPortal(params: { bypass?: string; coach?: stri
   const clubId = ownCoach?.club_id ?? staffClub ?? roles.find((role) => role.role_key === "coach")?.club_id ?? null;
 
   let coaches: LessonCoach[] = [];
-  if (isStaff && clubId) {
-    const { data, error } = await supabase
-      .from("lesson_coaches")
-      .select(coachColumns)
-      .eq("club_id", clubId)
-      .is("archived_at", null)
-      .order("full_name", { ascending: true });
-    if (error) logDbError("coach.portal coaches", error);
-    coaches = (data ?? []) as LessonCoach[];
+  let codes = new Map<string, string>();
+  if (clubId) {
+    const [list, given] = await Promise.all([
+      isStaff
+        ? supabase.from("lesson_coaches").select(coachColumns).eq("club_id", clubId).is("archived_at", null).order("full_name", { ascending: true })
+        : { data: null, error: null },
+      loadCoachCodes(supabase, clubId),
+    ]);
+    if (list.error) logDbError("coach.portal coaches", list.error);
+    coaches = (list.data ?? []) as LessonCoach[];
+    codes = given;
   }
 
   const picked = isStaff && params.coach ? (coaches.find((item) => item.id === params.coach) ?? null) : null;
@@ -115,6 +123,7 @@ export async function resolveCoachPortal(params: { bypass?: string; coach?: stri
 
   return {
     clubId,
+    codes,
     coach,
     coaches,
     displayName: ownCoach ? coachLabel(ownCoach) : access.displayName,

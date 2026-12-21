@@ -17,28 +17,47 @@ export const lessonCronSteps = [
   "queue_event_reminders",
 ] as const;
 
-export type LessonCronStep = (typeof lessonCronSteps)[number];
+/**
+ * Run after the steps above, in schema hh69:
+ *   sweep_waits             project groups with a free place and a queue: the place came free too
+ *                           close to a class to give it out then, and that class is over now
+ */
+export const projectCronSteps = ["sweep_waits"] as const;
+
+export type LessonCronStep = (typeof lessonCronSteps | typeof projectCronSteps)[number];
 
 /**
- * Steps added by a later migration (20261126090000_lesson_requests_reminders.sql): until it is
- * applied the function does not exist, which is reported as skipped instead of failing the run.
+ * Steps added by a later migration (20261126090000_lesson_requests_reminders.sql,
+ * 20261222090000_hh69_self_service.sql): until it is applied the function does not exist, which is
+ * reported as skipped instead of failing the run.
  */
-const laterMigrationSteps = new Set<LessonCronStep>(["queue_event_reminders"]);
+const laterMigrationSteps = new Set<LessonCronStep>(["queue_event_reminders", "sweep_waits"]);
+
+/** PGRST106: the hh69 schema itself is not there for the API. */
+const notInstalled = (error: NonNullable<RpcError>) => classifyDbError(error) === "schema-outdated" || error.code === "PGRST106";
 
 type RpcError = { code?: string | null; message: string } | null;
-export type LessonCronRpc = (name: LessonCronStep) => PromiseLike<{ data: unknown; error: RpcError }>;
+export type LessonCronRpc<Step extends LessonCronStep = LessonCronStep> = (name: Step) => PromiseLike<{ data: unknown; error: RpcError }>;
 
 export type LessonCronResult = {
   ok: boolean;
   steps: Array<{ code?: string; error?: string; ok: boolean; result?: unknown; skipped?: "schema-outdated"; step: LessonCronStep }>;
 };
 
-export async function runLessonCron(rpc: LessonCronRpc): Promise<LessonCronResult> {
+export function runLessonCron(rpc: LessonCronRpc<(typeof lessonCronSteps)[number]>) {
+  return runSteps(lessonCronSteps, rpc);
+}
+
+export function runProjectCron(rpc: LessonCronRpc<(typeof projectCronSteps)[number]>) {
+  return runSteps(projectCronSteps, rpc);
+}
+
+async function runSteps<Step extends LessonCronStep>(names: readonly Step[], rpc: LessonCronRpc<Step>): Promise<LessonCronResult> {
   const steps: LessonCronResult["steps"] = [];
-  for (const step of lessonCronSteps) {
+  for (const step of names) {
     try {
       const { data, error } = await rpc(step);
-      if (error && laterMigrationSteps.has(step) && classifyDbError(error) === "schema-outdated") {
+      if (error && laterMigrationSteps.has(step) && notInstalled(error)) {
         steps.push({ ok: true, skipped: "schema-outdated", step });
         continue;
       }
