@@ -67,6 +67,25 @@ test("each tab offers its own add button; courses and packages are separate tabs
   await expect(page.getByRole("button", { name: "เพิ่มสถานที่" })).toBeVisible();
 });
 
+test("staff close and open course booking for members on the courses page; the calendar is not marked closed", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/lessons?tab=courses");
+  const menu = (name: string) => page.locator("aside, nav").getByRole("link", { name }).first();
+  const section = page.locator("#member-booking");
+  for (const [from, to, confirm] of [["เปิดอยู่", "ปิดอยู่", "ปิดโมดูล"], ["ปิดอยู่", "เปิดอยู่", "เปิดโมดูล"]]) {
+    await expect(section).toContainText(from);
+    await section.getByRole("switch").click();
+    await page.getByRole("button", { name: confirm }).click();
+    await expect(section).toContainText(to);
+    await expect(page).toHaveURL(/tab=courses/);
+    if (to === "ปิดอยู่") {
+      await expect(menu("คอร์สและแพ็กเกจ")).toContainText("ปิดสำหรับสมาชิก");
+      await expect(menu("ปฏิทินและเช็กชื่อ")).not.toContainText("ปิดสำหรับสมาชิก");
+      if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/member-booking-1280.png` });
+    }
+  }
+});
+
 test("adding a course: a refused save keeps the panel open, a save closes it and lists the course", async ({ page }) => {
   await signIn(page);
   await page.goto("/admin/lessons?tab=courses");

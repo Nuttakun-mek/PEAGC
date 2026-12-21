@@ -16,7 +16,8 @@ export type ModuleInfo = {
 
 export const moduleCatalog: ModuleInfo[] = [
   {
-    adminPaths: ["/admin/lessons"],
+    // Only club courses: the calendar also holds sign-up projects, which this switch does not touch.
+    adminPaths: ["/admin/lessons?tab=courses"],
     defaultEnabled: true,
     description: "สมาชิกเลือกคอร์ส จองรอบเรียน เข้าคิวสำรอง ย้ายรอบ และยกเลิกการจอง",
     key: "lessons",

@@ -25,10 +25,11 @@ export async function MemberCoachRole({ isBypass, memberId, status }: { isBypass
   let isCoach = false;
   if (!isBypass) {
     const supabase = await createClient();
-    const [memberResult, coachResult] = await Promise.all([
-      supabase.from("members").select("coach_request_status, coach_requested_at, coach_decided_at").eq("id", memberId).maybeSingle(),
-      supabase.from("lesson_coaches").select("id").eq("member_id", memberId).eq("status", "active").is("archived_at", null).limit(1),
-    ]);
+    const memberResult = await supabase.from("members").select("user_id, coach_request_status, coach_requested_at, coach_decided_at").eq("id", memberId).maybeSingle();
+    // Staff may also have linked the login by email on the instructors tab, which leaves member_id empty.
+    const login = memberResult.data?.user_id as string | null | undefined;
+    const coaches = supabase.from("lesson_coaches").select("id").eq("status", "active").is("archived_at", null).limit(1);
+    const coachResult = await (login ? coaches.or(`member_id.eq.${memberId},user_id.eq.${login}`) : coaches.eq("member_id", memberId));
     if (memberResult.error && classifyDbError(memberResult.error) === "schema-outdated") return null;
     request = memberResult.data ?? null;
     isCoach = Boolean(coachResult.data?.length);

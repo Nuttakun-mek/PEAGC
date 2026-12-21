@@ -298,4 +298,11 @@ test("a member who teaches is confirmed as an instructor on the same login", asy
   await expect(proPage).toHaveURL(/\/coach$/);
   await expect(proPage.getByRole("heading", { level: 1 })).toBeVisible();
   await proPage.close();
+
+  // Linked by email on the instructors tab instead: no member on the instructor row, same answer here.
+  await query("update public.lesson_coaches set member_id = null where user_id = $1", [pro.id]);
+  await query("update public.members set coach_request_status = null where id = $1", [member.id]);
+  await page.goto(`/admin/members/${member.id}`);
+  await expect(page.locator("#member-coach")).toContainText("เป็นผู้สอนแล้ว");
+  await expect(page.locator("#member-coach").getByRole("button")).toHaveCount(0);
 });

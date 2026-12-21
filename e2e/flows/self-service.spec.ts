@@ -104,6 +104,8 @@ test.beforeAll(async () => {
     await cleanup(db);
     clubId = await ensureClub(db);
     admin = await createAdmin(db, clubId);
+    // As on the live site: club courses closed to members. A project's learners are not affected.
+    await db.query("insert into public.club_modules (club_id, module_key, enabled) values ($1, 'lessons', false)", [clubId]);
   });
   me = await member("me", "ฉันเอง", "772001", "0811130001");
   other = await member("other", "อีกคน", "772002", "0811130002");
@@ -319,11 +321,14 @@ test("a queue joined at the very moment the place comes free is not forgotten", 
 test("instructor codes: given in order per type, never two alike, and shown where staff look", async ({ page }) => {
   await signIn(page, admin);
   const type = async (code: string) => one<string>("select id as v from public.lesson_coach_types where club_id = $1 and code = $2", [clubId, code]);
+  // The club starts with one type for everyone, TP/GI; staff may add others.
+  expect(await query("select code from public.lesson_coach_types where club_id = $1", [clubId])).toEqual([{ code: "TP/GI" }]);
+  await query("insert into public.lesson_coach_types (club_id, code, name) values ($1, 'GI', 'Golf Instructor')", [clubId]);
   const codes = () => query("select code from public.lesson_coach_codes where club_id = $1 order by code", [clubId]);
   for (const [name, letters, code] of [
-    ["โปรหนึ่ง ทดสอบ", "TP", "PEAGC-TP01"],
-    ["โปรสอง ทดสอบ", "TP", "PEAGC-TP02"],
-    ["ครูหนึ่ง ทดสอบ", "GI", "PEAGC-GI01"],
+    ["โปรหนึ่ง ทดสอบ", "TP/GI", "PEAGC-TP/GI-01"],
+    ["โปรสอง ทดสอบ", "TP/GI", "PEAGC-TP/GI-02"],
+    ["ครูหนึ่ง ทดสอบ", "GI", "PEAGC-GI-01"],
   ]) {
     await page.goto("/admin/lessons?tab=coaches");
     await page.getByRole("button", { name: "เพิ่มผู้สอน" }).click();
@@ -342,7 +347,7 @@ test("instructor codes: given in order per type, never two alike, and shown wher
   await row.locator('input[name="coachCodeNo"]').fill("1");
   await row.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
   await expect(page.getByText("บันทึกข้อมูลผู้สอนแล้ว แต่รหัสยังไม่เปลี่ยน")).toBeVisible();
-  expect(await codes()).toEqual([{ code: "PEAGC-GI01" }, { code: "PEAGC-TP01" }, { code: "PEAGC-TP02" }]);
+  expect(await codes()).toEqual([{ code: "PEAGC-GI-01" }, { code: "PEAGC-TP/GI-01" }, { code: "PEAGC-TP/GI-02" }]);
 
   // Another prefix changes every code at once; the class panel shows it next to the instructor.
   const format = page.locator("#instructor-codes");
@@ -350,9 +355,9 @@ test("instructor codes: given in order per type, never two alike, and shown wher
   await format.locator('input[name="prefix"]').fill("golf");
   await format.getByRole("button", { name: "บันทึกคำนำหน้า" }).click();
   await expect(page.getByText("บันทึกคำนำหน้าแล้ว")).toBeVisible();
-  expect(await codes()).toEqual([{ code: "GOLF-GI01" }, { code: "GOLF-TP01" }, { code: "GOLF-TP02" }]);
-  await query("update hh69.sessions set coach_id = (select coach_id from public.lesson_coach_codes where club_id = $1 and code = 'GOLF-TP01') where id = $2", [clubId, await session(late, 1)]);
+  expect(await codes()).toEqual([{ code: "GOLF-GI-01" }, { code: "GOLF-TP/GI-01" }, { code: "GOLF-TP/GI-02" }]);
+  await query("update hh69.sessions set coach_id = (select coach_id from public.lesson_coach_codes where club_id = $1 and code = 'GOLF-TP/GI-01') where id = $2", [clubId, await session(late, 1)]);
   await page.goto(`/admin/lessons?tab=calendar&class=${await session(late, 1)}`);
-  await expect(page.getByText("GOLF-TP01")).toBeVisible();
+  await expect(page.getByText("GOLF-TP/GI-01")).toBeVisible();
   await query("update public.lesson_coach_code_settings set prefix = 'PEAGC' where club_id = $1", [clubId]);
 });

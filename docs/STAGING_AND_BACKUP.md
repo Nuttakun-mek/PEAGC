@@ -43,18 +43,21 @@ node scripts/cleanup-test-data.mjs --apply
 
 ไฟล์ `.github/workflows/db-backup.yml` รันทุกวันเวลา 02:30 น. (เวลาไทย) และกดรันเองได้จากแท็บ Actions
 
-- ใช้ `pg_dump` ดึงโครงสร้างและข้อมูลของ schema `public` (ข้อมูลชมรมทั้งหมด) และ `auth` (บัญชีเข้าระบบ) เป็นไฟล์ `.dump` แบบบีบอัด
+- ใช้ `pg_dump` ดึงโครงสร้างและข้อมูลของ schema `public` (ข้อมูลชมรม) `hh69` (โครงการเรียนและผู้สมัคร) และ `auth` (บัญชีเข้าระบบ) แล้วเข้ารหัสเป็นไฟล์ `.dump.gpg`
+- repo นี้เป็นสาธารณะ ใครก็ดาวน์โหลด Artifact ได้ จึงห้ามอัปโหลดไฟล์ที่ไม่เข้ารหัส
 - เก็บเป็น Artifact ของ GitHub Actions 14 วัน แล้วลบเอง
-- ตั้งค่าครั้งเดียว: GitHub > Settings > Secrets and variables > Actions > New repository secret
-  ชื่อ `SUPABASE_DB_URL` ค่าเป็น connection string ของระบบจริงจาก Supabase > Project Settings > Database
+- ตั้งค่าครั้งเดียว 2 ค่า: GitHub > Settings > Secrets and variables > Actions > New repository secret
+  1. `BACKUP_PASSPHRASE` รหัสสำหรับเปิดไฟล์ ยาว 20 ตัวขึ้นไป และเก็บสำเนาไว้นอก GitHub ด้วย ถ้าหายจะเปิดไฟล์สำรองไม่ได้
+  2. `SUPABASE_DB_URL` ค่าเป็น connection string ของระบบจริงจาก Supabase > Project Settings > Database
   (แบบ Session pooler พอร์ต 5432 เช่น `postgresql://postgres.<ref>:<รหัสผ่าน>@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres`)
-- ถ้ายังไม่ได้ตั้ง secret งานจะข้ามไปเฉยๆ ไม่ขึ้นว่าล้มเหลว
+- ถ้ายังตั้งไม่ครบทั้ง 2 ค่า งานจะไม่สำรองและขึ้นคำเตือน แต่สถานะงานยังเป็นสำเร็จ
 - ไฟล์สลิปและรูปใน Storage ไม่อยู่ในไฟล์นี้ (Supabase เก็บแยก)
 
 กู้ข้อมูลกลับ (ทำกับโปรเจกต์ UAT หรือโปรเจกต์ใหม่ก่อนเสมอ แล้วตรวจให้ครบก่อนแตะระบบจริง)
 
 ```bash
-# ดาวน์โหลด artifact จากหน้า Actions แล้วแตกไฟล์ zip
+# ดาวน์โหลด artifact จากหน้า Actions แล้วแตกไฟล์ zip จากนั้นถอดรหัส (ระบบจะถาม BACKUP_PASSPHRASE)
+gpg --output peagc-YYYYMMDD-HHMM.dump --decrypt peagc-YYYYMMDD-HHMM.dump.gpg
 pg_restore --clean --if-exists --no-owner --no-privileges -d "<connection-string-ปลายทาง>" peagc-YYYYMMDD-HHMM.dump
 ```
 

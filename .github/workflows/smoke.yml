@@ -51,10 +51,3 @@ jobs:
           SMOKE_ADMIN_EMAIL: ${{ secrets.SMOKE_ADMIN_EMAIL }}
           SMOKE_ADMIN_PASSWORD: ${{ secrets.SMOKE_ADMIN_PASSWORD }}
           SMOKE_ENROLL_SLUG: ${{ vars.SMOKE_ENROLL_SLUG }}
-
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: smoke-report
-          path: playwright-report
-          retention-days: 7

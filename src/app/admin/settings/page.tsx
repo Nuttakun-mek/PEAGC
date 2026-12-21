@@ -120,7 +120,7 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
                       {item.adminPaths.map((path) => (
                         <Link
                           className="font-medium text-brand-600 underline-offset-2 hover:underline"
-                          href={`${path}${bypassQuery}`}
+                          href={`${path}${bypassQuery && path.includes("?") ? bypassQuery.replace("?", "&") : bypassQuery}`}
                           key={path}
                         >
                           จัดการที่หน้า{adminPageName(path)}

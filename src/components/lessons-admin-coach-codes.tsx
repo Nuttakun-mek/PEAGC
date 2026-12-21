@@ -18,11 +18,11 @@ function TypeFields({ disabled, type }: { disabled: boolean; type?: CoachType })
           className={`${fieldInput} uppercase`}
           defaultValue={type?.code}
           disabled={disabled}
-          maxLength={5}
+          maxLength={11}
           name="code"
-          pattern="[A-Za-z]{1,5}"
+          pattern="[A-Za-z]{1,5}(\/[A-Za-z]{1,5})?"
           required
-          title="ตัวอักษรอังกฤษ 1–5 ตัว"
+          title="ตัวอักษรอังกฤษ 1–5 ตัว หรือสองชุดคั่นด้วย / เช่น TP/GI"
         />
       </label>
       <label className="block min-w-0">
@@ -38,13 +38,13 @@ export function LessonsAdminCoachCodes({ book, disabled, listedCoachIds }: { boo
   const SaveIcon = appIcons.save;
   const AddIcon = appIcons.add;
   const listed = new Set(listedCoachIds);
-  const typeGrid = "grid grid-cols-[6rem_minmax(0,1fr)] items-end gap-3 @lg:grid-cols-[6rem_minmax(0,1fr)_auto]";
+  const typeGrid = "grid grid-cols-[7rem_minmax(0,1fr)] items-end gap-3 @lg:grid-cols-[7rem_minmax(0,1fr)_auto]";
   const typeButton = `${buttonClass("secondary")} col-span-2 @lg:col-span-1`;
   return (
     <details className={`group/codes mt-4 scroll-mt-24 ${cardFlat}`} id="instructor-codes">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 px-5 py-3 text-sm font-semibold text-ink [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">
-          รูปแบบรหัสผู้สอน <span className="font-normal text-ink-subtle">เช่น {coachCode(book.prefix, book.types[0]?.code ?? "TP", 1)}</span>
+          รูปแบบรหัสผู้สอน <span className="font-normal text-ink-subtle">เช่น {coachCode(book.prefix, book.types[0]?.code ?? "TP/GI", 1)}</span>
         </span>
         <ChevronDown className="size-4 shrink-0 text-ink-subtle transition group-open/codes:rotate-180" aria-hidden="true" />
       </summary>
@@ -79,7 +79,7 @@ export function LessonsAdminCoachCodes({ book, disabled, listedCoachIds }: { boo
 
         <div>
           <h3 className="text-sm font-semibold text-ink">ประเภทผู้สอน</h3>
-          <p className="text-xs text-ink-subtle">ตัวอักษรอังกฤษ 1–5 ตัว ห้ามซ้ำกัน</p>
+          <p className="text-xs text-ink-subtle">ตัวอักษรอังกฤษ 1–5 ตัว หรือสองชุดคั่นด้วย / เช่น TP/GI ห้ามซ้ำกัน</p>
           <ul className="mt-2 grid gap-3">
             {book.types.map((type) => {
               const users = book.rows.filter((row) => row.type_id === type.id);

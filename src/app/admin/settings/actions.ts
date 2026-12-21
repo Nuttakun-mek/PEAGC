@@ -8,10 +8,14 @@ import { isModuleKey } from "@/lib/modules";
 
 /** Only club owners/admins may open or close member-facing modules. */
 const moduleAdminRoles = ["platform_owner", "club_admin"];
+/** Pages besides /admin/settings that show a switch, and may be returned to. */
+const switchPages = ["/admin/lessons?tab=courses", "/admin/lessons?tab=packages"];
 
 export async function setModuleEnabled(formData: FormData) {
   const key = String(formData.get("module") ?? "");
   const enabled = formData.get("enabled") === "true";
+  const page = switchPages.find((item) => item === formData.get("returnTo"));
+  const back = (status: string, extra = "") => redirect(page ? `${page}&status=${status}` : `/admin/settings?status=${status}${extra}`);
 
   if (!isModuleKey(key)) {
     redirect("/admin/settings?status=invalid-module");
@@ -26,7 +30,7 @@ export async function setModuleEnabled(formData: FormData) {
   );
 
   if (error) {
-    redirect("/admin/settings?status=module-update-failed");
+    back("module-update-failed");
   }
 
   await staff.supabase.from("audit_logs").insert({
@@ -40,5 +44,5 @@ export async function setModuleEnabled(formData: FormData) {
     metadata: { source: "admin.settings" },
   });
 
-  redirect(`/admin/settings?status=${enabled ? "module-opened" : "module-closed"}&module=${key}`);
+  back(enabled ? "module-opened" : "module-closed", `&module=${key}`);
 }

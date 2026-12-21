@@ -25,7 +25,7 @@ export type CoachPortalProblem = "schema-outdated" | "not-linked" | "inactive" |
 
 export type CoachPortal = {
   clubId: string | null;
-  /** coach id -> instructor code (PEAGC-TP01); only those who have one */
+  /** coach id -> instructor code (PEAGC-TP/GI-01); only those who have one */
   codes: Map<string, string>;
   /** the coach whose schedule is shown */
   coach: LessonCoach | null;

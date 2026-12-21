@@ -22,5 +22,8 @@ describe("modules", () => {
     expect(modulesForPath("/admin/payments")).toEqual(["events"]);
     expect(modulesForPath("/admin/content")).toEqual(["scores", "news"]);
     expect(modulesForPath("/admin/members")).toEqual([]);
+    // Closing course booking marks the courses page, not the calendar that sign-up projects also use.
+    expect(modulesForPath("/admin/lessons?tab=courses")).toEqual(["lessons"]);
+    expect(modulesForPath("/admin/lessons")).toEqual([]);
   });
 });

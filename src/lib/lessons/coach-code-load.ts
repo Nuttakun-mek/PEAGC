@@ -6,7 +6,7 @@ import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 
 import { type CoachCodeBook, type CoachCodeRow, type CoachType, DEFAULT_COACH_CODE_PREFIX } from "./coach-code";
 
-/** Coach id -> code ("PEAGC-TP01") of the club. Empty before migration 20261222090000. */
+/** Coach id -> code ("PEAGC-TP/GI-01") of the club. Empty before migration 20261222090000. */
 export async function loadCoachCodes(supabase: SupabaseClient, clubId: string): Promise<Map<string, string>> {
   const { data, error } = await supabase.from("lesson_coach_codes").select("coach_id, code").eq("club_id", clubId);
   if (error && classifyDbError(error) !== "schema-outdated") logDbError("lesson_coach_codes", error);

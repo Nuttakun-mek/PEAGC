@@ -1,7 +1,7 @@
 import type { DbErrorKind } from "@/lib/supabase/errors";
 
 /**
- * Instructor codes such as PEAGC-TP01 (migration 20261222090000): the club's prefix, the letters of
+ * Instructor codes such as PEAGC-TP/GI-01 (migrations 20261222090000 and 20261222130000): the club's prefix, the letters of
  * the instructor's type and a running number per type. The database builds the code people see
  * (view lesson_coach_codes) and hands out the numbers (set_lesson_coach_code); this file mirrors
  * its rules for the hints and checks around the forms.
@@ -20,13 +20,13 @@ export const DEFAULT_COACH_CODE_PREFIX = "PEAGC";
 export const COACH_CODE_NO_MAX = 999;
 
 export function coachCode(prefix: string, typeCode: string, no: number) {
-  return `${prefix}-${typeCode}${String(no).padStart(2, "0")}`;
+  return `${prefix}-${typeCode}-${String(no).padStart(2, "0")}`;
 }
 
-/** "tp" -> "TP"; null when the letters or prefix would be refused by the database. */
+/** "tp/gi" -> "TP/GI"; null when the letters or prefix would be refused by the database. */
 export function parseTypeLetters(value: string) {
   const letters = value.trim().toUpperCase();
-  return /^[A-Z]{1,5}$/.test(letters) ? letters : null;
+  return /^[A-Z]{1,5}(\/[A-Z]{1,5})?$/.test(letters) ? letters : null;
 }
 
 export function parseCodePrefix(value: string) {
@@ -111,14 +111,10 @@ export function coachCodeFailure(answer: unknown, errorKind: DbErrorKind | null)
 
 /** Codes for the preview (?bypass=admin). */
 export function sampleCoachCodeBook(coachIds: string[]): CoachCodeBook {
-  const types = [
-    { code: "GI", id: "00000000-0000-4000-8000-0000000c0de2", name: "Golf Instructor" },
-    { code: "TP", id: "00000000-0000-4000-8000-0000000c0de1", name: "Teaching Pro" },
-  ];
-  const pro = types[1];
+  const pro = { code: "TP/GI", id: "00000000-0000-4000-8000-0000000c0de1", name: "Teaching Pro / Golf Instructor" };
   return {
     prefix: DEFAULT_COACH_CODE_PREFIX,
     rows: coachIds.slice(0, 1).map((coach_id) => ({ code: coachCode(DEFAULT_COACH_CODE_PREFIX, pro.code, 1), code_no: 1, coach_id, type_id: pro.id })),
-    types,
+    types: [pro],
   };
 }

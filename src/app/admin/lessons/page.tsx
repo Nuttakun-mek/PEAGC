@@ -23,6 +23,7 @@ import { LessonsAdminCalendar, LessonsAdminClosureList, LessonsAdminSlotList } f
 import { CoachRequestPanelNotice, LessonsAdminCoachRequests } from "@/components/lessons-admin-coach-requests";
 import { LessonsAdminCoaches } from "@/components/lessons-admin-coaches";
 import { LessonsAdminCourses, LessonsAdminPackages } from "@/components/lessons-admin-courses";
+import { LessonsMemberBookingSwitch } from "@/components/lessons-member-booking-switch";
 import { LessonsAdminDrawer } from "@/components/lessons-admin-dialog";
 import { phaseDetail, phaseInfo } from "@/components/lessons-admin-fields";
 import { LessonsAdminAnnouncement, LessonsAdminRules } from "@/components/lessons-admin-rules";
@@ -36,6 +37,9 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonPrimary, buttonSecondary, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
+import { getStaffClub } from "@/lib/auth/staff";
+import { defaultModuleState } from "@/lib/modules";
+import { getClubModules } from "@/lib/modules-server";
 import { hh69SchemaMissing } from "@/lib/hh69/admin";
 import { Hh69AdminAutoRefresh } from "@/components/hh69/admin-auto-refresh";
 import { Hh69ClassPanel } from "@/components/hh69/class-panel";
@@ -105,6 +109,9 @@ type AdminLessonsPageProps = {
 const statusMessages: Record<string, string> = {
   ...dbFailureMessages,
   ...adminCoachRequestMessages,
+  "module-closed": "ปิดให้สมาชิกจองคอร์สแล้ว คาบของโครงการรับสมัครไม่เปลี่ยน",
+  "module-opened": "เปิดให้สมาชิกจองคอร์สแล้ว",
+  "module-update-failed": "บันทึกไม่สำเร็จ เฉพาะผู้ดูแลชมรมที่เปิดหรือปิดได้",
   "announcement-saved": "บันทึกประกาศแล้ว",
   "attendance-missing": "กรุณาเลือกสถานะเข้าเรียน",
   "attendance-update-failed": "บันทึกการเช็กชื่อไม่สำเร็จ",
@@ -132,7 +139,7 @@ const statusMessages: Record<string, string> = {
   "coach-type-created": "เพิ่มประเภทผู้สอนแล้ว",
   "coach-type-deleted": "ลบประเภทผู้สอนแล้ว",
   "coach-type-in-use": "ลบประเภทนี้ไม่ได้ เพราะมีผู้สอนใช้อยู่ (นับผู้สอนที่เก็บถาวรด้วย)",
-  "coach-type-letters-invalid": "ตัวอักษรของประเภทต้องเป็นตัวอักษรอังกฤษ 1–5 ตัว",
+  "coach-type-letters-invalid": "ตัวอักษรของประเภทต้องเป็นตัวอักษรอังกฤษ 1–5 ตัว หรือสองชุดคั่นด้วย / เช่น TP/GI",
   "coach-type-name-invalid": "ชื่อประเภทต้องมี 1–80 ตัวอักษร",
   "coach-type-not-found": "ไม่พบประเภทผู้สอนนี้ อาจถูกลบไปแล้ว",
   "coach-type-saved": "บันทึกประเภทผู้สอนแล้ว",
@@ -241,7 +248,7 @@ function bannerTone(status: string): BannerTone {
   const key = status.split(":")[0];
   // "program-missing", "slot-missing"…: a required field was empty.
   if (key.endsWith("-missing")) return "error";
-  if (["day-closed", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn"].includes(key)) return "success";
+  if (["day-closed", "module-closed", "module-opened", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn"].includes(key)) return "success";
   if (["coach-created-code", "slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
   if (["coach-saved-code", "coach-type-in-use", "day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
   return toneForStatus(status);
@@ -307,6 +314,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let listFrom = addDays(today, -LIST_PAST_DAYS);
   let closures: LessonClosure[] = [];
   let panel: PanelData | null = null;
+  let memberBooking = { canManage: false, enabled: defaultModuleState.lessons };
   let extras: CourseExtras = {
     activeEnrollments: 0,
     archivedPackages: [],
@@ -494,7 +502,13 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
     }
 
     if (tab === "courses" || tab === "packages") {
-      extras = await loadCourseExtras(supabase, clubId, base.v2, memberQuery);
+      const [loadedExtras, modules, manager] = await Promise.all([
+        loadCourseExtras(supabase, clubId, base.v2, memberQuery),
+        getClubModules(supabase, clubId),
+        getStaffClub(["platform_owner", "club_admin"]),
+      ]);
+      extras = loadedExtras;
+      memberBooking = { canManage: manager.status === "ok", enabled: modules.lessons };
       issues.push(...extras.issues);
     }
 
@@ -833,6 +847,8 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
             </section>
           )
         ) : null}
+
+        {tab === "courses" || tab === "packages" ? <LessonsMemberBookingSwitch {...memberBooking} tab={tab} /> : null}
 
         {tab === "courses" ? <LessonsAdminCourses {...courseProps} /> : null}
 

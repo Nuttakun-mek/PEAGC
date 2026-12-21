@@ -14,7 +14,7 @@ export function CoachHeader({
   isStaff,
   name,
 }: {
-  /** the instructor's code, e.g. PEAGC-TP01 */
+  /** the instructor's code, e.g. PEAGC-TP/GI-01 */
   code?: string;
   /** also a club member: link to the member pages */
   hasMemberRow?: boolean;

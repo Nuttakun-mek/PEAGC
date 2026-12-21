@@ -40,7 +40,7 @@ export function Hh69ClassPanel({
   /** how long before the class check-in opens, as the project says */
   checkinMinutes?: number;
   closeHref: string;
-  /** the instructor's code, e.g. PEAGC-TP01 */
+  /** the instructor's code, e.g. PEAGC-TP/GI-01 */
   coachCode?: string;
   disabled: boolean;
   item: Hh69ClassDetail;

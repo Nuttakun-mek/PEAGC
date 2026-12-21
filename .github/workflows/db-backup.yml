@@ -1,6 +1,8 @@
 # Daily logical backup of the production Supabase database (schema + data) as a 14-day artifact.
-# Setup: add the repository secret SUPABASE_DB_URL (Supabase > Project Settings > Database,
-# Session pooler connection string, port 5432). Without the secret the job skips cleanly.
+# The repository is public and anyone can download its artifacts, so the file is always encrypted.
+# Setup: add two repository secrets, SUPABASE_DB_URL (Supabase > Project Settings > Database,
+# Session pooler connection string, port 5432) and BACKUP_PASSPHRASE (20 characters or more, also
+# kept somewhere outside GitHub: without it the file cannot be opened). Without both the job skips.
 # Restore: see docs/STAGING_AND_BACKUP.md.
 name: Database backup
 
@@ -22,12 +24,14 @@ jobs:
     timeout-minutes: 30
     env:
       SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+      BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
     steps:
       - name: Check secret
         id: check
         run: |
-          if [ -z "$SUPABASE_DB_URL" ]; then
-            echo "SUPABASE_DB_URL is not set; skipping backup." >> "$GITHUB_STEP_SUMMARY"
+          if [ -z "$SUPABASE_DB_URL" ] || [ "${#BACKUP_PASSPHRASE}" -lt 20 ]; then
+            echo "::warning::No backup was made: SUPABASE_DB_URL or BACKUP_PASSPHRASE (20+ characters) is not set."
+            echo "No backup was made: SUPABASE_DB_URL or BACKUP_PASSPHRASE (20+ characters) is not set." >> "$GITHUB_STEP_SUMMARY"
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=true" >> "$GITHUB_OUTPUT"
@@ -54,15 +58,19 @@ jobs:
             /usr/lib/postgresql/17/bin/pg_dump "$SUPABASE_DB_URL" \
               --format=custom --compress=9 --no-owner --no-privileges "$@" --file="$file"
           }
-          # App data (public) plus sign-in accounts (auth). If the auth schema cannot be read with
+          # App data (public), lesson projects (hh69) and sign-in accounts (auth). If the auth schema cannot be read with
           # this role, keep at least the app data instead of failing the whole backup.
-          if dump --schema=public --schema=auth; then
-            scope="public + auth"
+          if dump --schema=public --schema=hh69 --schema=auth; then
+            scope="public + hh69 + auth"
           else
-            echo "::warning::auth schema could not be dumped; backing up public only"
-            dump --schema=public
-            scope="public only"
+            echo "::warning::auth schema could not be dumped; backing up public and hh69 only"
+            dump --schema=public --schema=hh69
+            scope="public + hh69"
           fi
+          gpg --batch --pinentry-mode loopback --symmetric --cipher-algo AES256 \
+            --passphrase-fd 3 --output "$file.gpg" "$file" 3<<< "$BACKUP_PASSPHRASE"
+          rm -- "$file"
+          file="$file.gpg"
           size="$(du -h "$file" | cut -f1)"
           echo "file=$file" >> "$GITHUB_OUTPUT"
           echo "Backup $file ($size, $scope)" >> "$GITHUB_STEP_SUMMARY"

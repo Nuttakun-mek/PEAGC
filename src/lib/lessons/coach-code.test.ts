@@ -28,7 +28,8 @@ const none = { no: null, typeId: null };
 
 describe("instructor codes", () => {
   it("pads the number to two digits and lets it grow", () => {
-    expect([1, 12, 123].map((no) => coachCode("PEAGC", "TP", no))).toEqual(["PEAGC-TP01", "PEAGC-TP12", "PEAGC-TP123"]);
+    expect([1, 12, 123].map((no) => coachCode("PEAGC", "TP", no))).toEqual(["PEAGC-TP-01", "PEAGC-TP-12", "PEAGC-TP-123"]);
+    expect(coachCode("PEAGC", "TP/GI", 1)).toBe("PEAGC-TP/GI-01");
   });
 
   it("counts on from the highest number of the type, archived instructors included", () => {
@@ -38,7 +39,7 @@ describe("instructor codes", () => {
   });
 
   it("checks letters, prefix, name and number as the database does", () => {
-    expect(["tp", " GI ", "", "TOOLNG", "T1", "โปร"].map(parseTypeLetters)).toEqual(["TP", "GI", null, null, null, null]);
+    expect(["tp", " tp/gi ", "", "TOOLNG", "T1", "โปร", "TP/", "A/B/C"].map(parseTypeLetters)).toEqual(["TP", "TP/GI", null, null, null, null, null, null]);
     expect(["peagc", "A", "PEA-GC", "GOLF2026", "ABCDEFGHIJK"].map(parseCodePrefix)).toEqual(["PEAGC", null, null, "GOLF2026", null]);
     expect([" ครู ", " ", "ก".repeat(80), "ก".repeat(81)].map(parseTypeName)).toEqual(["ครู", null, "ก".repeat(80), null]);
     expect(["", "07", "999", "0", "1000", "1.5", "-1", "x"].map(parseCodeNo)).toEqual([null, 7, 999, "invalid", "invalid", "invalid", "invalid", "invalid"]);
@@ -57,13 +58,13 @@ describe("instructor codes", () => {
 
   it("says which code the form will give", () => {
     const hint = (typeId: string, no: string, saved: { no: number | null; typeId: string | null } = none, coachId?: string) => coachCodeHint({ book, coachId, no, saved, typeId });
-    expect(hint("tp", "")).toEqual({ problem: false, text: "เว้นว่าง = เลขถัดไป จะได้รหัส PEAGC-TP05" });
-    expect(hint("tp", "2").text).toBe("จะได้รหัส PEAGC-TP02");
-    expect(hint("tp", "4")).toEqual({ problem: true, text: "รหัส PEAGC-TP04 มีผู้สอนคนอื่นใช้แล้ว" });
+    expect(hint("tp", "")).toEqual({ problem: false, text: "เว้นว่าง = เลขถัดไป จะได้รหัส PEAGC-TP-05" });
+    expect(hint("tp", "2").text).toBe("จะได้รหัส PEAGC-TP-02");
+    expect(hint("tp", "4")).toEqual({ problem: true, text: "รหัส PEAGC-TP-04 มีผู้สอนคนอื่นใช้แล้ว" });
     expect(hint("tp", "0").problem).toBe(true);
     const saved = { no: 1, typeId: "tp" };
-    expect(hint("tp", "1", saved, "a").text).toBe("รหัสตอนนี้ PEAGC-TP01");
-    expect(hint("tp", "", saved, "a").text).toBe("เว้นว่าง = ใช้รหัสเดิม PEAGC-TP01");
+    expect(hint("tp", "1", saved, "a").text).toBe("รหัสตอนนี้ PEAGC-TP-01");
+    expect(hint("tp", "", saved, "a").text).toBe("เว้นว่าง = ใช้รหัสเดิม PEAGC-TP-01");
     expect(hint("", "", saved, "a").text).toBe("บันทึกแล้วผู้สอนคนนี้จะไม่มีรหัส");
     expect(hint("", "").text).toBe("เลือกประเภทแล้วระบบจะออกเลขให้");
   });
