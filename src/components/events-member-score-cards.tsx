@@ -87,9 +87,9 @@ function CardStrip({ card }: { card: PendingCard }) {
  * Scorecards waiting on the member: their own card (player step) and group-mates' cards to
  * confirm as marker. Hidden when there is nothing to do or the database is not updated yet.
  */
-export async function EventsMemberScoreCards({ isBypass }: { isBypass: boolean }) {
-  let cards: PendingCard[] = sampleCards;
-  if (!isBypass) {
+export async function EventsMemberScoreCards({ isBypass, seen }: { isBypass: boolean; /** staff looking at the page as a member: that member's cards */ seen?: unknown[] }) {
+  let cards: PendingCard[] = seen ? (seen as PendingCard[]) : sampleCards;
+  if (!isBypass && !seen) {
     const supabase = await createClient();
     const { data, error } = await supabase.rpc("member_pending_score_cards");
     if (error) {

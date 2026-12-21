@@ -1,4 +1,5 @@
 import { CalendarCheck2, MapPin, UserRound } from "lucide-react";
+import Link from "next/link";
 
 import { MemberSection } from "@/components/member-section";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -17,7 +18,7 @@ function when(lesson: MyProjectLesson) {
   return `${formatThaiDateShort(lesson.startsAt)} · ${hh69BangkokClock(lesson.startsAt)}–${hh69BangkokClock(lesson.endsAt)} น.`;
 }
 
-const name = (lesson: MyProjectLesson) => (lesson.makeup ? "คาบสำรอง" : `ครั้งที่ ${lesson.index}`);
+const name = (lesson: MyProjectLesson) => (lesson.extra ? "คาบพิเศษ" : lesson.makeup ? "คาบสำรอง" : `ครั้งที่ ${lesson.index}`);
 
 /**
  * "คาบเรียนของฉัน": the member's classes in sign-up projects, straight from the project's own
@@ -73,7 +74,7 @@ export function MemberProjectLessons({ projects }: { projects: MyProject[] }) {
                           <span className="min-w-0">
                             <span className="font-medium text-ink">{name(lesson)}</span> <span className="tabular-nums text-ink-muted">{when(lesson)}</span>
                           </span>
-                          <StatusBadge tone={view.tone}>{view.label}</StatusBadge>
+                          <StatusBadge tone={view.tone}>{lesson.makeupGranted ? `${view.label} · ได้สิทธิ์ชดเชย` : view.label}</StatusBadge>
                         </li>
                       );
                     })}
@@ -84,7 +85,10 @@ export function MemberProjectLessons({ projects }: { projects: MyProject[] }) {
           );
         })}
       </ul>
-      <p className="mt-4 text-sm text-ink-muted">ถ้ามาไม่ได้หรือต้องการเปลี่ยนกลุ่ม ติดต่อเจ้าหน้าที่ชมรม</p>
+      <Link className="mt-3 inline-flex min-h-11 items-center text-base font-semibold text-brand-600 underline-offset-4 hover:underline" href="/member/classes">
+        ดูคาบว่างรายวัน
+      </Link>
+      <p className="mt-1 text-sm text-ink-muted">ถ้ามาไม่ได้หรือต้องการเปลี่ยนกลุ่ม ติดต่อเจ้าหน้าที่ชมรม</p>
     </MemberSection>
   );
 }

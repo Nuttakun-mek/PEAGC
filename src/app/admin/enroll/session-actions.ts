@@ -6,6 +6,8 @@ import { hh69Session } from "@/lib/hh69/db";
 import { hh69SyncSchedule } from "@/lib/hh69/schedule-sync";
 import { HH69_ADMIN_PATH } from "@/lib/hh69/types";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
+import { hh69SessionResults } from "@/lib/hh69/session-plan";
+import { lessonsAdminHref } from "@/lib/lessons/admin";
 import { logDbError } from "@/lib/supabase/errors";
 
 /**
@@ -58,6 +60,31 @@ export async function hh69MarkAttendance(formData: FormData) {
   const db = await staffDb();
   const { data, error } = await db.rpc("mark_attendance", { new_status: mark, target_seat: seatId });
   if (error) logDbError("hh69.mark_attendance", error);
+  back(cohortId, error ? "sessions-failed" : String(data), week);
+}
+
+/** The same from "วันนี้ใครเรียน" (every project on one page): back to that day. */
+export async function hh69MarkDay(formData: FormData) {
+  const date = getString(formData, "date");
+  const seatId = getString(formData, "seatId");
+  const finish = (result: string): never =>
+    redirect(lessonsAdminHref({ date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined, extra: { status: `day-${result}` }, tab: "today" }));
+  if (!isHh69Id(seatId)) finish("not-found");
+  const db = await staffDb();
+  const { data, error } = await db.rpc("mark_attendance", { new_status: getString(formData, "mark"), target_seat: seatId });
+  if (error) logDbError("hh69.mark_attendance (day)", error);
+  finish(error ? "failed" : String(data));
+}
+
+/** Make-up credit for an absence (give=1), or taking it back. */
+export async function hh69GrantMakeup(formData: FormData) {
+  const cohortId = getString(formData, "cohortId");
+  const seatId = getString(formData, "seatId");
+  const week = getString(formData, "week");
+  if (!isHh69Id(cohortId) || !isHh69Id(seatId)) redirect(`${HH69_ADMIN_PATH}?status=not-found`);
+  const db = await staffDb();
+  const { data, error } = await db.rpc("grant_makeup", { give: getString(formData, "give") === "1", target_seat: seatId });
+  if (error) logDbError("hh69.grant_makeup", error);
   back(cohortId, error ? "sessions-failed" : String(data), week);
 }
 
@@ -133,4 +160,59 @@ export async function hh69SetRoundCoach(formData: FormData) {
   const { data, error } = await db.rpc("set_round_coach", { target_coach: isHh69Id(coachId) ? coachId : null, target_round: roundId });
   if (error) logDbError("hh69.set_round_coach", error);
   back(cohortId, error ? "sessions-failed" : String(data ?? "coach-set"));
+}
+
+export type Hh69ProjectClassState = { error: string | null; problems: { bookingId: string; why: string }[] };
+
+const projectClassErrors: Record<string, string> = {
+  "coach-not-found": "ไม่พบผู้สอนที่เลือก หรือผู้สอนปิดใช้งานแล้ว",
+  forbidden: hh69SessionResults.forbidden,
+  invalid: "กรุณาตรวจเวลาและจำนวนที่นั่ง (1-20 และไม่น้อยกว่าจำนวนผู้เรียนที่เลือก)",
+  learners: "ยังไม่ได้สร้างคาบ เพราะผู้เรียนบางคนลงคาบนี้ไม่ได้ เอาออกหรือเปลี่ยนเวลาแล้วลองอีกครั้ง",
+  "not-found": "ไม่พบโครงการนี้",
+  started: "เวลาเริ่มต้องเป็นเวลาที่ยังไม่ถึง",
+};
+
+/**
+ * "สร้างรอบเรียน" for a project: opens the class and seats the chosen learners in one step
+ * (hh69.create_project_class: all or none). Errors come back to the form, so nothing typed is lost.
+ */
+export async function hh69CreateProjectClass(_state: Hh69ProjectClassState, formData: FormData): Promise<Hh69ProjectClassState> {
+  const fail = (error: string, problems: Hh69ProjectClassState["problems"] = []) => ({ error, problems });
+  const cohortId = getString(formData, "cohortId");
+  if (!isHh69Id(cohortId)) return fail("กรุณาเลือกโครงการ");
+  const date = getString(formData, "date");
+  const startsAt = hh69FromDateAndTime(date, getString(formData, "startTime"));
+  const endsAt = hh69FromDateAndTime(date, getString(formData, "endTime"));
+  if (!startsAt || !endsAt) return fail("กรุณาเลือกวันและเวลา");
+  const learners = [...new Set(formData.getAll("learners").map(String))].filter(isHh69Id);
+  if (!learners.length) return fail("กรุณาเลือกผู้เรียนอย่างน้อย 1 คน");
+  const seats = Number(getString(formData, "capacity"));
+  if (!Number.isInteger(seats)) return fail(projectClassErrors.invalid);
+  const coachId = getString(formData, "coachId");
+
+  const db = await staffDb();
+  const { data, error } = await db.rpc("create_project_class", {
+    coach: isHh69Id(coachId) ? coachId : null,
+    coach_label: getString(formData, "groupCoach").slice(0, 120) || null,
+    ends: endsAt,
+    extra: getString(formData, "kind") === "extra",
+    learners,
+    place: (getString(formData, "location") || getString(formData, "groupPlace")).slice(0, 120) || null,
+    seats,
+    starts: startsAt,
+    target_cohort: cohortId,
+  });
+  if (error) {
+    logDbError("hh69.create_project_class", error);
+    return fail("สร้างคาบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง");
+  }
+  const answer = data as { problems?: { booking_id: string; why: string }[]; result: string };
+  if (answer.result !== "created") {
+    return fail(
+      projectClassErrors[answer.result] ?? "สร้างคาบไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+      (answer.problems ?? []).map((row) => ({ bookingId: row.booking_id, why: hh69SessionResults[row.why] ?? row.why })),
+    );
+  }
+  redirect(lessonsAdminHref({ date, extra: { status: "project-class-created" } }));
 }

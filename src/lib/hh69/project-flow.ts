@@ -45,8 +45,10 @@ export type MyProjectLessonRow = {
   coach: string | null;
   ends_at: string | null;
   group_starts_at: string;
+  is_extra?: boolean | null;
   kind: string | null;
   location: string | null;
+  makeup_granted?: boolean | null;
   project: string;
   seat_id: string | null;
   seat_status: string | null;
@@ -56,7 +58,7 @@ export type MyProjectLessonRow = {
   starts_at: string | null;
 };
 
-export type MyProjectLesson = { coach: string | null; endsAt: string; id: string; index: number | null; location: string | null; makeup: boolean; startsAt: string; status: string };
+export type MyProjectLesson = { coach: string | null; endsAt: string; /** on top of the course */ extra: boolean; id: string; index: number | null; location: string | null; makeup: boolean; /** absent, and staff gave a make-up for it */ makeupGranted: boolean; startsAt: string; status: string };
 
 export type MyProject = {
   absent: number;
@@ -84,17 +86,22 @@ export function myProjects(rows: readonly MyProjectLessonRow[], nowMs: number): 
     const lesson: MyProjectLesson = {
       coach: row.coach,
       endsAt: row.ends_at,
+      extra: Boolean(row.is_extra),
       id: row.seat_id,
       index: row.session_index,
       location: row.location,
       makeup: row.kind === "makeup",
+      makeupGranted: Boolean(row.makeup_granted),
       startsAt: row.starts_at,
       status: row.seat_status ?? "booked",
     };
     project.lessons.push(lesson);
-    project.remaining = Math.max(0, project.remaining - 1);
-    if (lesson.status === "attended" || lesson.status === "late") project.attended += 1;
-    if (lesson.status === "absent") project.absent += 1;
+    // Same rule as hh69.seats_used: extra classes and absences with a make-up use none of the course.
+    if (!lesson.extra) {
+      if (!lesson.makeupGranted) project.remaining = Math.max(0, project.remaining - 1);
+      if (lesson.status === "attended" || lesson.status === "late") project.attended += 1;
+      if (lesson.status === "absent") project.absent += 1;
+    }
     if (lesson.status === "booked" && row.session_status === "scheduled" && Date.parse(lesson.endsAt) > nowMs) project.upcoming.push(lesson);
   }
   const byStart = (a: MyProjectLesson, b: MyProjectLesson) => a.startsAt.localeCompare(b.startsAt);

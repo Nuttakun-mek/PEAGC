@@ -145,7 +145,7 @@ test("staff cancel a seat (credit back) and refill an open seat from another gro
   expect(afterRefill.remaining).toBe(0);
 
   await page.goto(`/admin/enroll/${ids.cohortId}?tab=credits`);
-  await expect(page.locator("table")).toContainText("เอหนึ่ง");
+  await expect(page.getByRole("table")).toContainText("เอหนึ่ง"); // by role: only the table on screen, not the hidden ones React streams rows in
 });
 
 test("staff open a make-up session", async ({ page }) => {

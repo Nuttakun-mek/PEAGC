@@ -4,6 +4,7 @@ import { ChevronRight, Clock3, MapPin, UserRoundX, UsersRound } from "lucide-rea
 import { CoachHeader } from "@/components/coach-header";
 import { CoachRequestItem } from "@/components/lessons-coach-requests";
 import { formatTimeRange } from "@/components/lesson-slot-table";
+import { DayBoard, DayNav } from "@/components/hh69/day-board";
 import { Hh69CoachSessions } from "@/components/hh69/coach-sessions";
 import { MemberSection } from "@/components/member-section";
 import { StatusBanner } from "@/components/status-banner";
@@ -23,6 +24,8 @@ import {
   isRequestableSlot,
   sampleCoachRequests,
 } from "@/lib/lessons/coach-requests";
+import { type DayClass, dayParam, sampleDay } from "@/lib/hh69/day-board";
+import { loadDay } from "@/lib/hh69/day-board-load";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
 import { formatMonthLabel, slotFill } from "@/lib/lessons/calendar";
 import { coachSchedule, formatHours, monthlyTeaching, previousMonth } from "@/lib/lessons/coach-view";
@@ -33,7 +36,7 @@ import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 import { coachLabel, coachProblemText, resolveCoachPortal } from "./portal";
 
 type PageProps = {
-  searchParams: Promise<{ bypass?: string; coach?: string; error?: string; status?: string }>;
+  searchParams: Promise<{ bypass?: string; coach?: string; day?: string; error?: string; status?: string }>;
 };
 
 type CoachSlot = LessonSlotRow & { program_name: string | null };
@@ -66,6 +69,14 @@ export default async function CoachPage({ searchParams }: PageProps) {
   const lastMonth = previousMonth(month);
   const from = `${lastMonth}-01`;
   const to = [addDays(today, 13), lastDayOfMonth(month)].sort().at(-1) as string;
+
+  // Every project class of a day with everyone's name, for instructors and lesson staff.
+  const boardDay = dayParam(params.day, today);
+  let board: DayClass[] | null = null;
+  if (portal.isBypass) board = sampleDay(boardDay, "coach");
+  else if (portal.supabase && (portal.coach || portal.isStaff)) board = (await loadDay(portal.supabase, boardDay, portal.isStaff ? "staff" : "coach")).classes;
+  const boardHref = (day: string) =>
+    `/coach?${new URLSearchParams({ day, ...(params.coach ? { coach: params.coach } : {}), ...(portal.isBypass ? { bypass: "admin" } : {}) }).toString()}#all-classes`;
 
   let slots: CoachSlot[] = [];
   const attendance = new Map<string, Attendance>();
@@ -214,6 +225,16 @@ export default async function CoachPage({ searchParams }: PageProps) {
     );
   };
 
+  const dayBoard = board ? (
+      <MemberSection className="scroll-mt-4" description="ทุกคาบของโครงการ เห็นชื่อผู้เรียนทุกคน" icon={UsersRound} id="all-classes" title="วันนี้ใครเรียน">
+        <div className="grid gap-4">
+          <DayNav day={boardDay} href={boardHref} today={today} />
+          <DayBoard classes={board} day={boardDay} nowMs={now} viewer="coach" />
+          <p className="text-sm text-ink-muted">เช็กชื่อผู้เรียนในคาบของตนเองได้ที่ &quot;คาบเรียนคู่&quot; ด้านบน</p>
+        </div>
+      </MemberSection>
+    ) : null;
+
   return (
     <main className="min-h-screen bg-canvas px-4 pb-10 pt-5 text-ink sm:px-6">
       <div className="mx-auto grid w-full max-w-3xl gap-5">
@@ -270,6 +291,8 @@ export default async function CoachPage({ searchParams }: PageProps) {
         ) : null}
         {loadFailed ? <StatusBanner tone="error">โหลดตารางสอนไม่สำเร็จ ลองโหลดหน้าใหม่</StatusBanner> : null}
 
+        {portal.coach ? null : dayBoard}
+
         {portal.coach ? (
           <>
             <MemberSection description={formatThaiDateShort(today)} icon={Clock3} id="today" title="วันนี้">
@@ -297,6 +320,8 @@ export default async function CoachPage({ searchParams }: PageProps) {
 
             {/* Pair lessons (hh69): the coach's sessions with check-in. */}
             <Hh69CoachSessions coachId={viewingOther ? portal.coach.id : null} isBypass={portal.isBypass} status={params.status} />
+
+            {dayBoard}
 
             {requestsAvailable ? (
               <MemberSection

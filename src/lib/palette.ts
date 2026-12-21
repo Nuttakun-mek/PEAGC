@@ -48,6 +48,7 @@ export const quickActions: QuickAction[] = [
   { area: "members", href: "/admin/members?filter=pending_verification", icon: "members", keywords: "อนุมัติ สมัครใหม่ ตรวจสอบ", label: "สมาชิกรออนุมัติ" },
   { area: "events", href: "/admin/events#create", icon: "add", keywords: "สร้าง ออกรอบ แข่งขัน", label: "เพิ่มกิจกรรม" },
   { area: "members", href: "/admin/members#create", icon: "add", keywords: "สร้าง สมัคร", label: "เพิ่มสมาชิก" },
+  { area: "lessons", href: "/admin/lessons?tab=today", icon: "calendar", keywords: "เช็กชื่อ เช็คชื่อ ผู้เรียน รายวัน", label: "วันนี้ใครเรียน" },
   { area: "lessons", href: "/admin/lessons?tab=create", icon: "add", keywords: "สร้าง คอร์ส ตารางเรียน", label: "สร้างรอบเรียน" },
   { area: "directory", href: "/admin/employees#import", icon: "upload", keywords: "นำเข้า excel csv รายเดือน", label: "อัปโหลดฐานสมาชิกสมาคม" },
   { area: "content", href: "/admin/content#create", icon: "news", keywords: "ประกาศ", label: "เพิ่มข่าว" },

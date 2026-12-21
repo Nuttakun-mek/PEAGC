@@ -2,6 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import type { MemberHomeData } from "@/lib/members/member-home";
 import { addDays, bangkokDate, lessonStartAt } from "@/lib/lessons/booking";
 import { type CreditHistoryRow, type RawCreditHistoryRow, creditHistoryColumns, toCreditHistoryRow } from "@/lib/lessons/credit-history";
 import {
@@ -205,19 +206,22 @@ export function sortBookings(bookings: MemberBooking[], now: number = Date.now()
 type Options = {
   /** summary on /member: skip slots, packages, notes and payments */
   scope: "full" | "summary";
+  /** staff looking as this member: answers of the functions that only answer the signed-in member */
+  seen?: Pick<MemberHomeData, "overview" | "queue">;
 };
 
 /** Loads everything the member lesson screens need for a signed-in member. */
 export async function loadMemberLessons(
   supabase: SupabaseClient,
   member: Pick<LessonMember, "club_id" | "id"> & Partial<LessonMember>,
-  { scope }: Options,
+  { scope, seen }: Options,
 ): Promise<MemberLessonsData> {
   const today = bangkokDate();
   const full = scope === "full";
 
   // Lazy offer expiry (cheap, idempotent): an offer that ran out goes to the next person before we read.
-  const expired = await supabase.rpc("expire_lesson_offers", { p_club_id: member.club_id });
+  // Staff only looking change nothing.
+  const expired = seen ? { error: null } : await supabase.rpc("expire_lesson_offers", { p_club_id: member.club_id });
   if (expired.error && classifyDbError(expired.error) !== "schema-outdated") logDbError("member.lessons expire offers", expired.error);
 
   const settingsSelect = (columns: string) =>
@@ -252,8 +256,8 @@ export async function loadMemberLessons(
             "booking_open_at, booking_close_at, max_bookings_per_member, cancel_cutoff_hours, announcement_title, announcement_body, announcement_version",
           ) as unknown as PromiseLike<Result<Record<string, unknown>>>,
       ),
-      supabase.rpc("my_lesson_overview"),
-      supabase.rpc("my_lesson_bookings"),
+      seen ? { data: seen.overview, error: null } : supabase.rpc("my_lesson_overview"),
+      seen ? { data: seen.queue, error: null } : supabase.rpc("my_lesson_bookings"),
       withFallback<BookingRow[]>(
         "bookings",
         () => bookingsSelect(bookingColumnsV2) as unknown as PromiseLike<Result<BookingRow[]>>,

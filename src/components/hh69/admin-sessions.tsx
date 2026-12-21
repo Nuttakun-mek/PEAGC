@@ -6,6 +6,7 @@ import {
   hh69CancelSeat,
   hh69CancelSession,
   hh69GenerateSessions,
+  hh69GrantMakeup,
   hh69MarkAttendance,
   hh69SetRoundCoach,
 } from "@/app/admin/enroll/session-actions";
@@ -13,14 +14,17 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { Hh69MakeupButton } from "@/components/hh69/admin-makeup";
 import { LessonsAdminDialog } from "@/components/lessons-admin-dialog";
 import { StatusBanner } from "@/components/status-banner";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonClass, card, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { formatThaiDateShort } from "@/lib/display";
 import { hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
+import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
 import { hh69RoundDaysName } from "@/lib/hh69/series";
 import {
   hh69CanMarkAttendance,
   hh69LiveSeats,
+  hh69OffScheduleName,
   hh69SeatLabels,
   hh69SessionResults,
   hh69SessionState,
@@ -38,7 +42,7 @@ const sessionMessages: Record<string, string> = {
   "session-cancelled": "ยกเลิกคาบแล้ว ผู้เรียนในคาบได้สิทธิ์คืน",
   "sessions-failed": "ทำรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
 };
-const successResults = new Set(["booked", "cancelled", "coach-set", "makeup-created", "marked", "session-cancelled", "sessions-generated"]);
+const successResults = new Set(["booked", "cancelled", "coach-set", "makeup-created", "makeup-granted", "makeup-withdrawn", "marked", "session-cancelled", "sessions-generated"]);
 
 const seatTone: Record<string, string> = {
   absent: "bg-danger-bg text-danger",
@@ -68,6 +72,7 @@ export function Hh69AdminSessions({
   cohortId,
   credits,
   disabled,
+  members,
   query,
   rounds,
   sessionCount,
@@ -79,6 +84,8 @@ export function Hh69AdminSessions({
   cohortId: string;
   credits: Map<string, Hh69CreditRow>;
   disabled: boolean;
+  /** null: the matching could not be read */
+  members: Map<string, Hh69ApplicantMember> | null;
   query: { made?: string; moved?: string; released?: string; seated?: string; status?: string };
   rounds: Hh69Round[];
   sessionCount: number;
@@ -180,7 +187,7 @@ export function Hh69AdminSessions({
                           {hh69BangkokClock(session.starts_at)}–{hh69BangkokClock(session.ends_at)}
                         </span>{" "}
                         <span className="text-ink-muted">
-                          · {session.kind === "makeup" ? "คาบสำรอง" : `${roundLabel(roundById.get(session.round_id ?? ""))} ครั้งที่ ${session.session_index}`}
+                          · {session.kind === "makeup" ? hh69OffScheduleName(session) : `${roundLabel(roundById.get(session.round_id ?? ""))} ครั้งที่ ${session.session_index}`}
                           {session.coach_name ? ` · ${session.coach_name}` : ""}
                           {session.location ? ` · ${session.location}` : ""}
                         </span>
@@ -204,7 +211,11 @@ export function Hh69AdminSessions({
                             <span className="min-w-0">
                               <span className="font-medium text-ink">{learnerName(bookingById.get(seat.booking_id))}</span>{" "}
                               <span className={`ml-1 rounded-full px-2 py-0.5 text-xs font-semibold ${seatTone[seat.status]}`}>{hh69SeatLabels[seat.status]}</span>
-                              {seat.source !== "schedule" ? <span className="ml-1 text-xs text-ink-subtle">({seat.source === "makeup" ? "คาบสำรอง" : "เข้าแทน"})</span> : null}
+                              {members ? (
+                                <StatusBadge tone={hh69MemberState(members.get(seat.booking_id)).tone}>{hh69MemberState(members.get(seat.booking_id)).label}</StatusBadge>
+                              ) : null}
+                              {seat.source === "refill" ? <span className="ml-1 text-xs text-ink-subtle">(เข้าแทน)</span> : null}
+                              {seat.makeup_granted_at ? <span className="ml-1 text-xs font-medium text-success">ได้สิทธิ์ชดเชยแล้ว</span> : null}
                             </span>
                             <span className="flex flex-wrap items-center gap-1.5">
                               {canMark && seat.status !== "cancelled"
@@ -225,6 +236,17 @@ export function Hh69AdminSessions({
                                     </form>
                                   ))
                                 : null}
+                              {seat.status === "absent" && !session.is_extra ? (
+                                <form action={hh69GrantMakeup}>
+                                  <input name="cohortId" type="hidden" value={cohortId} />
+                                  <input name="seatId" type="hidden" value={seat.id} />
+                                  <input name="give" type="hidden" value={seat.makeup_granted_at ? "0" : "1"} />
+                                  <input name="week" type="hidden" value={week} />
+                                  <SubmitButton className={buttonClass(seat.makeup_granted_at ? "ghost" : "secondary", "sm")} disabled={disabled} pendingText="กำลังบันทึก...">
+                                    {seat.makeup_granted_at ? "ถอนสิทธิ์ชดเชย" : "ให้สิทธิ์ชดเชย"}
+                                  </SubmitButton>
+                                </form>
+                              ) : null}
                               {!started && seat.status === "booked" && session.status === "scheduled" ? (
                                 <form action={hh69CancelSeat}>
                                   <input name="cohortId" type="hidden" value={cohortId} />

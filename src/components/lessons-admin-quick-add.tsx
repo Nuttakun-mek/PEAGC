@@ -1,6 +1,7 @@
 "use client";
 
-import { X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { SlotForm, type SlotFormProps } from "@/components/lessons-admin-slot-form";
@@ -11,7 +12,12 @@ import { hh69DateReadout } from "@/lib/hh69/when";
  * or "2026-12-22T17:00") opens the round form in the side panel with that day and time filled in.
  * The saved round shows up on the same calendar.
  */
-export function LessonsAdminQuickAdd({ children, version, ...form }: Omit<SlotFormProps, "defaults" | "slot"> & { children: React.ReactNode; version: number }) {
+export function LessonsAdminQuickAdd({
+  children,
+  projectHref,
+  version,
+  ...form
+}: Omit<SlotFormProps, "defaults" | "slot"> & { children: React.ReactNode; /** the class form of sign-up projects; null when there are none */ projectHref: string | null; version: number }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [cell, setCell] = useState<{ date: string; key: number; start?: string } | null>(null);
 
@@ -53,7 +59,18 @@ export function LessonsAdminQuickAdd({ children, version, ...form }: Omit<SlotFo
             <X className="size-5" aria-hidden="true" />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{cell ? <SlotForm {...form} defaults={cell} key={cell.key} /> : null}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
+          {cell && projectHref ? (
+            <Link
+              className="mb-5 flex min-h-11 items-center justify-between gap-3 rounded-lg bg-brand-50 px-4 py-2.5 text-sm font-semibold text-brand-600 hover:underline"
+              href={`${projectHref}&date=${cell.date}${cell.start ? `&time=${encodeURIComponent(cell.start)}` : ""}`}
+            >
+              สร้างคาบให้ผู้เรียนของโครงการแทน
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+            </Link>
+          ) : null}
+          {cell ? <SlotForm {...form} defaults={cell} key={cell.key} /> : null}
+        </div>
       </dialog>
     </>
   );

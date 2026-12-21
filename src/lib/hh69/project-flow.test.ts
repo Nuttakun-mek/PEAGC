@@ -64,6 +64,19 @@ describe("myProjects", () => {
     expect(project.lessons.map((lesson) => lesson.id)).toEqual(["s0", "s2", "s1"]);
   });
 
+  it("takes no credit for an extra class or an absence with a make-up", () => {
+    const [project] = myProjects(
+      [
+        row({ ends_at: "2026-12-21T11:00:00Z", makeup_granted: true, seat_id: "s0", seat_status: "absent", session_index: 1, starts_at: "2026-12-21T10:00:00Z" }),
+        row({ is_extra: true, kind: "makeup", seat_id: "s1", session_index: null }),
+        row({ kind: "makeup", seat_id: "s2", session_index: null, starts_at: "2026-12-29T10:00:00Z" }),
+      ],
+      now,
+    );
+    expect(project.remaining).toBe(3); // of 4, only the make-up class is used
+    expect(project.lessons.map((lesson) => [lesson.id, lesson.extra, lesson.makeupGranted])).toEqual([["s0", false, true], ["s1", true, false], ["s2", false, false]]);
+  });
+
   it("keeps a project that has no sessions yet", () => {
     expect(myProjects([row({ ends_at: null, seat_id: null, seat_status: null, starts_at: null })], now)).toMatchObject([{ lessons: [], remaining: 4, upcoming: [] }]);
   });

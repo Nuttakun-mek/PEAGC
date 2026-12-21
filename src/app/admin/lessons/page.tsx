@@ -37,9 +37,15 @@ import { buttonPrimary, buttonSecondary, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
 import { hh69SchemaMissing } from "@/lib/hh69/admin";
+import { DayBoard, DayNav } from "@/components/hh69/day-board";
+import { type DayClass, dayParam, sampleDay } from "@/lib/hh69/day-board";
+import { loadDay } from "@/lib/hh69/day-board-load";
+import type { Hh69ApplicantMember } from "@/lib/hh69/project-flow";
+import { hh69SessionResults } from "@/lib/hh69/session-plan";
+import { Hh69ProjectClassForm } from "@/components/hh69/admin-project-class";
 import { Hh69ScheduleNotice } from "@/components/hh69/admin-schedule-notice";
-import { hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
-import { HH69_SAMPLE_COHORT_ID } from "@/lib/hh69/admin-sample";
+import { type Hh69ClassProject, hh69ClassProject, hh69LoadApplicantMembers, hh69LoadClassProject, hh69LoadCohorts, hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
+import { HH69_SAMPLE_COHORT_ID, hh69AdminSample } from "@/lib/hh69/admin-sample";
 import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
 import { hh69LoadClubSessions } from "@/lib/hh69/sessions";
 import { appIcons } from "@/lib/icons";
@@ -137,6 +143,10 @@ const statusMessages: Record<string, string> = {
   "program-restored": "กู้คืนคอร์สแล้ว สถานะเป็น \"ปิดใช้งาน\" เปลี่ยนเป็น \"ใช้งาน\" เมื่อพร้อมเปิดรับ",
   "program-update-failed": "บันทึกคอร์สเรียนไม่สำเร็จ",
   "program-updated": "บันทึกคอร์สเรียนแล้ว",
+  // From "วันนี้ใครเรียน" (hh69MarkDay).
+  ...Object.fromEntries(Object.entries(hh69SessionResults).map(([key, text]) => [`day-${key}`, text])),
+  "day-failed": "บันทึกการเช็กชื่อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
+  "project-class-created": "สร้างคาบของโครงการและลงชื่อผู้เรียนแล้ว สมาชิกเห็นในหน้า \"คาบเรียนของฉัน\"",
   "rules-saved": "บันทึกกติกาแล้ว",
   "settings-save-failed": "บันทึกไม่สำเร็จ",
   "settings-saved": "บันทึกช่วงเปิดจองแล้ว",
@@ -204,9 +214,9 @@ function bannerTone(status: string): BannerTone {
   const key = status.split(":")[0];
   // "program-missing", "slot-missing"…: a required field was empty.
   if (key.endsWith("-missing")) return "error";
-  if (["day-closed", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected"].includes(key)) return "success";
+  if (["day-closed", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged"].includes(key)) return "success";
   if (["slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
-  if (["rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
+  if (["day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
   return toneForStatus(status);
 }
 
@@ -266,8 +276,26 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let coachRequests: CoachRequestRow[] = [];
   let projectSessions: ProjectSession[] = [];
   let scheduleStatus: Hh69ScheduleStatus[] = [];
+  // "สร้างรอบเรียน" is for a club course, or for a sign-up project (?for=project): then with its learners.
+  let projects: { id: string; title: string }[] = [];
+  let classProject: Hh69ClassProject | null = null;
+  // "วันนี้ใครเรียน": the project classes of a day, the member behind each learner, and the club's own rounds.
+  const boardDay = dayParam(params.date, today);
+  let dayClasses: DayClass[] = [];
+  let dayMembers: Map<string, Hh69ApplicantMember> | undefined;
+  let dayFailed = false;
+  let daySlots: AdminLessonSlot[] = [];
+  const forProject = tab === "create" && params.for === "project";
 
   if (bypass) {
+    dayClasses = sampleDay(boardDay, "staff");
+    const known = dayClasses[0].seats[0].booking_id ?? "";
+    dayMembers = new Map([[known, { booking_id: known, linked: true, member_code: "PEAGC-0100", member_id: "sample", member_status: "active" }]]);
+    projects = [{ id: HH69_SAMPLE_COHORT_ID, title: "โครงการกอล์ฟตัวอย่าง" }];
+    if (forProject) {
+      const sample = hh69AdminSample(HH69_SAMPLE_COHORT_ID);
+      classProject = hh69ClassProject(HH69_SAMPLE_COHORT_ID, sample.rounds, sample.bookings, (id) => (id === sample.bookings[0]?.id ? 1 : 0));
+    }
     const sample = lessonSampleData(today);
     const programName = new Map(sample.programs.map((program) => [program.id, program.name]));
     coachRequests = sampleCoachRequests(today);
@@ -315,6 +343,32 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
     const clubId = access.clubId;
     base = await loadLessonsBase(supabase, clubId);
     issues.push(...base.issues);
+
+    if (tab === "calendar" || tab === "create") {
+      const db = supabase.schema("hh69");
+      const loaded = await hh69LoadCohorts(db, clubId);
+      if (!hh69SchemaMissing(loaded.error)) issues.push({ error: loaded.error, label: "โครงการรับสมัคร" });
+      projects = loaded.data.map((item) => ({ id: item.id, title: item.is_test ? `${item.title} (ทดสอบ)` : item.title }));
+      if (forProject && projects.length) {
+        // The project asked for, else the running one with most learners, else the newest.
+        const running = params.project ? [] : [...(await hh69LoadScheduleStatus(db, clubId)).data].sort((a, b) => b.learners - a.learners);
+        const id = [params.project, running[0]?.cohort_id].find((item) => projects.some((entry) => entry.id === item)) ?? projects[0].id;
+        const project = await hh69LoadClassProject(db, id);
+        classProject = project.data;
+        issues.push({ error: project.error, label: "ผู้เรียนของโครงการ" });
+      }
+    }
+
+    if (tab === "today") {
+      const [loaded, slots] = await Promise.all([loadDay(supabase, boardDay, "staff"), loadSlotsBetween(supabase, clubId, boardDay, boardDay, base.v2)]);
+      dayClasses = loaded.classes ?? [];
+      daySlots = slots.slots.filter((slot) => slot.status !== "cancelled");
+      issues.push({ error: slots.error, label: "รอบเรียน" });
+      dayFailed = loaded.failed;
+      const found = await Promise.all([...new Set(dayClasses.map((item) => item.cohort_id))].map((id) => hh69LoadApplicantMembers(supabase.schema("hh69"), id)));
+      // Without an answer for every project, say nothing rather than call members "not a member".
+      if (found.every((item) => !item.error)) dayMembers = new Map(found.flatMap((item) => [...item.data]));
+    }
 
     if (tab === "calendar") {
       // Coach leave / swap requests (migration 20261126090000): the queue above the calendar.
@@ -408,6 +462,11 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   const notBookableYet = bookingPhase !== "open" ? " · สมาชิกยังจองไม่ได้จนกว่าจะเปิดจอง (ตั้งได้ที่เมนู \"กติกาและประกาศ\")" : "";
   const statusMessage = params.status ? statusText(params.status, notBookableYet) : null;
   const tabHref = (key: LessonsAdminTab, hash?: string) => lessonsAdminHref({ bypass, hash, tab: key });
+  const createHref = (extra: Record<string, string>) => lessonsAdminHref({ bypass, extra, tab: "create" });
+  const classDefaults = {
+    date: /^\d{4}-\d{2}-\d{2}$/.test(params.date ?? "") ? params.date : undefined,
+    start: /^\d{2}:\d{2}$/.test(params.time ?? "") ? params.time : undefined,
+  };
   const tabCounts: Partial<Record<LessonsAdminTab, number>> = { coaches: v2 ? base.coaches.length : undefined, courses: base.programs.length };
   // Add forms open in side panels (CreateDrawer): a new render closes the one just submitted
   // unless the page now shows an error.
@@ -439,7 +498,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               </Link>
             ) : null
           }
-          description={tab === "create" ? "สร้างรอบซ้ำทุกสัปดาห์ในครั้งเดียว เห็นทุกรอบก่อนบันทึก" : section.description}
+          description={tab === "today" ? "ทุกคาบของวัน พร้อมชื่อผู้เรียน และเช็กชื่อได้ในหน้าเดียว" : forProject ? "เลือกผู้เรียนทั้งกลุ่มหรือบางคน แล้วกำหนดวันและเวลา" : tab === "create" ? "สร้างรอบซ้ำทุกสัปดาห์ในครั้งเดียว เห็นทุกรอบก่อนบันทึก" : section.description}
           title={tab === "create" ? "สร้างรอบเรียน" : section.title}
         />
 
@@ -480,6 +539,37 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
           </ul>
         </nav> : null}
 
+        {tab === "today" ? (
+          <div className="mt-6 grid gap-5">
+            <DayNav day={boardDay} href={(date) => lessonsAdminHref({ bypass, date, tab: "today" })} today={today} />
+            {dayFailed ? <StatusBanner tone="error">โหลดคาบเรียนของโครงการไม่สำเร็จ ลองโหลดหน้าใหม่</StatusBanner> : <DayBoard classes={dayClasses} day={boardDay} disabled={bypass} members={dayMembers} nowMs={requestTime()} viewer="staff" />}
+            {daySlots.length ? (
+              <section aria-labelledby="day-club-rounds">
+                <h2 className="text-h3 font-semibold text-ink" id="day-club-rounds">
+                  รอบของคอร์สชมรม
+                </h2>
+                <ul className="mt-2 divide-y divide-line rounded-xl border border-line bg-white">
+                  {daySlots.map((slot) => (
+                    <li key={slot.id}>
+                      <Link className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 px-4 py-2.5 text-sm hover:bg-canvas" href={lessonsAdminHref({ bypass, date: slot.lesson_date, slot: slot.id })}>
+                        <span className="min-w-0">
+                          <span className="font-semibold tabular-nums text-ink">
+                            {slot.start_time.slice(0, 5)}–{slot.end_time.slice(0, 5)}
+                          </span>{" "}
+                          <span className="text-ink">{slot.title}</span>
+                        </span>
+                        <span className="text-ink-muted">
+                          {slot.seats_taken ?? slot.booked_count}/{slot.capacity} คน · <span className="font-semibold text-brand-600">ดูรายชื่อและเช็กชื่อ</span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </div>
+        ) : null}
+
         {tab === "calendar" ? (
           <div className="mt-6 grid gap-4">
             <Hh69ScheduleNotice rows={scheduleStatus} />
@@ -505,6 +595,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               cutoffHours={rules.change_cutoff_hours}
               disabled={bypass}
               programs={activePrograms}
+              projectHref={projects.length ? createHref({ for: "project" }) : null}
               returnTo={calendarReturnTo}
               v2={v2}
               venues={base.venues}
@@ -581,7 +672,41 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
           </div>
         ) : null}
 
-        {tab === "create" ? (
+        {tab === "create" && projects.length ? (
+          <nav aria-label="สร้างรอบเรียนให้ใคร" className="mt-6 grid gap-2 sm:grid-cols-2">
+            {[
+              { active: !forProject, hint: "เปิดให้สมาชิกจองเอง สร้างซ้ำทุกสัปดาห์ได้", href: createHref({}), label: "คอร์สของชมรม" },
+              { active: forProject, hint: "คาบสำรองหรือคาบพิเศษ พร้อมลงชื่อผู้เรียนให้เลย", href: createHref({ for: "project" }), label: "ผู้เรียนของโครงการรับสมัคร" },
+            ].map((item) => (
+              <Link
+                aria-current={item.active ? "page" : undefined}
+                className={`rounded-xl border px-4 py-3 transition ${item.active ? "border-brand-600 bg-brand-50" : "border-line bg-white hover:border-brand-600"}`}
+                href={item.href}
+                key={item.label}
+              >
+                <span className={`block font-semibold ${item.active ? "text-brand-600" : "text-ink"}`}>{item.label}</span>
+                <span className="block text-sm text-ink-muted">{item.hint}</span>
+              </Link>
+            ))}
+          </nav>
+        ) : null}
+
+        {forProject && classProject ? (
+          <div className="mt-4">
+            <Hh69ProjectClassForm
+              coaches={base.coaches.filter((coach) => coach.status === "active").map((coach) => ({ full_name: coach.full_name, id: coach.id, nickname: coach.nickname }))}
+              defaults={classDefaults}
+              disabled={bypass}
+              key={classProject.id}
+              project={classProject}
+              projectHrefs={Object.fromEntries(projects.map((item) => [item.id, createHref({ date: classDefaults.date ?? "", for: "project", project: item.id, time: classDefaults.start ?? "" })]))}
+              projects={projects}
+              today={today}
+            />
+          </div>
+        ) : null}
+
+        {tab === "create" && !(forProject && classProject) ? (
           activePrograms.length ? (
             <div className="mt-6">
               <LessonsAdminGenerator

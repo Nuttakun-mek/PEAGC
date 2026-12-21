@@ -4,8 +4,10 @@ import type { PostgrestError } from "@supabase/supabase-js";
 
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
+import { hh69AdminRoundLabel, hh69ApplicantName } from "./admin";
 import type { hh69Session } from "./db";
-import type { Hh69ApplicantMember, Hh69ScheduleStatus } from "./project-flow";
+import { type Hh69ApplicantMember, type Hh69MemberState, type Hh69ScheduleStatus, hh69MemberState } from "./project-flow";
+import { hh69LoadCredits } from "./sessions";
 import type { Hh69Booking, Hh69Cohort, Hh69Round, Hh69Settings } from "./types";
 
 /**
@@ -102,4 +104,25 @@ export async function hh69CountBookings(db: Hh69Db, cohortId: string) {
     db.from("bookings").select("id", head).eq("cohort_id", cohortId).is("anonymized_at", null),
   ]);
   return { error: all.error ?? remaining.error, remaining: remaining.count ?? 0, total: all.count ?? 0 };
+}
+
+/** A learner of a project as the class form needs them. */
+export type Hh69ClassLearner = { id: string; /** null: not known */ member: Hh69MemberState | null; name: string; remaining: number; roundId: string };
+export type Hh69ClassGroup = { coach: string; id: string; label: string; place: string };
+export type Hh69ClassProject = { groups: Hh69ClassGroup[]; id: string; learners: Hh69ClassLearner[] };
+
+/** Groups and active learners (with credit left) of one project, for "สร้างรอบเรียน" of a project. */
+export async function hh69LoadClassProject(db: Hh69Db, cohortId: string): Promise<Loaded<Hh69ClassProject>> {
+  const [rounds, bookings, credits, members] = await Promise.all([hh69LoadRounds(db, cohortId), hh69LoadBookings(db, cohortId), hh69LoadCredits(db, cohortId), hh69LoadApplicantMembers(db, cohortId)]);
+  return { data: hh69ClassProject(cohortId, rounds.data, bookings.data, (id) => credits.data.get(id)?.remaining ?? 0, members.error ? undefined : members.data), error: rounds.error ?? bookings.error ?? credits.error };
+}
+
+export function hh69ClassProject(cohortId: string, rounds: Hh69Round[], bookings: Hh69Booking[], remaining: (bookingId: string) => number, members?: ReadonlyMap<string, Hh69ApplicantMember>): Hh69ClassProject {
+  const active = bookings.filter((row) => !row.cancelled_at && !row.anonymized_at);
+  const used = new Set(active.map((row) => row.round_id));
+  return {
+    groups: rounds.filter((round) => used.has(round.id)).map((round) => ({ coach: round.coach, id: round.id, label: hh69AdminRoundLabel(round), place: round.location })),
+    id: cohortId,
+    learners: active.map((row) => ({ id: row.id, member: members ? hh69MemberState(members.get(row.id)) : null, name: hh69ApplicantName(row), remaining: remaining(row.id), roundId: row.round_id })),
+  };
 }

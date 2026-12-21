@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BadgeCheck, ChevronLeft, ChevronRight, FileLock2, KeyRound, Search, ShieldAlert } from "lucide-react";
+import { BadgeCheck, ChevronLeft, ChevronRight, Eye, FileLock2, KeyRound, Search, ShieldAlert } from "lucide-react";
 
 import {
   archiveMember,
@@ -1191,6 +1191,17 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
               <EditIcon className="size-4" aria-hidden="true" />
               {open ? "ปิด" : "แก้ไข"}
             </Link>
+            {(member.user_id || access.isBypass) && !member.archived_at ? (
+              <Link
+                aria-label={`ดูแบบสมาชิก ${member.full_name}`}
+                className={buttonClass("ghost", "sm")}
+                href={`/admin/members/${member.id}/view${access.isBypass ? "?bypass=admin" : ""}`}
+                prefetch={false}
+              >
+                <Eye className="size-4" aria-hidden="true" />
+                ดูแบบสมาชิก
+              </Link>
+            ) : null}
             {canResetPassword && member.user_id && !member.archived_at && !canApprove ? (
               <Link aria-label={`รีเซ็ตรหัสผ่านของ ${member.full_name}`} className={buttonClass("ghost", "sm")} href={`${detailHref(member.id)}#member-password`}>
                 <KeyRound className="size-4" aria-hidden="true" />

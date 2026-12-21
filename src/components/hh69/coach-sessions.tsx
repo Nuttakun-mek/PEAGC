@@ -8,13 +8,15 @@ import { buttonClass } from "@/components/ui/styles";
 import { formatThaiDateShort } from "@/lib/display";
 import { hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
 import { hh69Session } from "@/lib/hh69/db";
-import { type Hh69SeatStatus, hh69CanMarkAttendance, hh69SeatLabels, hh69SessionResults } from "@/lib/hh69/session-plan";
+import { type Hh69SeatStatus, hh69CanMarkAttendance, hh69OffScheduleName, hh69SeatLabels, hh69SessionResults } from "@/lib/hh69/session-plan";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 
 type Row = {
   capacity: number;
   cohort_title: string;
   ends_at: string;
+  /** missing before migration 20261221100000 */
+  is_extra?: boolean;
   kind: "makeup" | "regular";
   learner: string | null;
   location: string | null;
@@ -85,7 +87,7 @@ export async function Hh69CoachSessions({ coachId, isBypass, status }: { coachId
                           {hh69BangkokClock(session.starts_at)}–{hh69BangkokClock(session.ends_at)}
                         </span>{" "}
                         <span className="text-ink-muted">
-                          · {session.kind === "makeup" ? "คาบสำรอง" : `ครั้งที่ ${session.session_index}`} · {session.cohort_title}
+                          · {session.kind === "makeup" ? hh69OffScheduleName(session) : `ครั้งที่ ${session.session_index}`} · {session.cohort_title}
                           {session.location ? ` · ${session.location}` : ""}
                         </span>
                       </p>

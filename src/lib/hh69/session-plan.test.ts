@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hh69CanMarkAttendance, hh69LiveSeats, hh69MondayOf, hh69PlanSessions, hh69SessionState, hh69WeekRange } from "./session-plan";
+import { hh69CanMarkAttendance, hh69LiveSeats, hh69MondayOf, hh69OffScheduleName, hh69PlanSessions, hh69SessionState, hh69WeekRange } from "./session-plan";
 
 describe("hh69PlanSessions", () => {
   it("lists every regular session of every group (Mon+Thu, 4 sessions)", () => {
@@ -61,4 +61,9 @@ describe("hh69MondayOf / hh69WeekRange", () => {
   it("covers Monday 00:00 to the next Monday 00:00 Bangkok time", () => {
     expect(hh69WeekRange("2026-12-21")).toEqual({ from: "2026-12-20T17:00:00.000Z", to: "2026-12-27T17:00:00.000Z" });
   });
+});
+
+it("names a class outside the schedule", () => {
+  expect(hh69OffScheduleName({ is_extra: true })).toBe("คาบพิเศษ");
+  expect(hh69OffScheduleName({})).toBe("คาบสำรอง"); // before migration 20261221100000
 });

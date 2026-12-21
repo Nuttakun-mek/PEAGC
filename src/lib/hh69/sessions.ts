@@ -12,6 +12,8 @@ export type Hh69SeatRow = {
   booking_id: string;
   checked_in_at: string | null;
   id: string;
+  /** staff gave a make-up for this absence: the seat no longer uses one of the learner's classes */
+  makeup_granted_at: string | null;
   source: "makeup" | "refill" | "schedule" | "staff";
   status: Hh69SeatStatus;
 };
@@ -24,6 +26,8 @@ export type Hh69SessionRow = {
   cohort_id: string;
   ends_at: string;
   id: string;
+  /** given on top of the course: takes no credit */
+  is_extra: boolean;
   kind: "makeup" | "regular";
   location: string | null;
   min_to_run: number;
@@ -39,7 +43,10 @@ export type Hh69CreditRow = {
   attended: number;
   awaiting_check_in: number;
   booking_id: string;
+  /** classes given on top of the course (not in the other numbers) */
+  extra: number;
   late: number;
+  makeup_granted: number;
   remaining: number;
   required: number;
   upcoming: number;
@@ -48,7 +55,7 @@ export type Hh69CreditRow = {
 export type Hh69Coach = { full_name: string; id: string; nickname: string | null };
 
 const SESSION_COLUMNS =
-  "id, cohort_id, round_id, kind, session_index, starts_at, ends_at, capacity, min_to_run, coach_id, coach_name, location, status, cancel_reason, seats(id, booking_id, status, source, checked_in_at)";
+  "id, cohort_id, round_id, kind, is_extra, session_index, starts_at, ends_at, capacity, min_to_run, coach_id, coach_name, location, status, cancel_reason, seats(id, booking_id, status, source, checked_in_at, makeup_granted_at)";
 
 type Loaded<T> = { data: T; error: PostgrestError | null };
 
@@ -76,7 +83,7 @@ export async function hh69CountSessions(db: Hh69Db, cohortId: string) {
 export async function hh69LoadCredits(db: Hh69Db, cohortId: string): Promise<Loaded<Map<string, Hh69CreditRow>>> {
   const { data, error } = await db
     .from("booking_credits")
-    .select("booking_id, required, attended, late, absent, upcoming, awaiting_check_in, remaining")
+    .select("booking_id, required, attended, late, absent, upcoming, awaiting_check_in, remaining, extra, makeup_granted")
     .eq("cohort_id", cohortId)
     .limit(2000);
   return { data: new Map(((data ?? []) as Hh69CreditRow[]).map((row) => [row.booking_id, row])), error };

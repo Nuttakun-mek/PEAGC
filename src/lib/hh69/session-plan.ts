@@ -38,6 +38,11 @@ export function hh69LiveSeats<T extends { status: Hh69SeatStatus }>(seats: reado
   return seats.filter((seat) => seat.status !== "cancelled");
 }
 
+/** What a class outside the group's own schedule is called: on top of the course, or using a credit. */
+export function hh69OffScheduleName(session: { is_extra?: boolean | null }) {
+  return session.is_extra ? "คาบพิเศษ" : "คาบสำรอง";
+}
+
 export type Hh69SessionState = "cancelled" | "full" | "open" | "short";
 
 /**
@@ -63,9 +68,14 @@ export const hh69SessionResults: Record<string, string> = {
   cancelled: "ยกเลิกที่นั่งแล้ว ผู้เรียนได้สิทธิ์คืน 1 คาบ",
   forbidden: "บัญชีนี้ไม่มีสิทธิ์ทำรายการนี้",
   full: "คาบนี้เต็มแล้ว",
+  "extra-no-credit": "คาบพิเศษไม่ได้ตัดสิทธิ์ จึงไม่ต้องให้สิทธิ์ชดเชย",
   invalid: "ข้อมูลไม่ถูกต้อง",
+  "makeup-granted": "ให้สิทธิ์ชดเชย 1 คาบแล้ว เลือกผู้เรียนลงคาบอื่นได้เลย",
+  "makeup-used": "สิทธิ์ชดเชยนี้ถูกใช้ลงคาบแล้ว ยกเลิกที่นั่งในคาบชดเชยก่อน แล้วลองอีกครั้ง",
+  "makeup-withdrawn": "ถอนสิทธิ์ชดเชยแล้ว",
   marked: "บันทึกการเช็คชื่อแล้ว",
   "no-credit": "ผู้เรียนคนนี้ไม่มีสิทธิ์คงเหลือ",
+  "not-absent": "ให้สิทธิ์ชดเชยได้เฉพาะคนที่เช็กชื่อว่าขาด",
   "not-active": "คาบหรือที่นั่งนี้ถูกยกเลิกแล้ว",
   "not-booked": "ที่นั่งนี้ไม่ได้อยู่ในสถานะจอง",
   "not-found": "ไม่พบรายการนี้",

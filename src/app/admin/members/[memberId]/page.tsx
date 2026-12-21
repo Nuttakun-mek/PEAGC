@@ -204,7 +204,7 @@ function ProfileCard({ data }: { data: Member360Data }) {
   );
 }
 
-function MemberPreview({ data }: { data: Member360Data }) {
+function MemberPreview({ data, viewHref }: { data: Member360Data; viewHref: string }) {
   const { member, membership, preview } = data;
   const firstName = member.nickname || member.full_name.trim().split(/\s+/)[0] || member.full_name;
   return (
@@ -218,6 +218,9 @@ function MemberPreview({ data }: { data: Member360Data }) {
         <ChevronDown className="size-4 shrink-0 text-ink-subtle transition group-open/view:rotate-180" aria-hidden="true" />
       </summary>
       <p className="mt-1 text-sm text-ink-muted">ตัวอย่างหน้าแรกของสมาชิกคนนี้ ดูได้อย่างเดียว ไม่ได้เข้าระบบแทนสมาชิก</p>
+      <Link className={`${link} mt-2 inline-block`} href={viewHref}>
+        ดูหน้าเต็มแบบสมาชิก
+      </Link>
 
       <div className="mx-auto mt-4 max-w-sm rounded-[1.75rem] border-[6px] border-neutral-bg bg-canvas p-3">
         <p className="px-1 text-sm font-semibold text-ink">สวัสดี คุณ{firstName}</p>
@@ -711,6 +714,10 @@ export default async function Member360Page({ params, searchParams }: PageProps)
                   รีเซ็ตรหัสผ่าน
                 </a>
               ) : null}
+              <Link className={buttonClass("secondary")} href={`/admin/members/${member.id}/view${suffix}`} prefetch={false}>
+                <Eye className="size-4" aria-hidden="true" />
+                ดูแบบสมาชิก
+              </Link>
               <Link className={buttonClass("secondary")} href={editHref}>
                 <EditIcon className="size-4" aria-hidden="true" />
                 แก้ไขข้อมูล
@@ -738,7 +745,7 @@ export default async function Member360Page({ params, searchParams }: PageProps)
           {/* Phones: the member's view and status come first; desktop: a side column. */}
           <div className="grid gap-4 lg:order-2 lg:gap-6">
             {canResetPassword ? <MemberPasswordReset disabled={access.isBypass} hasLogin={Boolean(member.user_id)} memberId={member.id} /> : null}
-            <MemberPreview data={data} />
+            <MemberPreview data={data} viewHref={`/admin/members/${member.id}/view${suffix}`} />
             <DirectoryCard data={data} suffix={suffix} />
             <MemberCoachRole isBypass={access.isBypass} memberId={member.id} status={query.status} />
             <MembershipCard data={data} />

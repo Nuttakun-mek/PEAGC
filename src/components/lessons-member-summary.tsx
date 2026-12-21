@@ -16,6 +16,7 @@ import { lessonStartAt, needsAnnouncementAck } from "@/lib/lessons/booking";
 import { expiryWarnings } from "@/lib/lessons/credits";
 import { formatCredits, isUpcomingStatus } from "@/lib/lessons/labels";
 import { bookingActions } from "@/lib/lessons/member-view";
+import type { MemberHomeData } from "@/lib/members/member-home";
 import { createClient } from "@/lib/supabase/server";
 
 const LessonsIcon = appIcons.lessons;
@@ -36,6 +37,7 @@ export async function LessonsMemberSummary({
   clubId,
   isBypass,
   memberId,
+  seen,
 }: {
   announcementAckVersion: number | null | undefined;
   /** member is approved (active) */
@@ -43,11 +45,13 @@ export async function LessonsMemberSummary({
   clubId: string | null | undefined;
   isBypass: boolean;
   memberId: string | null | undefined;
+  /** staff looking at the page as this member: the answers of the member's own functions */
+  seen?: Pick<MemberHomeData, "overview" | "queue">;
 }) {
   const data = isBypass
     ? sampleMemberLessons()
     : memberId && clubId
-      ? await loadMemberLessons(await createClient(), { club_id: clubId, id: memberId }, { scope: "summary" })
+      ? await loadMemberLessons(await createClient(), { club_id: clubId, id: memberId }, { scope: "summary", seen })
       : null;
   const q = isBypass ? "?bypass=member" : "";
   const lessonsHref = `/member/lessons${q}`;

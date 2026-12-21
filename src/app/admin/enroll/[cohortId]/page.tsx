@@ -129,7 +129,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
       const [roundResult, bookingResult, memberResult, countResult, slugResult] = await Promise.all([
         tab === "overview" || tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadRounds(db, id) : null,
         tab === "overview" || tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadBookings(db, id) : null,
-        tab === "rounds" || tab === "bookings" ? hh69LoadApplicantMembers(db, id) : null,
+        tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadApplicantMembers(db, id) : null,
         tab === "settings" || tab === "pdpa" ? hh69CountBookings(db, id) : null,
         hh69LoadSlugs(db),
       ]);
@@ -294,6 +294,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             cohortId={project.id}
             credits={credits}
             disabled={bypass}
+            members={members}
             query={{ made: text(query.made), moved: text(query.moved), released: text(query.released), seated: text(query.seated), status }}
             rounds={rounds}
             sessionCount={sessionCount}
@@ -302,7 +303,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
           />
         ) : null}
 
-        {tab === "credits" ? <Hh69AdminCredits bookings={bookings} credits={credits} rounds={rounds} /> : null}
+        {tab === "credits" ? <Hh69AdminCredits bookings={bookings} credits={credits} members={members} rounds={rounds} /> : null}
 
         {tab === "settings" ? (
           <>
