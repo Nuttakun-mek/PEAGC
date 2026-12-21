@@ -278,6 +278,24 @@ test("a member who teaches is confirmed as an instructor on the same login", asy
   );
   expect(granted).toEqual({ coach_rows: 1, role_rows: 1, status: "approved" });
 
+  // The instructor code is their member number from now on; staff change it in the member's edit form.
+  const number = async () => (await query<{ member_code: string }>("select member_code from public.members where id = $1", [member.id]))[0].member_code;
+  const first = await number();
+  expect(first).toMatch(/^PEAGC-TP\/GI-\d\d$/);
+  await page.goto(`/admin/members?member=${member.id}`);
+  const form = page.locator("form").filter({ has: page.locator('input[name="coachCodeNo"]') });
+  await expect(form.locator("legend").first()).toContainText(first);
+  await expect(form.locator('input[name="memberCode"]')).toHaveCount(0);
+  await form.locator('input[name="coachCodeNo"]').fill("25");
+  if (process.env.E2E_SHOTS) await form.screenshot({ path: `${process.env.E2E_SHOTS}/member-edit-coach.png` });
+  await form.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
+  await expect(page.getByText("บันทึกการแก้ไขแล้ว")).toBeVisible();
+  expect(await number()).toBe("PEAGC-TP/GI-25");
+  // No code: back to an ordinary number.
+  await form.locator('select[name="coachTypeId"]').selectOption("");
+  await form.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
+  await expect.poll(number).toMatch(/^PEAGC-\d{4}$/);
+
   // Same login, now with the coach portal.
   const proPage = await browser.newPage();
   await signIn(proPage, pro.email, pro.password);

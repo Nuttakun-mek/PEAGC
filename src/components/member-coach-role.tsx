@@ -9,7 +9,7 @@ import { classifyDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
 
 const messages: Record<string, string> = {
-  "coach-approved": "ยืนยันเป็นผู้สอนแล้ว สมาชิกเข้าหน้าผู้สอนได้ด้วยบัญชีเดิม",
+  "coach-approved": "ยืนยันเป็นผู้สอนแล้ว เข้าหน้าผู้สอนได้ด้วยบัญชีเดิม และเลขสมาชิกเปลี่ยนเป็นรหัสผู้สอน",
   "coach-failed": "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
   "coach-forbidden": "บัญชีนี้ไม่มีสิทธิ์ยืนยันผู้สอน",
   "coach-no-login": "สมาชิกนี้ยังไม่มีบัญชีเข้าสู่ระบบ จึงยังเปิดสิทธิ์ผู้สอนไม่ได้",
@@ -50,12 +50,12 @@ export async function MemberCoachRole({ isBypass, memberId, status }: { isBypass
       ) : null}
       <p className="mt-2 text-sm text-ink-muted">
         {isCoach || state === "approved"
-          ? "เป็นผู้สอนแล้ว ใช้บัญชีสมาชิกเดิมเข้าหน้าผู้สอน"
+          ? "เป็นผู้สอนแล้ว ใช้บัญชีสมาชิกเดิมเข้าหน้าผู้สอน แก้เลขได้ที่ รายชื่อสมาชิก > แก้ไข"
           : state === "requested"
             ? `ขอเป็นผู้สอนเมื่อ ${formatThaiDateTime(request?.coach_requested_at)} รอเจ้าหน้าที่ยืนยัน`
             : state === "rejected"
               ? `ไม่อนุมัติคำขอเมื่อ ${formatThaiDateTime(request?.coach_decided_at)}`
-              : "ยังไม่ได้เป็นผู้สอน"}
+              : "ยังไม่ได้เป็นผู้สอน ตั้งแล้วเลขสมาชิกจะเปลี่ยนเป็นรหัสผู้สอน เช่น PEAGC-TP/GI-01"}
       </p>
       {isCoach || state === "approved" ? null : (
         <form action={decideCoachRequest} className="mt-3 flex flex-wrap gap-2">
@@ -94,7 +94,7 @@ export async function CoachRequestQueue({ clubId, isBypass }: { clubId: string |
         <GraduationCap className="size-5 text-brand-600" aria-hidden="true" />
         คำขอเป็นผู้สอน <span className="tabular-nums">{data.length}</span> รายการ
       </h2>
-      <p className="mt-1 text-sm text-ink-muted">สมาชิกที่แจ้งว่าเป็นโปรผู้สอน ยืนยันแล้วจะได้สิทธิ์ผู้สอนในบัญชีเดิม</p>
+      <p className="mt-1 text-sm text-ink-muted">สมาชิกที่แจ้งว่าเป็นโปรผู้สอน ยืนยันแล้วจะได้สิทธิ์ผู้สอนในบัญชีเดิม และใช้รหัสผู้สอนเป็นเลขสมาชิก</p>
       <ul className="mt-3 grid gap-2">
         {data.map((row) => (
           <li className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-3 text-sm" key={row.id as string}>

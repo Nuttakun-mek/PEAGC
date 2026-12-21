@@ -3,6 +3,7 @@
 import { recordAudit } from "@/lib/audit";
 import { bangkokToday } from "@/lib/membership/lifecycle";
 import { parseMemberCode } from "@/lib/membership/member-code";
+import { saveCoachCode } from "@/lib/lessons/coach-code-save";
 import { memberListHref, parseMemberListParams } from "@/lib/membership/member-list";
 import { buildMemberReview, directoryMemberFields, isSamePerson } from "@/lib/membership/review";
 import { linkReviewedApplicants, loadDirectoryRow } from "@/lib/membership/review-data";
@@ -358,6 +359,16 @@ export async function updateMember(formData: FormData) {
     entity_type: "members",
     metadata: { source: "admin.members" },
   });
+
+  // An instructor's number is their instructor code: saved on the instructor, the database then
+  // gives the member the same one (migration 20261222150000).
+  if (before.user_id && formData.has("coachTypeId")) {
+    const { data: coach } = await supabase.from("lesson_coaches").select("id, type_id, code_no").eq("club_id", clubId).eq("user_id", before.user_id).is("archived_at", null).order("created_at").limit(1).maybeSingle();
+    const problem = coach
+      ? await saveCoachCode(supabase, { clubId, coachId: coach.id, formData, saved: { no: coach.code_no, typeId: coach.type_id }, source: "admin.members", userId })
+      : "not-found";
+    if (problem) redirectMembers("coach-code-failed", memberId, undefined, { ref: problem });
+  }
 
   redirectMembers("updated", memberId, payload.status === "archived" ? "archived" : undefined);
 }

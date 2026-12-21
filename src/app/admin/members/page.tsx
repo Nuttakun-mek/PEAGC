@@ -22,6 +22,9 @@ import { hh69SchemaMissing } from "@/lib/hh69/admin";
 import { hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
 import { HH69_SAMPLE_COHORT_ID } from "@/lib/hh69/admin-sample";
 import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
+import { LessonsCoachCodeFields } from "@/components/lessons-coach-code-fields";
+import { type CoachCodeBook, type SavedCode, coachCodeProblem } from "@/lib/lessons/coach-code";
+import { loadCoachCodeBook } from "@/lib/lessons/coach-code-load";
 import { type ApplicantLink, loadApplicantQueue } from "@/lib/lessons/applicant-links";
 import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
 import { buildMemberReview, type MemberReview } from "@/lib/membership/review";
@@ -357,6 +360,7 @@ const statusMessages: Record<string, string> = {
   "phone-invalid": PHONE_ERROR,
   "email-invalid": EMAIL_ERROR,
   "handicap-invalid": `แต้มต่อต้องเป็นตัวเลขระหว่าง ${HANDICAP_MIN} ถึง ${HANDICAP_MAX}`,
+  "coach-code-failed": "บันทึกข้อมูลสมาชิกแล้ว แต่เลขผู้สอนยังไม่เปลี่ยน",
   "employee-code-taken": "รหัสพนักงานนี้มีสมาชิกใช้อยู่แล้ว (หนึ่งรหัสพนักงานเป็นสมาชิกได้คนเดียว) กรุณาตรวจรหัส หรือแก้ไขสมาชิกเดิมแทน",
 };
 
@@ -451,21 +455,29 @@ function RequiredMark() {
   );
 }
 
+/** A member who teaches: their number is the instructor code, kept on the instructor row. */
+type Instructor = { coachId: string; saved: SavedCode };
+
 function MemberForm({
   action,
+  codeBook,
   defaultTypeId,
   disabled,
+  instructor,
   member,
   memberTypes,
   nextMemberCode,
 }: {
   action: (formData: FormData) => void;
+  codeBook?: CoachCodeBook | null;
   defaultTypeId: string;
   disabled?: boolean;
+  instructor?: Instructor;
   member?: MemberRow;
   memberTypes: MemberType[];
   nextMemberCode: string | null;
 }) {
+  const teaches = Boolean(instructor && codeBook);
   return (
     <form action={action} className="grid gap-5">
       {member ? <input name="memberId" type="hidden" value={member.id} /> : null}
@@ -476,8 +488,18 @@ function MemberForm({
         </h3>
       ) : null}
 
+      {instructor && codeBook ? (
+        <fieldset className="rounded-lg border border-line bg-canvas p-4">
+          <legend className="px-1 text-sm font-semibold text-ink">
+            เลขสมาชิกของผู้สอน <span className="tabular-nums">{member?.member_code}</span>
+          </legend>
+          <LessonsCoachCodeFields book={codeBook} coachId={instructor.coachId} disabled={Boolean(disabled)} key={`${instructor.saved.typeId}:${instructor.saved.no}`} saved={instructor.saved} />
+          <p className="mt-2 text-sm text-ink-muted">ผู้สอนใช้รหัสผู้สอนเป็นเลขสมาชิก ถ้าเลือก &quot;ยังไม่กำหนด&quot; จะได้เลขสมาชิกปกติที่ว่างถัดไป</p>
+        </fieldset>
+      ) : null}
+
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="block">
+        {teaches ? null : <label className="block">
           <span className={fieldLabel}>เลขสมาชิก</span>
           <input
             autoComplete="off"
@@ -495,7 +517,7 @@ function MemberForm({
               ? "เว้นว่างเพื่อใช้เลขเดิม"
               : `เว้นว่างเพื่อใช้เลขถัดไป${nextMemberCode ? ` (${nextMemberCode})` : ""}`}
           </span>
-        </label>
+        </label>}
         <label className="block">
           <span className={fieldLabel}>รหัสพนักงาน</span>
           <input
@@ -784,6 +806,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   let reviewedName: string | null = null;
   let reviews = new Map<string, MemberReview>();
   let nextMemberCode: string | null = "PEAGC-0007";
+  let codeBook: CoachCodeBook | null = null;
+  const instructors = new Map<string, Instructor>();
   let settings: MembershipSettings = { ...defaultMembershipSettings };
   let schemaReady = true;
   let loadError: ReturnType<typeof collectLoadErrors> = null;
@@ -853,7 +877,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     const clubId = access.clubId;
     // Three round trips instead of one per query: what does not depend on the membership
     // settings runs together with them; the list and the counts (which need the settings) next.
-    const [settingsResult, typeResult, nextCodeResult, leftResult, reservationResult, applicantResult, scheduleResult] = await Promise.all([
+    const [settingsResult, typeResult, nextCodeResult, leftResult, reservationResult, applicantResult, scheduleResult, codeResult, coachResult] = await Promise.all([
       loadMembershipSettings(supabase, clubId),
       supabase.from("member_types").select("id, name").eq("club_id", clubId).neq("status", "archived").order("name"),
       // Same function the save uses, so the hint matches the number that will be issued.
@@ -870,7 +894,13 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       loadApplicantQueue(supabase, clubId),
       // Learners of running projects who are not members yet (migration 20261221090000).
       hh69LoadScheduleStatus(supabase.schema("hh69"), clubId),
+      loadCoachCodeBook(supabase, clubId),
+      supabase.from("lesson_coaches").select("id, user_id, type_id, code_no").eq("club_id", clubId).is("archived_at", null).not("user_id", "is", null).order("created_at"),
     ]);
+    codeBook = codeResult.book;
+    for (const row of coachResult.data ?? []) {
+      if (!instructors.has(row.user_id)) instructors.set(row.user_id, { coachId: row.id, saved: { no: row.code_no, typeId: row.type_id } });
+    }
     scheduleStatus = scheduleResult.data;
     if (scheduleResult.error && !hh69SchemaMissing(scheduleResult.error)) logDbError("admin.members schedule_status", scheduleResult.error);
     settings = settingsResult.settings;
@@ -959,6 +989,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   const baseMessage = params.status ? statusMessages[params.status] : null;
   let statusMessage = baseMessage;
   if (baseMessage && params.status === "employee-code-taken" && params.ref) statusMessage = `${baseMessage} · ใช้อยู่โดย ${params.ref}`;
+  if (params.status === "coach-code-failed" && params.ref) statusMessage = `${baseMessage}: ${coachCodeProblem(params.ref)}`;
   if (params.status === "approved") {
     const linked = Number(params.linked ?? 0);
     const sessions = Number(params.sessions ?? 0);
@@ -1058,8 +1089,10 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
 
         <MemberForm
           action={updateMember}
+          codeBook={codeBook}
           defaultTypeId={defaultTypeId}
           disabled={access.isBypass}
+          instructor={member.user_id ? instructors.get(member.user_id) : undefined}
           key={`${member.id}:${member.updated_at ?? ""}`}
           member={member}
           memberTypes={memberTypes}

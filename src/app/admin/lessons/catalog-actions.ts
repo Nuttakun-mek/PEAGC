@@ -4,14 +4,14 @@ import {
   getId,
   getNumberOrNull,
   getString,
-  type LessonsClient,
   redirectBack,
   requireLessonAdminClub,
   rpcFailureStatus,
 } from "@/app/admin/lessons/action-helpers";
 import { recordAudit } from "@/lib/audit";
 import { parseCreditDelta } from "@/lib/lessons/admin";
-import { type SavedCode, coachCodeChanges, coachCodeFailure, parseCodeNo, parseCodePrefix, parseTypeLetters, parseTypeName } from "@/lib/lessons/coach-code";
+import { parseCodePrefix, parseTypeLetters, parseTypeName } from "@/lib/lessons/coach-code";
+import { saveCoachCode } from "@/lib/lessons/coach-code-save";
 import { classifyDbError, failureStatus, logDbError } from "@/lib/supabase/errors";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { anyCorruptedText } from "@/lib/text-integrity";
@@ -200,40 +200,6 @@ export async function saveLessonCoach(formData: FormData) {
   // The instructor exists now: open their own form, so a second try does not add them twice.
   if (problem) redirectBack(formData, `coach-created-code:${problem}`, `${coachesTab}#coach-${created.id}`);
   redirectBack(formData, "coach-created", coachRow(created.id));
-}
-
-/**
- * The code part of the instructor form, after the instructor is saved. null = done (or nothing to
- * do); otherwise why the code was not given. The form has no code fields before the migration.
- */
-async function saveCoachCode(
-  supabase: LessonsClient,
-  { clubId, coachId, formData, saved, userId }: { clubId: string; coachId: string; formData: FormData; saved: SavedCode; userId: string },
-) {
-  if (!formData.has("coachTypeId")) return null;
-  const typeId = getId(formData, "coachTypeId");
-  if (!typeId && getString(formData, "coachTypeId")) return "type-not-found";
-  const no = typeId ? parseCodeNo(getString(formData, "coachCodeNo")) : null;
-  if (no === "invalid") return "invalid";
-  if (!coachCodeChanges(saved, typeId, no)) return null;
-
-  const { data, error } = await supabase.rpc("set_lesson_coach_code", { new_no: no, new_type: typeId, target_coach: coachId });
-  if (error) logDbError("set_lesson_coach_code", error);
-  const problem = coachCodeFailure(data, error ? classifyDbError(error) : null);
-  if (problem) return problem;
-
-  const { data: given } = await supabase.from("lesson_coach_codes").select("type_id, code_no, code").eq("coach_id", coachId).maybeSingle();
-  await recordAudit(supabase, {
-    action: "lesson_coach.code_set",
-    actorUserId: userId,
-    after: given ?? { code_no: null, type_id: null },
-    before: { code_no: saved.no, type_id: saved.typeId },
-    clubId,
-    entityId: coachId,
-    entityType: "lesson_coaches",
-    metadata: { source: "admin.lessons" },
-  });
-  return null;
 }
 
 // ---------- instructor code format ----------
