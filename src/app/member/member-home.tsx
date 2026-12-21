@@ -63,6 +63,18 @@ import {
   uploadEventPaymentProof,
 } from "@/app/member/actions";
 
+/** Always at the top of the page, next to the member's name: icon only on phones. */
+function SignOutButton({ className }: { className: string }) {
+  return (
+    <form action={signOut} className={className}>
+      <button className={`${buttonClass("ghost", "sm")} min-h-11 min-w-11 sm:min-h-0`} title="ออกจากระบบ" type="submit">
+        <LogOut aria-hidden="true" className="size-4" />
+        <span className="sr-only sm:not-sr-only">ออกจากระบบ</span>
+      </button>
+    </form>
+  );
+}
+
 /** Staff looking at this page as a member (/admin/members/<id>/view): nothing on it can be used. */
 export type MemberHomeViewer = {
   data: MemberHomeData;
@@ -805,6 +817,14 @@ export async function MemberHome({
   const latestScoreEvent = latestScoredRegistration ? firstRelated(latestScoredRegistration.events) : null;
   const holeByNumber = new Map(latestHoleScores.map((hole) => [hole.hole_number, hole]));
   const holes = Array.from({ length: 18 }, (_, index) => index + 1);
+  // Known values are shown; missing ones the member can fill in themselves are named once, above the button.
+  const details = [
+    { label: "แต้มต่อ", own: true, value: currentMember?.handicap == null ? "" : String(currentMember.handicap) },
+    { label: "ระดับฝีมือ", own: true, value: skillLevelLabels[currentMember?.skill_level ?? ""] ?? "" },
+    { label: "หน่วยงาน", own: true, value: currentMember?.department || currentMember?.organization || "" },
+    { label: "ตำแหน่ง", own: false, value: currentMember?.position || currentMember?.affiliation || "" },
+  ];
+  const missing = details.filter((item) => item.own && !item.value).map((item) => item.label);
   const todoLink = `${buttonClass("secondary", "md")} mt-3`;
 
   return (
@@ -819,7 +839,11 @@ export async function MemberHome({
                 <p className="text-sm font-medium text-ink-subtle">{CLUB_NAME}</p>
                 <h1 className="text-h2 font-semibold text-brand-600 sm:text-display">สวัสดี {displayName}</h1>
               </div>
-              <EnvBadge className="ml-auto self-start" />
+              <div className="ml-auto flex shrink-0 items-center gap-2 self-start">
+                <EnvBadge />
+                {/* From xl up the button sits at the top of "ข้อมูลของฉัน" instead. */}
+                {viewer ? null : <SignOutButton className="xl:hidden" />}
+              </div>
             </header>
             <span className="sr-only" id="member-content" tabIndex={-1} />
 
@@ -1354,28 +1378,31 @@ export async function MemberHome({
         </div>
 
         <aside aria-labelledby="me-title" className="grid min-w-0 content-start gap-4" id="me">
-          <h2 className="text-h2 font-semibold text-ink" id="me-title">
-            ข้อมูลของฉัน
-          </h2>
+          <div className="flex min-h-10 items-center justify-between gap-3">
+            <h2 className="text-h2 font-semibold text-ink" id="me-title">
+              ข้อมูลของฉัน
+            </h2>
+            {viewer ? null : <SignOutButton className="hidden xl:block" />}
+          </div>
           <MembershipMemberCard displayName={displayName} isBypass={access.isBypass} member={currentMember} userId={access.userId} />
 
           <div className={memberCard}>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
-              {[
-                ["แต้มต่อ", orUnset(currentMember?.handicap)],
-                ["ระดับฝีมือ", skillLevelLabels[currentMember?.skill_level ?? ""] ?? UNSET],
-                ["หน่วยงาน", orUnset(currentMember?.department ?? currentMember?.organization)],
-                ["ตำแหน่ง", orUnset(currentMember?.position ?? currentMember?.affiliation)],
-              ].map(([label, value]) => (
-                <div className="min-w-0" key={label}>
-                  <dt className="text-xs font-medium text-ink-subtle">{label}</dt>
-                  <dd className="mt-0.5 font-semibold text-ink">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <Link className={`${buttonClass("secondary", "lg")} mt-4 w-full`} href={profileHref}>
+            {details.some((item) => item.value) ? (
+              <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-3">
+                {details.map((item) =>
+                  item.value ? (
+                    <div className="min-w-0" key={item.label}>
+                      <dt className="text-xs font-medium text-ink-subtle">{item.label}</dt>
+                      <dd className="mt-0.5 break-words font-semibold text-ink">{item.value}</dd>
+                    </div>
+                  ) : null,
+                )}
+              </dl>
+            ) : null}
+            {missing.length ? <p className="mb-3 text-sm text-ink-muted">ยังไม่ได้กรอก: {missing.join(" · ")}</p> : null}
+            <Link className={`${buttonClass("secondary", "lg")} w-full`} href={profileHref}>
               <EditIcon className="size-4" aria-hidden="true" />
-              แก้ไขข้อมูลส่วนตัว
+              {missing.length ? "เพิ่มข้อมูลส่วนตัว" : "แก้ไขข้อมูลส่วนตัว"}
             </Link>
           </div>
 
@@ -1392,18 +1419,10 @@ export async function MemberHome({
                   </form>
                 ) : undefined
               }
+              description={unreadCount ? `ใหม่ ${unreadCount} รายการ` : undefined}
               icon={NotificationsIcon}
               id="inbox"
-              title={
-                <>
-                  การแจ้งเตือน
-                  {unreadCount ? (
-                    <span className="ml-2 inline-flex rounded-full bg-gold-500 px-2 align-middle text-xs font-semibold leading-5 text-gold-ink">
-                      {unreadCount} ใหม่
-                    </span>
-                  ) : null}
-                </>
-              }
+              title="การแจ้งเตือน"
             >
               <ul className="grid gap-2">
                 {notifications.map((item) => (
@@ -1422,15 +1441,6 @@ export async function MemberHome({
               </ul>
             </MemberSection>
           ) : null}
-
-          {viewer ? null : (
-            <form action={signOut}>
-              <button className={`${buttonClass("secondary", "lg")} w-full`} type="submit">
-                <LogOut className="size-4" aria-hidden="true" />
-                ออกจากระบบ
-              </button>
-            </form>
-          )}
         </aside>
       </div>
 

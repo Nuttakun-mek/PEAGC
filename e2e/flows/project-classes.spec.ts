@@ -186,6 +186,16 @@ test("the member sees both classes; staff see the same page and can press nothin
   await signIn(page, learner);
   await page.goto("/member");
   await check(page);
+  // The card: the club's name on one line at every width, and nothing on it that is not known.
+  const cardBox = page.getByRole("region", { name: "บัตรสมาชิก" });
+  for (const width of [360, 768, 1280]) {
+    await page.setViewportSize({ height: 800, width });
+    expect((await cardBox.getByText("ชมรมกอล์ฟการไฟฟ้าส่วนภูมิภาค").boundingBox())?.height).toBeLessThan(24);
+    await expect(page.locator("#me")).not.toContainText("ยังไม่ระบุ");
+    await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toHaveCount(1); // the other one is hidden at this width
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toBeInViewport();
+  }
 
   const staff = await (await browser.newContext()).newPage();
   await signIn(staff, admin);
@@ -215,6 +225,17 @@ test("the day board: staff and instructors see every name, a learner only their 
   await expect(page.locator("li").filter({ hasText: "คู่เรียน ทดสอบ" }).last()).toContainText("ยังไม่สมัครสมาชิก");
   await Promise.all([page.waitForURL(/status=day-marked/), page.getByRole("button", { name: "มา: คู่เรียน ทดสอบ" }).click()]);
   expect(await query("select st.status from hh69.seats st join hh69.sessions s on s.id = st.session_id where st.booking_id = $1 and s.round_id = $2 and s.session_index = 1", [booking.friend, group])).toEqual([{ status: "attended" }]);
+
+  // The same from the calendar: absent, a make-up, and the panel stays open with the result.
+  const [past] = await query<{ id: string }>("select id from hh69.sessions where round_id = $1 and session_index = 1", [group]);
+  await page.goto(`/admin/lessons?date=${started}&class=${past.id}`);
+  const panel = page.getByRole("dialog", { name: /^ผู้เรียนในคาบ/ });
+  await expect(panel.locator('a[href="tel:0811120002"]')).toBeVisible();
+  await Promise.all([page.waitForURL(/status=day-marked/), panel.getByRole("button", { name: "ขาด: คู่เรียน ทดสอบ" }).click()]);
+  const friend = panel.locator("li").filter({ hasText: "คู่เรียน ทดสอบ" });
+  await Promise.all([page.waitForURL(/status=day-makeup-granted/), friend.getByRole("button", { name: "ให้สิทธิ์ชดเชย" }).click()]);
+  await expect(friend).toContainText("ได้สิทธิ์ชดเชยแล้ว");
+  expect([await credit(booking.friend), await balance(booking.friend)]).toEqual([1, 1]);
 
   const student = await (await browser.newContext()).newPage();
   await signIn(student, learner);

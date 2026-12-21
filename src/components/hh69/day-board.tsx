@@ -10,8 +10,8 @@ import { hh69BangkokClock } from "@/lib/hh69/admin";
 import { type DayClass, type DaySeat, type DayViewer, dayFree, daySummary } from "@/lib/hh69/day-board";
 import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
 import { hh69CanMarkAttendance, hh69OffScheduleName } from "@/lib/hh69/session-plan";
+import { lessonsAdminHref } from "@/lib/lessons/admin";
 import { addDays } from "@/lib/lessons/booking";
-import { mondayOf } from "@/lib/lessons/project-sessions";
 
 const seatView = {
   absent: { label: "ขาด", tone: "danger" },
@@ -77,7 +77,7 @@ function SeatRow({ canMark, day, member, seat }: { canMark: boolean; day: string
             <form action={hh69MarkDay} key={mark.key}>
               <input name="seatId" type="hidden" value={seat.id} />
               <input name="mark" type="hidden" value={mark.key} />
-              <input name="date" type="hidden" value={day} />
+              <input name="returnTo" type="hidden" value={lessonsAdminHref({ date: day, tab: "today" })} />
               <SubmitButton
                 aria-label={`${mark.label}: ${seat.learner}`}
                 aria-pressed={seat.status === mark.key}
@@ -168,8 +168,8 @@ export function DayBoard({
                 {free ? <li className="rounded-md border border-dashed border-line px-3 py-2 text-sm text-ink-muted">ว่าง {free} ที่</li> : null}
               </ul>
               {viewer === "staff" ? (
-                <Link className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-brand-600 underline-offset-4 hover:underline" href={`/admin/enroll/${item.cohort_id}?tab=sessions&week=${mondayOf(day)}#session-${item.id}`}>
-                  เปิดคาบนี้ในโครงการ
+                <Link className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-brand-600 underline-offset-4 hover:underline" href={lessonsAdminHref({ bypass: disabled, date: day, extra: { class: item.id } })}>
+                  เบอร์โทรและสิทธิ์ชดเชย
                 </Link>
               ) : null}
             </li>

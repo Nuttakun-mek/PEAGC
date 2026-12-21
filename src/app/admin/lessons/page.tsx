@@ -37,6 +37,7 @@ import { buttonPrimary, buttonSecondary, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
 import { hh69SchemaMissing } from "@/lib/hh69/admin";
+import { Hh69ClassPanel } from "@/components/hh69/class-panel";
 import { DayBoard, DayNav } from "@/components/hh69/day-board";
 import { type DayClass, dayParam, sampleDay } from "@/lib/hh69/day-board";
 import { loadDay } from "@/lib/hh69/day-board-load";
@@ -47,7 +48,7 @@ import { Hh69ScheduleNotice } from "@/components/hh69/admin-schedule-notice";
 import { type Hh69ClassProject, hh69ClassProject, hh69LoadApplicantMembers, hh69LoadClassProject, hh69LoadCohorts, hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
 import { HH69_SAMPLE_COHORT_ID, hh69AdminSample } from "@/lib/hh69/admin-sample";
 import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
-import { hh69LoadClubSessions } from "@/lib/hh69/sessions";
+import { type Hh69ClassDetail, hh69LoadClass, hh69LoadClubSessions } from "@/lib/hh69/sessions";
 import { appIcons } from "@/lib/icons";
 import {
   type AdminLessonSlot,
@@ -57,6 +58,7 @@ import {
   closureStatusMessage,
   coachHours,
   generatedStatusMessage,
+  isUuid,
   lessonsAdminHref,
   lessonsAdminSection,
   lessonsAdminTabs,
@@ -76,7 +78,7 @@ import {
   sampleCoachRequests,
 } from "@/lib/lessons/coach-requests";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
-import { type ProjectSession, sampleProjectSessions, toProjectSession } from "@/lib/lessons/project-sessions";
+import { type ProjectSession, SAMPLE_PROJECT_SESSION_ID, sampleProjectSessions, toProjectSession } from "@/lib/lessons/project-sessions";
 import { defaultLessonRules } from "@/lib/lessons/rules";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
 import type { LessonClosure, LessonRosterRow } from "@/lib/lessons/types";
@@ -214,13 +216,34 @@ function bannerTone(status: string): BannerTone {
   const key = status.split(":")[0];
   // "program-missing", "slot-missing"…: a required field was empty.
   if (key.endsWith("-missing")) return "error";
-  if (["day-closed", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged"].includes(key)) return "success";
+  if (["day-closed", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn"].includes(key)) return "success";
   if (["slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
-  if (["day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
+  if (["day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
   return toneForStatus(status);
 }
 
 type PanelData = { moveTargets: MoveTarget[]; roster: LessonRosterRow[]; rosterFailed: boolean; slot: AdminLessonSlot };
+
+/** Preview data (bypass mode) of the project class in the sample calendar. */
+function sampleClassPanel(today: string): { item: Hh69ClassDetail; members: Map<string, Hh69ApplicantMember> } {
+  const seat = (id: string, first_name: string, last_name: string, nickname: string) => ({
+    booking: { first_name, last_name, nickname, phone: "0812345678" },
+    booking_id: id,
+    checked_in_at: null,
+    id,
+    makeup_granted_at: null,
+    source: "schedule" as const,
+    status: "booked" as const,
+  });
+  return {
+    item: {
+      cancel_reason: null, capacity: 2, coach: "โปรจั๊ม", coach_id: null, coach_name: "โปรจั๊ม", cohort_id: HH69_SAMPLE_COHORT_ID, ends_at: `${today}T20:00:00+07:00`,
+      id: SAMPLE_PROJECT_SESSION_ID, is_extra: false, kind: "regular", location: null, min_to_run: 2, place: "สนามไดรฟ์กอล์ฟตัวอย่าง", round_id: null,
+      seats: [seat("s1", "สมาชิก", "ตัวอย่าง", "หนึ่ง"), seat("s2", "ผู้เรียน", "ตัวอย่าง", "สอง")], session_index: 1, starts_at: `${today}T19:00:00+07:00`, status: "scheduled", title: "กอล์ฟคนละครึ่ง รุ่น 1",
+    },
+    members: new Map([["s1", { booking_id: "s1", linked: true, member_code: "PEAGC-0100", member_id: "sample", member_status: "active" }]]),
+  };
+}
 
 /** One timestamp per request (server component), so the request queue uses the same "now". */
 function requestTime() {
@@ -285,6 +308,9 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let dayMembers: Map<string, Hh69ApplicantMember> | undefined;
   let dayFailed = false;
   let daySlots: AdminLessonSlot[] = [];
+  // ?class=<id> on the calendar: the panel of one project class.
+  const classId = tab === "calendar" && !query.slot && isUuid(params.class) ? params.class : "";
+  let classPanel: { item: Hh69ClassDetail; members: Map<string, Hh69ApplicantMember> | null } | null = null;
   const forProject = tab === "create" && params.for === "project";
 
   if (bypass) {
@@ -337,6 +363,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
     };
     hours = coachHours(slots);
     projectSessions = sampleProjectSessions(today);
+    if (classId === SAMPLE_PROJECT_SESSION_ID) classPanel = sampleClassPanel(today);
     scheduleStatus = [{ cohort_id: HH69_SAMPLE_COHORT_ID, learners: 30, title: "โครงการกอล์ฟตัวอย่าง", unseated: 30, without_member: 27 }];
   } else if (access.clubId) {
     const supabase = await createClient();
@@ -397,6 +424,16 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
       const requestResult = await requestsLoad;
       coachRequests = requestResult.requests;
       issues.push({ error: requestResult.error, label: "คำขอลา / สลับรอบของผู้สอน" });
+
+      if (classId) {
+        const db = supabase.schema("hh69");
+        const found = await hh69LoadClass(db, clubId, classId);
+        if (found.data) {
+          const matched = await hh69LoadApplicantMembers(db, found.data.cohort_id);
+          if (matched.error) logDbError("admin.lessons class members", matched.error);
+          classPanel = { item: found.data, members: matched.error ? null : matched.data };
+        } else issues.push({ error: found.error, label: "รายชื่อในคาบ" });
+      }
 
       if (query.slot) {
         if (base.v2) {
@@ -610,6 +647,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
                 programs={base.programs}
                 projectSessions={projectSessions}
                 query={query}
+                selectedClass={classId}
                 returnTo={calendarReturnTo}
                 slots={shownSlots}
                 today={today}
@@ -626,7 +664,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
               />
             ) : null}
 
-            {query.view !== "list" && !calendarSlots.length ? (
+            {query.view !== "list" && !calendarSlots.length && !projectSessions.length ? (
               <section className={`${card} text-center`}>
                 <p className="text-sm text-ink-muted">ช่วงนี้ยังไม่มีรอบเรียน สร้างรอบซ้ำทุกสัปดาห์ได้ในขั้นตอนเดียว</p>
                 <Link className={`${buttonPrimary} mt-3`} href={tabHref("create")}>
@@ -637,6 +675,19 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
             ) : null}
 
             {query.view !== "list" ? <LessonsAdminClosureList closures={closures} venues={base.venues} /> : null}
+
+            {classPanel ? (
+              <LessonsAdminDrawer closeHref={calendarReturnTo} title={`ผู้เรียนในคาบ ${classPanel.item.title}`}>
+                <Hh69ClassPanel
+                  closeHref={calendarReturnTo}
+                  disabled={bypass}
+                  item={classPanel.item}
+                  members={classPanel.members}
+                  nowMs={requestTime()}
+                  returnTo={lessonsAdminHref({ ...query, bypass, extra: { class: classPanel.item.id } })}
+                />
+              </LessonsAdminDrawer>
+            ) : null}
 
             {panel ? (
               <LessonsAdminDrawer closeHref={calendarReturnTo} title={`รอบ ${panel.slot.title}`}>

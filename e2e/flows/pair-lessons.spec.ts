@@ -65,18 +65,31 @@ test("staff generate the schedule: every learner is seated in their group's sess
   expect(counts).toEqual({ seats: 4 * 2 + 4 * 1, sessions: 8 });
 });
 
-test("the lesson calendar shows the project's classes and opens them on the project's page", async ({ page }) => {
+test("the lesson calendar names the learners, and a class opens its list without leaving the calendar", async ({ page }) => {
   await signIn(page, admin.email, admin.password);
   await expect(page).toHaveURL(/\/admin/);
   const [first] = await query<{ day: string; id: string }>(
-    "select id, to_char(starts_at at time zone 'Asia/Bangkok', 'YYYY-MM-DD') as day from hh69.sessions where cohort_id = $1 order by starts_at limit 1",
-    [ids.cohortId],
+    "select id, to_char(starts_at at time zone 'Asia/Bangkok', 'YYYY-MM-DD') as day from hh69.sessions where round_id = $1 order by starts_at limit 1",
+    [ids.groupA],
   );
   await page.goto(`/admin/lessons?date=${first.day}`);
   // The week grid and the phone list are both in the page; only one is visible at this width.
-  const entry = page.locator(`a[href*="#session-${first.id}"]:visible`);
-  await expect(entry).toContainText(PAIRS.cohortTitle);
+  const entry = page.locator(`a[href*="class=${first.id}"]:visible`);
+  await expect(entry).toContainText("เอหนึ่ง");
+  await expect(page.getByText("ยังไม่มีรอบเรียนในช่วงนี้")).toHaveCount(0);
   await entry.click();
+  await expect(page).toHaveURL(new RegExp(`/admin/lessons\\?.*class=${first.id}`));
+  const panel = page.getByRole("dialog", { name: /^ผู้เรียนในคาบ/ });
+  await expect(panel).toContainText("ผู้เรียน 2/2 คน");
+  await expect(panel).toContainText("เอหนึ่ง");
+  await expect(panel).toContainText(PAIRS.cohortTitle);
+  await panel.getByRole("link", { name: "ปิดแผง" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`/admin/lessons`));
+
+  // The way to the project's own page is still there.
+  await entry.click();
+  await panel.getByRole("link", { name: /ในหน้าโครงการ$/ }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/enroll/${ids.cohortId}\\?tab=sessions&week=`));
   await expect(page.locator(`#session-${first.id}`)).toBeVisible();
 });

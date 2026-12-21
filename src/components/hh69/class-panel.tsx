@@ -1,0 +1,147 @@
+import { ChevronRight, Phone, X } from "lucide-react";
+import Link from "next/link";
+
+import { hh69GrantMakeup, hh69MarkDay } from "@/app/admin/enroll/session-actions";
+import { SubmitButton } from "@/components/submit-button";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { buttonClass } from "@/components/ui/styles";
+import { formatPhone, formatThaiDateLong, phoneHref } from "@/lib/display";
+import { hh69ApplicantName, hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
+import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
+import { hh69CanMarkAttendance, hh69LiveSeats, hh69OffScheduleName } from "@/lib/hh69/session-plan";
+import type { Hh69ClassDetail } from "@/lib/hh69/sessions";
+import { mondayOf } from "@/lib/lessons/project-sessions";
+
+const marks = [
+  { key: "attended", label: "มา" },
+  { key: "late", label: "สาย" },
+  { key: "absent", label: "ขาด" },
+] as const;
+
+/**
+ * A project class opened from the lesson calendar: who is in it, ticking them in and the make-up
+ * for an absence, without leaving the calendar. Changing who is in it stays on the project's page.
+ */
+export function Hh69ClassPanel({
+  closeHref,
+  disabled,
+  item,
+  members,
+  nowMs,
+  returnTo,
+}: {
+  closeHref: string;
+  disabled: boolean;
+  item: Hh69ClassDetail;
+  /** null: the matching could not be read */
+  members: ReadonlyMap<string, Hh69ApplicantMember> | null;
+  nowMs: number;
+  returnTo: string;
+}) {
+  const seats = hh69LiveSeats(item.seats).sort((a, b) => hh69ApplicantName(a.booking).localeCompare(hh69ApplicantName(b.booking), "th"));
+  const day = hh69BangkokDate(item.starts_at) ?? "";
+  const cancelled = item.status === "cancelled";
+  const canMark = !disabled && !cancelled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs));
+  const free = Math.max(0, item.capacity - seats.length);
+
+  return (
+    <>
+      <header className="sticky top-0 z-10 border-b border-line bg-white px-5 py-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm text-ink-muted">{formatThaiDateLong(day)}</p>
+            <h2 className="text-h2 font-semibold tabular-nums text-ink">
+              {hh69BangkokClock(item.starts_at)}–{hh69BangkokClock(item.ends_at)} น.
+            </h2>
+            <p className="mt-0.5 text-sm text-ink">
+              {item.title} · {item.kind === "makeup" ? hh69OffScheduleName(item) : `ครั้งที่ ${item.session_index}`}
+            </p>
+            <p className="text-sm text-ink-muted">
+              {item.coach || "ยังไม่ระบุผู้สอน"}
+              {item.place ? ` · ${item.place}` : ""}
+            </p>
+          </div>
+          <Link aria-label="ปิดแผง" className="-mr-2 flex size-10 shrink-0 items-center justify-center rounded-lg text-ink-subtle transition hover:bg-neutral-bg hover:text-ink" href={closeHref} scroll={false}>
+            <X aria-hidden="true" className="size-5" />
+          </Link>
+        </div>
+      </header>
+      <div className="grid gap-4 px-5 py-5">
+        {cancelled ? <StatusBadge tone="neutral">ยกเลิกแล้ว{item.cancel_reason ? `: ${item.cancel_reason}` : ""}</StatusBadge> : null}
+        <section aria-labelledby="class-learners">
+          <h3 className="text-h3 font-semibold text-ink" id="class-learners">
+            ผู้เรียน {seats.length}/{item.capacity} คน
+          </h3>
+          {!cancelled && !canMark && !disabled && seats.length ? <p className="mt-0.5 text-sm text-ink-muted">เช็กชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ</p> : null}
+          <ul className="mt-3 grid gap-3">
+            {seats.map((seat) => {
+              const name = hh69ApplicantName(seat.booking);
+              const member = members ? hh69MemberState(members.get(seat.booking_id)) : null;
+              const tel = phoneHref(seat.booking.phone);
+              return (
+                <li className="rounded-xl border border-line bg-white p-4" key={seat.id}>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <p className="text-base font-semibold text-ink">{name}</p>
+                    {member?.memberId ? (
+                      <Link className="underline-offset-4 hover:underline" href={`/admin/members/${member.memberId}`}>
+                        <StatusBadge tone={member.tone}>{member.label}</StatusBadge>
+                      </Link>
+                    ) : member ? (
+                      <StatusBadge tone={member.tone}>{member.label}</StatusBadge>
+                    ) : null}
+                  </div>
+                  {tel ? (
+                    <a className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium tabular-nums text-brand-600 underline-offset-4 hover:underline" href={tel}>
+                      <Phone aria-hidden="true" className="size-4" />
+                      {formatPhone(seat.booking.phone)}
+                    </a>
+                  ) : null}
+                  {canMark || (!cancelled && seat.status !== "booked") ? (
+                    <div className="mt-1 grid grid-cols-3 gap-2">
+                      {marks.map((mark) => (
+                        <form action={hh69MarkDay} key={mark.key}>
+                          <input name="seatId" type="hidden" value={seat.id} />
+                          <input name="mark" type="hidden" value={mark.key} />
+                          <input name="returnTo" type="hidden" value={returnTo} />
+                          <SubmitButton
+                            aria-label={`${mark.label}: ${name}`}
+                            aria-pressed={seat.status === mark.key}
+                            className={`${buttonClass(seat.status === mark.key ? "primary" : "secondary", "md")} w-full`}
+                            disabled={!canMark}
+                            pendingText="…"
+                          >
+                            {mark.label}
+                          </SubmitButton>
+                        </form>
+                      ))}
+                    </div>
+                  ) : null}
+                  {seat.status === "absent" && !item.is_extra ? (
+                    <form action={hh69GrantMakeup} className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                      <input name="cohortId" type="hidden" value={item.cohort_id} />
+                      <input name="seatId" type="hidden" value={seat.id} />
+                      <input name="give" type="hidden" value={seat.makeup_granted_at ? "0" : "1"} />
+                      <input name="returnTo" type="hidden" value={returnTo} />
+                      <span className="text-sm text-ink-muted">{seat.makeup_granted_at ? "ได้สิทธิ์ชดเชยแล้ว" : "คืนสิทธิ์ให้เรียนคาบอื่นแทน"}</span>
+                      <SubmitButton className={buttonClass(seat.makeup_granted_at ? "ghost" : "secondary", "sm")} disabled={disabled}>
+                        {seat.makeup_granted_at ? "ถอนสิทธิ์ชดเชย" : "ให้สิทธิ์ชดเชย"}
+                      </SubmitButton>
+                    </form>
+                  ) : null}
+                </li>
+              );
+            })}
+            {free && !cancelled ? <li className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-ink-muted">ว่าง {free} ที่</li> : null}
+          </ul>
+        </section>
+        <Link
+          className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-brand-600 hover:underline"
+          href={`/admin/enroll/${item.cohort_id}?tab=sessions&week=${mondayOf(day)}#session-${item.id}`}
+        >
+          เพิ่มคน ยกเลิกที่นั่ง หรือยกเลิกคาบ ในหน้าโครงการ
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+        </Link>
+      </div>
+    </>
+  );
+}

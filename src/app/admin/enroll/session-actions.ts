@@ -7,7 +7,7 @@ import { hh69SyncSchedule } from "@/lib/hh69/schedule-sync";
 import { HH69_ADMIN_PATH } from "@/lib/hh69/types";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { hh69SessionResults } from "@/lib/hh69/session-plan";
-import { lessonsAdminHref } from "@/lib/lessons/admin";
+import { lessonsAdminHref, safeLessonsReturnTo, withStatus } from "@/lib/lessons/admin";
 import { logDbError } from "@/lib/supabase/errors";
 
 /**
@@ -63,17 +63,19 @@ export async function hh69MarkAttendance(formData: FormData) {
   back(cohortId, error ? "sessions-failed" : String(data), week);
 }
 
-/** The same from "วันนี้ใครเรียน" (every project on one page): back to that day. */
+/** Back to the page under /admin/lessons the form came from (day list, or the calendar with its panel open). */
+function backToLessons(formData: FormData, result: string): never {
+  redirect(withStatus(safeLessonsReturnTo(formData.get("returnTo"), lessonsAdminHref({ tab: "today" })), `day-${result}`));
+}
+
+/** The same from "วันนี้ใครเรียน" and the calendar's class panel. */
 export async function hh69MarkDay(formData: FormData) {
-  const date = getString(formData, "date");
   const seatId = getString(formData, "seatId");
-  const finish = (result: string): never =>
-    redirect(lessonsAdminHref({ date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : undefined, extra: { status: `day-${result}` }, tab: "today" }));
-  if (!isHh69Id(seatId)) finish("not-found");
+  if (!isHh69Id(seatId)) backToLessons(formData, "not-found");
   const db = await staffDb();
   const { data, error } = await db.rpc("mark_attendance", { new_status: getString(formData, "mark"), target_seat: seatId });
   if (error) logDbError("hh69.mark_attendance (day)", error);
-  finish(error ? "failed" : String(data));
+  backToLessons(formData, error ? "failed" : String(data));
 }
 
 /** Make-up credit for an absence (give=1), or taking it back. */
@@ -85,6 +87,7 @@ export async function hh69GrantMakeup(formData: FormData) {
   const db = await staffDb();
   const { data, error } = await db.rpc("grant_makeup", { give: getString(formData, "give") === "1", target_seat: seatId });
   if (error) logDbError("hh69.grant_makeup", error);
+  if (formData.has("returnTo")) backToLessons(formData, error ? "failed" : String(data));
   back(cohortId, error ? "sessions-failed" : String(data), week);
 }
 

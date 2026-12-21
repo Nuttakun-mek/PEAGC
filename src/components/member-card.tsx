@@ -4,7 +4,7 @@ import { BadgeCheck, CalendarClock, Clock3, Coins, ShieldAlert, UserX } from "lu
 import { CLUB_NAME, ClubCrest } from "@/components/brand";
 import { MemberAvatar } from "@/components/member-avatar";
 import { buttonClass } from "@/components/ui/styles";
-import { UNSET, formatThaiDate } from "@/lib/display";
+import { formatThaiDate } from "@/lib/display";
 import type { MemberLifecycle } from "@/lib/membership/lifecycle";
 
 export type MemberCardData = {
@@ -79,17 +79,11 @@ export function MemberCard({
 
   return (
     <section aria-label="บัตรสมาชิก" className="rounded-2xl bg-brand-600 p-5 text-white shadow-[0_16px_40px_rgba(74,18,56,0.28)]">
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-white">
-            <ClubCrest size={42} />
-          </span>
-          <p className="text-sm font-medium leading-5 text-white/90">{CLUB_NAME}</p>
-        </div>
-        <span className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${meta.tone}`}>
-          <Icon className="size-3.5" aria-hidden="true" />
-          {meta.label}
+      <div className="flex items-center gap-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-white">
+          <ClubCrest size={34} />
         </span>
+        <p className="min-w-0 text-sm font-medium leading-5 text-white/90">{CLUB_NAME}</p>
       </div>
 
       <div className="mt-5 flex items-center gap-4">
@@ -105,6 +99,10 @@ export function MemberCard({
               {member?.work_line ?? ""}
             </p>
           ) : null}
+          <span className={`mt-2 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${meta.tone}`}>
+            <Icon className="size-3.5" aria-hidden="true" />
+            {meta.label}
+          </span>
         </div>
       </div>
 
@@ -113,16 +111,26 @@ export function MemberCard({
           <dt className="text-xs text-white/70">เลขสมาชิก</dt>
           <dd className="mt-0.5 text-2xl font-semibold tracking-wider tabular-nums">{code}</dd>
         </div>
-        <div>
-          <dt className="text-xs text-white/70">ประเภทสมาชิกสมาคม</dt>
-          <dd className="mt-0.5 font-semibold">{member?.association_member_type ?? UNSET}</dd>
-          {member?.association_member_code ? <dd className="text-xs text-white/75 tabular-nums">รหัส {member.association_member_code}</dd> : null}
-        </div>
-        <div>
-          <dt className="text-xs text-white/70">รหัสพนักงาน</dt>
-          <dd className="mt-0.5 font-semibold tabular-nums">{member?.employee_code ?? UNSET}</dd>
-          {joined ? <dd className="text-xs text-white/75">สมาชิกตั้งแต่ {joined}</dd> : null}
-        </div>
+        {/* Only what is known: "ยังไม่ระบุ" on the card tells the member nothing they can act on. */}
+        {member?.association_member_type || member?.association_member_code ? (
+          <div>
+            <dt className="text-xs text-white/70">{member.association_member_type ? "ประเภทสมาชิกสมาคม" : "รหัสสมาชิกสมาคม"}</dt>
+            <dd className="mt-0.5 font-semibold">{member.association_member_type || member.association_member_code}</dd>
+            {member.association_member_type && member.association_member_code ? <dd className="text-xs text-white/75 tabular-nums">รหัส {member.association_member_code}</dd> : null}
+          </div>
+        ) : null}
+        {member?.employee_code ? (
+          <div>
+            <dt className="text-xs text-white/70">รหัสพนักงาน</dt>
+            <dd className="mt-0.5 font-semibold tabular-nums">{member.employee_code}</dd>
+          </div>
+        ) : null}
+        {joined ? (
+          <div>
+            <dt className="text-xs text-white/70">สมาชิกตั้งแต่</dt>
+            <dd className="mt-0.5 font-semibold tabular-nums">{joined}</dd>
+          </div>
+        ) : null}
         {showMembershipRow ? (
           <>
             <div>

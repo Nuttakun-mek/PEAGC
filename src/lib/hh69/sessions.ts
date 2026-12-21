@@ -4,6 +4,7 @@ import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 
 import type { Hh69Db } from "./admin-data";
 import type { Hh69SeatStatus } from "./session-plan";
+import type { Hh69Booking } from "./types";
 import type { ProjectSessionRow } from "../lessons/project-sessions";
 
 /** Pair-lesson sessions and seats (migration 20261219110000), read through the caller's session (RLS). */
@@ -73,6 +74,31 @@ export async function hh69LoadSessions(db: Hh69Db, cohortId: string, from: strin
   return { data: (data ?? []) as Hh69SessionRow[], error };
 }
 
+/** One class with the people in it, for the panel of the lesson calendar. */
+export type Hh69ClassDetail = Omit<Hh69SessionRow, "seats"> & {
+  /** the class's own instructor and place, else its group's */
+  coach: string | null;
+  place: string | null;
+  seats: Array<Hh69SeatRow & { booking: Pick<Hh69Booking, "first_name" | "last_name" | "nickname" | "phone"> }>;
+  title: string;
+};
+
+/** Null when there is no such class in the club. */
+export async function hh69LoadClass(db: Hh69Db, clubId: string, sessionId: string): Promise<Loaded<Hh69ClassDetail | null>> {
+  const { data, error } = await db
+    .from("sessions")
+    .select(`${SESSION_COLUMNS.replace("seats(", "seats(booking:bookings!inner(first_name, last_name, nickname, phone), ")}, rounds(coach, location), cohorts!inner(title, club_id)`)
+    .eq("id", sessionId)
+    .eq("cohorts.club_id", clubId)
+    .maybeSingle();
+  if (!data) return { data: null, error };
+  const { cohorts, rounds, ...row } = data as unknown as Omit<Hh69ClassDetail, "coach" | "place" | "title"> & {
+    cohorts: { title: string };
+    rounds: { coach: string | null; location: string | null } | null;
+  };
+  return { data: { ...row, coach: row.coach_name ?? rounds?.coach ?? null, place: row.location ?? rounds?.location ?? null, title: cohorts.title }, error };
+}
+
 /** How many sessions a cohort has (0 = not generated yet). */
 export async function hh69CountSessions(db: Hh69Db, cohortId: string) {
   const { count, error } = await db.from("sessions").select("id", { count: "exact", head: true }).eq("cohort_id", cohortId);
@@ -109,11 +135,11 @@ export async function hh69LoadCoaches(supabase: SupabaseClient, clubId: string |
   return (data ?? []) as Hh69Coach[];
 }
 
-/** Classes of every project of the club starting in [from, to), for the lesson calendar (counts only, no names). */
+/** Classes of every project of the club starting in [from, to), for the lesson calendar with the names shown on it. */
 export async function hh69LoadClubSessions(db: Hh69Db, clubId: string, from: string, to: string): Promise<Loaded<ProjectSessionRow[]>> {
   const { data, error } = await db
     .from("sessions")
-    .select("id, cohort_id, kind, starts_at, ends_at, capacity, coach_name, status, cohorts!inner(title, club_id, is_published), seats(status)")
+    .select("id, cohort_id, kind, is_extra, starts_at, ends_at, capacity, coach_name, status, cohorts!inner(title, club_id, is_published), seats(status, bookings(first_name, nickname))")
     .eq("cohorts.club_id", clubId)
     .gte("starts_at", from)
     .lt("starts_at", to)
