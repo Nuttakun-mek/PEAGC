@@ -4,12 +4,9 @@ import Link from "next/link";
 import {
   archiveLessonCoach,
   archiveLessonVenue,
-  linkLessonCoachLogin,
   saveLessonCoach,
   saveLessonVenue,
-  unlinkLessonCoachLogin,
 } from "@/app/admin/lessons/catalog-actions";
-import type { LoginOption, StaffName } from "@/app/admin/lessons/data";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreateDrawer } from "@/components/create-drawer";
 import { EditRow } from "@/components/edit-row";
@@ -26,8 +23,8 @@ import type { CoachCodeBook, CoachCodeRow } from "@/lib/lessons/coach-code";
 import { lessonCoachStatusLabels, lessonVenueStatusLabels } from "@/lib/lessons/labels";
 import type { LessonCoach, LessonVenue } from "@/lib/lessons/types";
 
-// แท็บ "ผู้สอนและสถานที่": coaches (+ their own login for /coach, teaching hours this month) and
-// venues with bays and seats per bay.
+// แท็บ "ผู้สอนและสถานที่": the members who teach (type "ผู้สอน" in รายชื่อสมาชิก) with their
+// teaching name, number and hours this month, and venues with bays and seats per bay.
 
 type CoachesProps = {
   bypass: boolean;
@@ -37,39 +34,40 @@ type CoachesProps = {
   /** the status shown on the page is an error (keeps a submitted add panel or edit row open) */
   failed: boolean;
   hours: Map<string, { hours: number; rounds: number }>;
-  /** members with a login, suggested when linking an instructor */
-  logins: LoginOption[];
   monthLabel: string;
-  staffNames: Map<string, StaffName>;
   v2: boolean;
   venues: LessonVenue[];
   /** changes on every server render (see CreateDrawer, EditRow) */
   version: number;
 };
 
-function CoachForm({ code, codeBook, coach, disabled }: { code?: CoachCodeRow; codeBook: CoachCodeBook | null; coach?: LessonCoach; disabled: boolean }) {
+function CoachForm({ code, codeBook, coach, disabled }: { code?: CoachCodeRow; codeBook: CoachCodeBook | null; coach: LessonCoach; disabled: boolean }) {
   const SaveIcon = appIcons.save;
   return (
     <form action={saveLessonCoach} className="@container grid gap-4">
-      {coach ? <input name="coachId" type="hidden" value={coach.id} /> : null}
+      <input name="coachId" type="hidden" value={coach.id} />
       <div className="grid gap-4 @md:grid-cols-[minmax(0,1fr)_9rem_10rem]">
+        {coach.member_id ? null : (
+          <label className="block">
+            <span className={fieldLabel}>ชื่อ-นามสกุล<Required /></span>
+            <input className={fieldInput} defaultValue={coach.full_name} disabled={disabled} name="fullName" required />
+          </label>
+        )}
         <label className="block">
-          <span className={fieldLabel}>ชื่อ-นามสกุล<Required /></span>
-          <input className={fieldInput} defaultValue={coach?.full_name ?? ""} disabled={disabled} name="fullName" required />
+          <span className={fieldLabel}>ชื่อที่ใช้สอน</span>
+          <input className={fieldInput} defaultValue={coach.nickname ?? ""} disabled={disabled} name="nickname" placeholder="เช่น โปรต้น" />
         </label>
-        <label className="block">
-          <span className={fieldLabel}>ชื่อเล่น</span>
-          <input className={fieldInput} defaultValue={coach?.nickname ?? ""} disabled={disabled} name="nickname" placeholder="เช่น โปรต้น" />
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>เบอร์โทร</span>
-          <input className={fieldInput} defaultValue={coach?.phone ?? ""} disabled={disabled} inputMode="tel" name="phone" placeholder="08x-xxx-xxxx" type="tel" />
-        </label>
+        {coach.member_id ? null : (
+          <label className="block">
+            <span className={fieldLabel}>เบอร์โทร</span>
+            <input className={fieldInput} defaultValue={coach.phone ?? ""} disabled={disabled} inputMode="tel" name="phone" placeholder="08x-xxx-xxxx" type="tel" />
+          </label>
+        )}
       </div>
       {codeBook ? (
         <LessonsCoachCodeFields
           book={codeBook}
-          coachId={coach?.id}
+          coachId={coach.id}
           disabled={disabled}
           key={`${code?.type_id}-${code?.code_no}`}
           saved={{ no: code?.code_no ?? null, typeId: code?.type_id ?? null }}
@@ -78,61 +76,20 @@ function CoachForm({ code, codeBook, coach, disabled }: { code?: CoachCodeRow; c
       <MoreSettings hint="สถานะ ประวัติย่อ">
         <label className="block">
           <span className={fieldLabel}>สถานะ</span>
-          <select className={`${fieldInput} sm:max-w-48`} defaultValue={coach?.status ?? "active"} disabled={disabled} name="status">
+          <select className={`${fieldInput} sm:max-w-48`} defaultValue={coach.status} disabled={disabled} name="status">
             <option value="active">สอนอยู่</option>
             <option value="inactive">พักการสอน</option>
           </select>
         </label>
         <label className="block">
           <span className={fieldLabel}>ประวัติย่อ</span>
-          <textarea className={fieldTextarea} defaultValue={coach?.bio ?? ""} disabled={disabled} name="bio" placeholder="ประสบการณ์ ความถนัด (สมาชิกเห็นข้อความนี้)" rows={2} />
+          <textarea className={fieldTextarea} defaultValue={coach.bio ?? ""} disabled={disabled} name="bio" placeholder="ประสบการณ์ ความถนัด (สมาชิกเห็นข้อความนี้)" rows={2} />
         </label>
       </MoreSettings>
       <button className={`${buttonPrimary} w-full @md:w-fit`} disabled={disabled} type="submit">
         <SaveIcon className="size-4" aria-hidden="true" />
-        {coach ? "บันทึกการแก้ไข" : "บันทึกผู้สอน"}
+        บันทึกการแก้ไข
       </button>
-    </form>
-  );
-}
-
-const LOGIN_LIST_ID = "coach-login-options";
-
-function CoachLogin({ coach, disabled, staff }: { coach: LessonCoach; disabled: boolean; staff: StaffName | undefined }) {
-  const CoachIcon = appIcons.coach;
-  if (coach.user_id) {
-    const hasRole = staff ? staff.role_keys.includes("coach") : null;
-    return (
-      <div className="grid gap-3 rounded-lg border border-line bg-white p-4">
-        <p className="flex flex-wrap items-center gap-2 text-sm text-ink">
-          <CoachIcon className="size-4 text-success" aria-hidden="true" />
-          มีบัญชีเข้าใช้งานแล้ว{staff?.display_name ? `: ${staff.display_name}` : ""}
-          {hasRole === false ? <StatusBadge tone="warning">ยังไม่มีสิทธิ์ผู้สอน เชื่อมใหม่อีกครั้ง</StatusBadge> : null}
-        </p>
-        <p className="text-sm text-ink-muted">ผู้สอนเข้าสู่ระบบด้วยบัญชีนี้แล้วจะเห็นตารางสอนและรายชื่อผู้เรียนเฉพาะรอบของตัวเอง</p>
-        <form action={unlinkLessonCoachLogin}>
-          <input name="coachId" type="hidden" value={coach.id} />
-          <ConfirmSubmitButton className={buttonClass("danger", "sm")} confirmLabel="ยกเลิกการเชื่อม" disabled={disabled} message={`ยกเลิกบัญชีเข้าใช้งานของ ${coach.full_name}? บัญชีนั้นจะเปิดหน้าตารางสอนไม่ได้อีก`}>
-            ยกเลิกการเชื่อมบัญชี
-          </ConfirmSubmitButton>
-        </form>
-      </div>
-    );
-  }
-  return (
-    <form action={linkLessonCoachLogin} className="@container grid gap-3 rounded-lg border border-line bg-white p-4">
-      <input name="coachId" type="hidden" value={coach.id} />
-      <p className="text-sm text-ink-muted">เลือกบัญชีของผู้สอนคนนี้ แล้วผู้สอนจะเช็กชื่อผู้เรียนของตัวเองได้ ถ้ายังไม่มีบัญชี ให้ผู้สอนสมัครที่หน้าเข้าสู่ระบบก่อน</p>
-      <div className="flex flex-col gap-2 @md:flex-row @md:items-end">
-        <label className="block min-w-0 flex-1">
-          <span className={fieldLabel}>อีเมลบัญชีของผู้สอน<Required /></span>
-          <input autoComplete="off" className={fieldInput} disabled={disabled} list={LOGIN_LIST_ID} name="email" placeholder="พิมพ์ชื่อหรืออีเมล" required type="email" />
-        </label>
-        <button className={buttonClass("secondary")} disabled={disabled} type="submit">
-          <CoachIcon className="size-4" aria-hidden="true" />
-          เชื่อมบัญชี
-        </button>
-      </div>
     </form>
   );
 }
@@ -179,6 +136,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
   const EditIcon = appIcons.edit;
   const DeleteIcon = appIcons.delete;
   const CheckInIcon = appIcons.checkIn;
+  const CoachIcon = appIcons.coach;
   if (!props.v2) {
     return (
       <section className={`mt-6 p-5 ${cardFlat}`}>
@@ -198,19 +156,14 @@ export function LessonsAdminCoaches(props: CoachesProps) {
             <h2 className={sectionTitle}>ผู้สอน {props.coaches.length} คน</h2>
             <p className="mt-1 text-sm text-ink-muted">ชั่วโมงสอน{props.monthLabel}</p>
           </div>
-          <CreateDrawer failed={props.failed} hint={props.codeBook ? "ชื่อ ชื่อเล่น เบอร์โทร ประเภท" : "ชื่อ ชื่อเล่น เบอร์โทร"} label="เพิ่มผู้สอน" title="เพิ่มผู้สอน" version={props.version}>
-            <CoachForm codeBook={props.codeBook} disabled={props.bypass} />
-          </CreateDrawer>
+          <Link className={`${buttonClass("secondary")} w-fit shrink-0`} href={`/admin/members${props.bypass ? "?bypass=admin" : ""}`}>
+            <CoachIcon className="size-4" aria-hidden="true" />
+            เลือกจากรายชื่อสมาชิก
+          </Link>
         </div>
-        <datalist id={LOGIN_LIST_ID}>
-          {props.logins
-            .filter((login) => !props.coaches.some((coach) => coach.user_id === login.userId))
-            .map((login) => (
-              <option key={login.userId} value={login.email}>
-                {login.name}
-              </option>
-            ))}
-        </datalist>
+        <p className="border-b border-line px-5 py-3 text-sm text-ink-muted">
+          เพิ่มหรือนำผู้สอนออกที่ รายชื่อสมาชิก &gt; แก้ไข &gt; ประเภทสมาชิก ชื่อและเบอร์โทรใช้ข้อมูลเดียวกับสมาชิก
+        </p>
         {props.coaches.length ? (
           <div className="divide-y divide-line">
             {props.coaches.map((coach) => {
@@ -238,9 +191,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                           ) : null}
                           <StatusBadge tone={coach.status === "active" ? "success" : "neutral"}>{lessonCoachStatusLabels[coach.status] ?? coach.status}</StatusBadge>
                         </div>
-                        <p className={`mt-0.5 text-sm ${coach.user_id || coach.status !== "active" ? "text-ink-muted" : "font-medium text-warning"}`}>
-                          {coach.user_id ? `บัญชี: ${props.staffNames.get(coach.user_id)?.display_name ?? "เชื่อมแล้ว"}` : "ยังไม่เชื่อมบัญชี เช็กชื่อเองไม่ได้"}
-                        </p>
+                        {coach.member_id || coach.user_id ? null : <p className="mt-0.5 text-sm text-ink-muted">ไม่ได้เป็นสมาชิก จึงไม่มีหน้าผู้สอน</p>}
                       </div>
                       <p className="text-sm text-ink">
                         <span className="text-ink-subtle md:hidden">โทร </span>
@@ -264,11 +215,17 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                     <div className="rounded-lg border border-line bg-white p-4">
                       <CoachForm code={code} codeBook={props.codeBook} coach={coach} disabled={props.bypass} />
                     </div>
-                    <CoachLogin coach={coach} disabled={props.bypass} staff={coach.user_id ? props.staffNames.get(coach.user_id) : undefined} />
-                    {props.bypass ? null : (
+                    {coach.member_id ? (
+                      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-white p-4 text-sm text-ink-muted">
+                        <p className="min-w-0 flex-1">ชื่อ เบอร์โทร และการเลิกเป็นผู้สอน แก้ที่ข้อมูลสมาชิก</p>
+                        <Link className={buttonClass("secondary", "sm")} href={`/admin/members?member=${coach.member_id}#member-${coach.member_id}`}>
+                          เปิดข้อมูลสมาชิก
+                        </Link>
+                      </div>
+                    ) : props.bypass ? null : (
                       <form action={archiveLessonCoach} className="flex flex-wrap items-center gap-3 rounded-lg border border-danger/20 bg-white p-4">
                         <input name="coachId" type="hidden" value={coach.id} />
-                        <p className="min-w-0 flex-1 text-sm text-ink-muted">เก็บถาวร = ไม่แสดงในรายชื่อแล้ว รอบเรียนเดิมยังแสดงชื่อผู้สอนคนนี้ บัญชีเข้าใช้งานถูกยกเลิก</p>
+                        <p className="min-w-0 flex-1 text-sm text-ink-muted">เก็บถาวร = ไม่แสดงในรายชื่อแล้ว รอบเรียนเดิมยังแสดงชื่อผู้สอนคนนี้</p>
                         <ConfirmSubmitButton className={buttonDanger} confirmLabel="เก็บถาวร" message={`เก็บผู้สอน "${coach.full_name}" ถาวร?`}>
                           <DeleteIcon className="size-4" aria-hidden="true" />
                           เก็บถาวร
@@ -281,7 +238,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
             })}
           </div>
         ) : (
-          <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีรายชื่อผู้สอน กด &quot;เพิ่มผู้สอน&quot; ด้านบน แล้วเลือกผู้สอนที่คอร์สหรือตอนสร้างรอบเรียน</p>
+          <p className="px-5 py-8 text-center text-sm text-ink-muted">ยังไม่มีผู้สอน เปลี่ยนประเภทสมาชิกเป็น &quot;ผู้สอน&quot; แล้วชื่อจะขึ้นที่นี่</p>
         )}
       </section>
 

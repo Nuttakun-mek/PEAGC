@@ -5,19 +5,15 @@ import {
   type CourseExtras,
   type LessonsBase,
   type LoadIssue,
-  type LoginOption,
-  type StaffName,
   countAnnouncementAcks,
   loadClosures,
   loadCoachRequests,
   loadCourseExtras,
   loadLessonsBase,
-  loadMemberLogins,
   loadRoster,
   loadSlot,
   loadSlotList,
   loadSlotsBetween,
-  loadStaffNames,
 } from "@/app/admin/lessons/data";
 import { LessonsAdminCalendar, LessonsAdminClosureList, LessonsAdminSlotList } from "@/components/lessons-admin-calendar";
 import { CoachRequestPanelNotice, LessonsAdminCoachRequests } from "@/components/lessons-admin-coach-requests";
@@ -121,15 +117,8 @@ const statusMessages: Record<string, string> = {
   "booking-opened": "เปิดให้สมาชิกจองรอบเรียนแล้ว ตั้งแต่ตอนนี้",
   "booking-removed": "นำออกแล้ว คนในคิวสำรองลำดับถัดไปได้ที่นั่งแทน",
   "coach-archived": "เก็บผู้สอนถาวรแล้ว",
-  "coach-created": "เพิ่มผู้สอนแล้ว",
-  "coach-email-invalid": "อีเมลไม่ถูกต้อง",
+  "coach-is-member": "ผู้สอนคนนี้เป็นสมาชิก เปลี่ยนที่ รายชื่อสมาชิก > แก้ไข > ประเภทสมาชิก",
   "coach-format-failed": "บันทึกรูปแบบรหัสผู้สอนไม่สำเร็จ",
-  "coach-link-failed": "เชื่อมบัญชีผู้สอนไม่สำเร็จ",
-  "coach-link-unavailable": "ยังไม่ได้ตั้งค่ากุญแจผู้ดูแลฐานข้อมูล (SUPABASE_SECRET_KEY) จึงเชื่อมบัญชีผู้สอนไม่ได้",
-  "coach-login-linked": "เชื่อมบัญชีแล้ว ผู้สอนเข้าสู่ระบบแล้วเห็นตารางสอนของตัวเองได้เลย",
-  "coach-login-not-found": "ไม่พบบัญชีที่ใช้อีเมลนี้ ให้ผู้สอนสมัครบัญชีด้วยอีเมลนี้ก่อน",
-  "coach-login-taken": "บัญชีนี้เชื่อมกับผู้สอนคนอื่นอยู่แล้ว",
-  "coach-login-unlinked": "ยกเลิกการเชื่อมบัญชีแล้ว",
   "coach-missing": "กรุณากรอกชื่อผู้สอน",
   "coach-not-found": "ไม่พบผู้สอนคนนี้",
   "coach-prefix-invalid": "คำนำหน้ารหัสต้องเป็นตัวอักษรอังกฤษหรือตัวเลข 2–10 ตัว",
@@ -222,8 +211,6 @@ function statusText(status: string, notBookableYet: string) {
       return value || null;
     case "rpc":
       return rpcErrorMessage(value);
-    case "coach-created-code":
-      return `เพิ่มผู้สอนแล้ว แต่ยังไม่ได้รหัส: ${coachCodeProblem(value)}`;
     case "coach-saved-code":
       return `บันทึกข้อมูลผู้สอนแล้ว แต่รหัสยังไม่เปลี่ยน: ${coachCodeProblem(value)}`;
     case "credits-adjusted": {
@@ -248,9 +235,9 @@ function bannerTone(status: string): BannerTone {
   const key = status.split(":")[0];
   // "program-missing", "slot-missing"…: a required field was empty.
   if (key.endsWith("-missing")) return "error";
-  if (["day-closed", "module-closed", "module-opened", "credits-adjusted", "coach-login-linked", "coach-login-unlinked", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn"].includes(key)) return "success";
-  if (["coach-created-code", "slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
-  if (["coach-saved-code", "coach-type-in-use", "day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "rpc", "coach-link-unavailable", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
+  if (["day-closed", "module-closed", "module-opened", "credits-adjusted", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn"].includes(key)) return "success";
+  if (["slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
+  if (["coach-saved-code", "coach-type-in-use", "day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "rpc", "coach-is-member", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
   return toneForStatus(status);
 }
 
@@ -326,8 +313,6 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
     pendingEnrollments: [],
   };
   let hours = new Map<string, { hours: number; rounds: number }>();
-  let staffNames = new Map<string, StaffName>();
-  let logins: LoginOption[] = [];
   let coachCodeBook: CoachCodeBook | null = null;
   let acks: number | null = null;
   let coachRequests: CoachRequestRow[] = [];
@@ -514,20 +499,14 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
 
     if (tab === "coaches" && base.v2) {
       const month = monthRange(today);
-      const [monthSlots, names, memberLogins, codeBook] = await Promise.all([
+      const [monthSlots, codeBook] = await Promise.all([
         loadSlotsBetween(supabase, clubId, `${today.slice(0, 7)}-01`, month.lastOfMonth, true),
-        loadStaffNames(supabase, clubId),
-        loadMemberLogins(supabase, clubId),
         loadCoachCodeBook(supabase, clubId),
       ]);
       hours = coachHours(monthSlots.slots);
-      staffNames = names.names;
-      logins = memberLogins.logins;
       coachCodeBook = codeBook.book;
       issues.push({ error: codeBook.error, label: "รหัสผู้สอน" });
-      if (memberLogins.error) logDbError("admin.lessons member logins", memberLogins.error);
       issues.push({ error: monthSlots.error, label: "ชั่วโมงสอน" });
-      if (names.error) logDbError("admin.lessons staff names", names.error);
     }
 
     if (tab === "announcement") {
@@ -861,9 +840,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
             codeBook={coachCodeBook}
             coaches={base.coaches}
             hours={hours}
-            logins={logins}
             monthLabel={`เดือน${formatMonthLabel(today)}`}
-            staffNames={staffNames}
             v2={v2}
             venues={base.venues}
           />

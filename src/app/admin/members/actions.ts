@@ -4,11 +4,12 @@ import { recordAudit } from "@/lib/audit";
 import { bangkokToday } from "@/lib/membership/lifecycle";
 import { parseMemberCode } from "@/lib/membership/member-code";
 import { saveCoachCode } from "@/lib/lessons/coach-code-save";
+import { type MemberType, NO_REPLACEMENT, generalType, memberTypeFailure } from "@/lib/membership/member-type";
 import { memberListHref, parseMemberListParams } from "@/lib/membership/member-list";
 import { buildMemberReview, directoryMemberFields, isSamePerson } from "@/lib/membership/review";
 import { linkReviewedApplicants, loadDirectoryRow } from "@/lib/membership/review-data";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
-import { failureStatus, logDbError } from "@/lib/supabase/errors";
+import { classifyDbError, failureStatus, logDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
 import { anyCorruptedText } from "@/lib/text-integrity";
 import { isValidHandicap, normalizeEmail, normalizeEmployeeCode, normalizePhone } from "@/lib/validation";
@@ -76,16 +77,48 @@ async function resolveMemberCode(
   return { code: data, error: null } as const;
 }
 
-/** The club's "สมาชิก" type (or its first active type), used when the form leaves type empty. */
-async function defaultMemberTypeId(supabase: Client, clubId: string) {
-  const { data } = await supabase
+async function loadMemberTypes(supabase: Client, clubId: string) {
+  const { data, error } = await supabase
     .from("member_types")
-    .select("id, name")
+    .select("id, name, is_instructor")
     .eq("club_id", clubId)
     .eq("status", "active")
     .order("created_at", { ascending: true });
+  if (error) logDbError("members.types", error);
+  return (data ?? []) as MemberType[];
+}
 
-  return (data ?? []).find((type) => type.name === "สมาชิก")?.id ?? data?.[0]?.id ?? null;
+/** An instructor is made a general member first (someone takes over the classes), then archived. */
+async function isInstructor(supabase: Client, memberId: string) {
+  const { data } = await supabase.from("members").select("id, member_types!inner(is_instructor)").eq("id", memberId).eq("member_types.is_instructor", true).maybeSingle();
+  return Boolean(data);
+}
+
+/**
+ * Into or out of "ผู้สอน": the database does all that follows (role, /coach, number, classes ahead).
+ * null = done; otherwise a reason for memberTypeProblem.
+ */
+async function setMemberType(supabase: Client, { clubId, formData, memberId, typeId, userId }: { clubId: string; formData?: FormData; memberId: string; typeId: string; userId: string }) {
+  const replacement = formData ? getString(formData, "replacementCoachId") : "";
+  const { data, error } = await supabase.rpc("set_member_type", {
+    leave_empty: replacement === NO_REPLACEMENT,
+    new_type: typeId,
+    replacement: replacement && replacement !== NO_REPLACEMENT ? replacement : null,
+    target_member: memberId,
+  });
+  if (error) logDbError("members.set_member_type", error);
+  const problem = memberTypeFailure(data, error ? classifyDbError(error) : null);
+  if (problem) return problem;
+  await recordAudit(supabase, {
+    action: "member.type_changed",
+    actorUserId: userId,
+    after: { member_type_id: typeId, replacement: replacement || null },
+    clubId,
+    entityId: memberId,
+    entityType: "members",
+    metadata: { source: "admin.members" },
+  });
+  return null;
 }
 
 function redirectMembers(status: string, memberId?: string, filter?: string, extra?: Record<string, string>): never {
@@ -258,7 +291,8 @@ export async function createMember(formData: FormData) {
   }
 
   payload.member_code = memberCode.code;
-  payload.member_type_id = payload.member_type_id ?? (await defaultMemberTypeId(supabase, clubId));
+  // An instructor needs a login, which a member added here does not have yet.
+  payload.member_type_id = generalType(await loadMemberTypes(supabase, clubId))?.id ?? null;
 
   const { data: member, error } = await supabase
     .from("members")
@@ -331,7 +365,14 @@ export async function updateMember(formData: FormData) {
   }
 
   payload.member_code = memberCode.code;
-  payload.member_type_id = payload.member_type_id ?? before.member_type_id ?? (await defaultMemberTypeId(supabase, clubId));
+  const types = await loadMemberTypes(supabase, clubId);
+  const isTeacher = (id: string | null) => Boolean(types.find((type) => type.id === id)?.is_instructor);
+  const wantedType = payload.member_type_id ?? before.member_type_id ?? generalType(types)?.id ?? null;
+  const typeCrosses = Boolean(wantedType) && isTeacher(wantedType) !== isTeacher(before.member_type_id);
+  if (isTeacher(before.member_type_id) && payload.status === "archived") {
+    redirectMembers("instructor-archive-blocked", memberId);
+  }
+  payload.member_type_id = typeCrosses ? before.member_type_id : wantedType;
 
   const { data: saved, error } = await supabase
     .from("members")
@@ -360,6 +401,12 @@ export async function updateMember(formData: FormData) {
     metadata: { source: "admin.members" },
   });
 
+  if (typeCrosses && wantedType) {
+    const problem = await setMemberType(supabase, { clubId, formData, memberId, typeId: wantedType, userId });
+    if (problem) redirectMembers("type-failed", memberId, undefined, { ref: problem });
+    redirectMembers("updated", memberId);
+  }
+
   // An instructor's number is their instructor code: saved on the instructor, the database then
   // gives the member the same one (migration 20261222150000).
   if (before.user_id && formData.has("coachTypeId")) {
@@ -380,7 +427,7 @@ export async function updateMember(formData: FormData) {
  */
 function backToReview(formData: FormData, memberId: string, status: string, extra: Record<string, string> = {}): never {
   const filters = parseMemberListParams(Object.fromEntries(new URLSearchParams(getString(formData, "list"))));
-  const leavesList = status === "approved" && (filters.lifecycle === "pending" || filters.reason !== "all");
+  const leavesList = status.startsWith("approved") && (filters.lifecycle === "pending" || filters.reason !== "all");
   const query = memberListHref(filters, { page: leavesList ? 1 : filters.page }, { row: memberId, status, ...extra });
   redirect(`/admin/members${query}#${leavesList ? "member-list-title" : `member-${memberId}`}`);
 }
@@ -432,11 +479,13 @@ export async function approveMember(formData: FormData) {
     backToReview(formData, memberId, "approve-changed");
   }
   const now = new Date().toISOString();
+  const types = await loadMemberTypes(supabase, clubId);
+  const chosenType = types.find((type) => type.id === getString(formData, "memberTypeId")) ?? null;
   const update = {
     ...(directory ? directoryMemberFields(directory, before, now) : {}),
     joined_at: before.joined_at ?? bangkokToday(),
     member_code: memberCode.code,
-    member_type_id: before.member_type_id ?? (await defaultMemberTypeId(supabase, clubId)),
+    member_type_id: before.member_type_id ?? generalType(types)?.id ?? null,
     status: "active",
     updated_by: userId,
     verification_note: getString(formData, "verificationNote") || null,
@@ -493,7 +542,18 @@ export async function approveMember(formData: FormData) {
 
   const sessions = linked ? await linkedSessionCount(supabase, clubId, memberId) : 0;
 
-  backToReview(formData, memberId, "approved", { code: memberCode.code, linked: String(linked), sessions: String(sessions) });
+  // "ผู้สอน" on the card opens /coach and gives the instructor number; "สมาชิกทั่วไป" closes the
+  // request of someone who asked to teach.
+  let code = memberCode.code;
+  const taught = Boolean(types.find((type) => type.id === before.member_type_id)?.is_instructor);
+  if (chosenType && (chosenType.is_instructor || taught || before.coach_request_status === "requested")) {
+    const problem = await setMemberType(supabase, { clubId, memberId, typeId: chosenType.id, userId });
+    if (problem) backToReview(formData, memberId, "approved-type-failed", { ref: problem });
+    const { data: numbered } = await supabase.from("members").select("member_code").eq("id", memberId).maybeSingle();
+    code = numbered?.member_code ?? code;
+  }
+
+  backToReview(formData, memberId, "approved", { code, linked: String(linked), sessions: String(sessions), ...(chosenType?.is_instructor ? { teaches: "1" } : {}) });
 }
 
 const openRegistrationStatuses = ["registered", "pending_payment", "payment_review", "paid", "waitlist"];
@@ -520,6 +580,9 @@ export async function archiveMember(formData: FormData) {
 
   if (!before) {
     redirectMembers("update-not-found", memberId);
+  }
+  if (await isInstructor(supabase, memberId)) {
+    redirectMembers("instructor-archive-blocked", memberId);
   }
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
@@ -641,13 +704,14 @@ export async function bulkApproveMembers(formData: FormData) {
     redirectMembers(failureStatus("approve-failed", error), undefined, "pending");
   }
 
-  const typeId = await defaultMemberTypeId(supabase, clubId);
+  const typeId = generalType(await loadMemberTypes(supabase, clubId))?.id ?? null;
   const verifiedAt = new Date().toISOString();
   let approved = 0;
   let skipped = ids.length - (rows ?? []).length;
 
   for (const before of rows ?? []) {
-    if (await findEmployeeCodeOwner(supabase, clubId, before.employee_code, before.id)) {
+    // Who wants to teach is approved on their own card, where staff see the type.
+    if (before.coach_request_status === "requested" || (await findEmployeeCodeOwner(supabase, clubId, before.employee_code, before.id))) {
       skipped += 1;
       continue;
     }
@@ -852,6 +916,9 @@ export async function resolveDataRequest(formData: FormData) {
     ]);
     if ((lessonCount ?? 0) > 0 || (eventCount ?? 0) > 0) {
       redirectMembers("member-archive-blocked", request.member_id);
+    }
+    if (await isInstructor(supabase, request.member_id)) {
+      redirectMembers("instructor-archive-blocked", request.member_id);
     }
     const { error } = await supabase
       .from("members")

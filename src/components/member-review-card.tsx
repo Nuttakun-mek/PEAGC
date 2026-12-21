@@ -3,6 +3,7 @@ import { Check, Link2, X } from "lucide-react";
 import { approveMember } from "@/app/admin/members/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { RESERVED_CODES_LIST_ID } from "@/components/member-code-reservations";
+import { MemberReviewType } from "@/components/member-type-fields";
 import { SubmitButton } from "@/components/submit-button";
 import { MoreSettings } from "@/components/ui/more-settings";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -10,6 +11,7 @@ import { buttonClass, fieldInputClass, fieldLabel } from "@/components/ui/styles
 import { formatPhone, formatThaiDateShort } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
+import type { MemberType } from "@/lib/membership/member-type";
 import type { MemberReview, ReviewVerdict } from "@/lib/membership/review";
 import type { StatusTone } from "@/lib/status";
 
@@ -69,25 +71,37 @@ export function MemberReviewCard({
   disabled,
   list,
   member,
+  nextInstructorCode,
   nextMemberCode,
   review,
+  types,
 }: {
   disabled: boolean;
   /** query string of the list on screen: approving comes back to it */
   list: string;
   member: {
+    coach_request_status?: string | null;
     department: string | null;
     employee_code: string | null;
     full_name: string;
     id: string;
     member_code: string | null;
+    member_type_id?: string | null;
     organization: string | null;
     phone: string | null;
+    user_id?: string | null;
   };
+  /** the number an instructor would get, e.g. PEAGC-TP/GI-02 */
+  nextInstructorCode: string | null;
   nextMemberCode: string | null;
   review: MemberReview;
+  types: MemberType[];
 }) {
   const { applicants, directory, issues, verdict } = review;
+  const asksToTeach = member.coach_request_status === "requested";
+  // Back for a second check: an instructor keeps the instructor number, which is not typed here.
+  const teaches = Boolean(types.find((type) => type.id === member.member_type_id)?.is_instructor);
+  const ordinaryCode = member.member_code && /^PEAGC-\d+$/.test(member.member_code) ? member.member_code : null;
   const unit = directory ? [directory.row.department, directory.row.bureau, directory.row.work_line].find(Boolean) : null;
   const approveLabel = (
     <>
@@ -103,6 +117,7 @@ export function MemberReviewCard({
       <input name="list" type="hidden" value={list} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <StatusBadge tone={verdictTones[verdict]}>{reviewVerdictLabels[verdict]}</StatusBadge>
+        {asksToTeach ? <StatusBadge tone="info">สมัครเป็นผู้สอน</StatusBadge> : null}
         {issues.length ? <p className="min-w-0 text-sm text-warning">{issues.join(" · ")}</p> : null}
       </div>
 
@@ -161,15 +176,24 @@ export function MemberReviewCard({
         ))}
       </div>
 
+      <MemberReviewType
+        asInstructor={asksToTeach || teaches}
+        disabled={disabled}
+        generalCode={ordinaryCode ?? nextMemberCode}
+        hasLogin={Boolean(member.user_id)}
+        instructorCode={teaches ? member.member_code : nextInstructorCode}
+        types={types}
+      />
+
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
-        <MoreSettings hint={member.member_code ?? (nextMemberCode ? `อัตโนมัติ ${nextMemberCode}` : "อัตโนมัติ")} title="เลขสมาชิกและหมายเหตุ">
+        <MoreSettings hint="ไม่บังคับ" title="กำหนดเลขเองและหมายเหตุ">
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
               <span className={fieldLabel}>เลขสมาชิก</span>
               <input
                 autoComplete="off"
                 className={`${fieldInputClass("sm")} uppercase`}
-                defaultValue={member.member_code ?? ""}
+                defaultValue={ordinaryCode ?? ""}
                 data-invalid-message="พิมพ์เลขสมาชิก เช่น 100 หรือ PEAGC-0100 หรือเว้นว่างเพื่อใช้เลขถัดไป"
                 disabled={disabled}
                 list={RESERVED_CODES_LIST_ID}

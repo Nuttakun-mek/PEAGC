@@ -22,10 +22,12 @@ export function EmployeeCodeChecker({
   defaultValue,
   disabled,
   inputClassName,
+  optional,
 }: {
   defaultValue?: string | null;
   disabled?: boolean;
   inputClassName: string;
+  optional?: boolean;
 }) {
   const [code, setCode] = useState(defaultValue ?? "");
   const [state, setState] = useState<{ kind: "idle" } | { kind: "loading" } | { kind: "done"; result: CheckResult } | { kind: "error" }>({ kind: "idle" });
@@ -96,7 +98,7 @@ export function EmployeeCodeChecker({
         onChange={(event) => setCode(event.target.value)}
         placeholder="เช่น 497901"
         data-required-message="กรุณากรอกรหัสพนักงาน"
-        required
+        required={!optional}
         spellCheck={false}
         value={code}
       />

@@ -18,19 +18,21 @@ function Required() {
 }
 
 /**
- * Identity block of the sign-up form: "พนักงาน กฟภ." (employee code, checked against the
- * association directory) or "บุคคลภายนอก" (member number of a sponsor). Replaces the plain
- * employee-code field; same field name `employeeCode`.
+ * Identity block of the sign-up form: general member ("พนักงาน กฟภ." with an employee code checked
+ * against the association directory, or "บุคคลภายนอก" with a sponsor's number) or instructor.
  */
 export async function MembershipIdentityFields({
   defaultEmployeeCode,
   disabled,
   inputClassName,
+  teaching,
   userId,
 }: {
   defaultEmployeeCode?: string | null;
   disabled?: boolean;
   inputClassName: string;
+  /** members.coach_request_status: "requested" (waiting for staff) or "approved" (is an instructor) */
+  teaching: string | null;
   userId: string | null;
 }) {
   const mine = await loadMyMembership(userId);
@@ -38,10 +40,12 @@ export async function MembershipIdentityFields({
   return (
     <MembershipApplicantFields
       defaultEmployeeCode={defaultEmployeeCode}
+      defaultKind={teaching === "approved" || teaching === "requested" ? "instructor" : "general"}
       defaultSponsorCode={mine.sponsor?.member_code ?? null}
       defaultType={external ? "external" : "staff"}
       disabled={disabled}
       inputClassName={inputClassName}
+      kindLocked={teaching === "approved"}
     />
   );
 }

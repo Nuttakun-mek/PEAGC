@@ -11,6 +11,7 @@ import { pickDate, pickTime } from "../support/pickers";
  */
 
 let admin: { email: string; password: string };
+let clubId: string;
 /** A Monday at least a week ahead: the week the round tests work in. */
 let monday: string;
 
@@ -32,7 +33,8 @@ test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   await withDb(async (db) => {
     await cleanup(db);
-    admin = await createAdmin(db, await ensureClub(db));
+    clubId = await ensureClub(db);
+    admin = await createAdmin(db, clubId);
     monday = (await db.query<{ day: string }>("select to_char(date_trunc('week', (now() at time zone 'Asia/Bangkok')) + interval '14 days', 'YYYY-MM-DD') as day")).rows[0].day;
   });
 });
@@ -63,7 +65,9 @@ test("each tab offers its own add button; courses and packages are separate tabs
   await expect(page.getByRole("button", { name: "เพิ่มคอร์ส" })).toHaveCount(0);
 
   await page.goto("/admin/lessons?tab=coaches");
-  await expect(page.getByRole("button", { name: "เพิ่มผู้สอน" })).toBeVisible();
+  // Instructors come from the member list only.
+  await expect(page.getByRole("button", { name: "เพิ่มผู้สอน" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "เลือกจากรายชื่อสมาชิก" })).toBeVisible();
   await expect(page.getByRole("button", { name: "เพิ่มสถานที่" })).toBeVisible();
 });
 
@@ -120,17 +124,23 @@ test("instructors and venues: the edit form opens only from แก้ไข and 
   const openRows = page.locator("details[id^='coach-'][open], details[id^='venue-'][open]");
 
   for (const item of [
-    { add: "เพิ่มผู้สอน", field: "fullName", kind: "coach", save: "บันทึกผู้สอน", saved: "บันทึกผู้สอนแล้ว", refused: "กรุณากรอกชื่อผู้สอน" },
+    // An instructor row from before, without a member behind it: still has its own name.
+    { add: null, field: "fullName", kind: "coach", save: "", saved: "บันทึกผู้สอนแล้ว", refused: "กรุณากรอกชื่อผู้สอน" },
     { add: "เพิ่มสถานที่", field: "name", kind: "venue", save: "บันทึกสถานที่", saved: "บันทึกสถานที่แล้ว", refused: "กรุณากรอกชื่อสถานที่" },
   ]) {
     const name = `E2E ${item.kind}`;
-    await page.getByRole("button", { name: item.add }).click();
-    const drawer = page.getByRole("dialog", { name: item.add });
-    await drawer.locator(`input[name="${item.field}"]`).fill(name);
-    await Promise.all([page.waitForURL(new RegExp(`status=${item.kind}-created`)), drawer.getByRole("button", { name: item.save }).click()]);
     const row = page.locator(`details[id^="${item.kind}-"]`, { hasText: name });
+    if (item.add) {
+      await page.getByRole("button", { name: item.add }).click();
+      const drawer = page.getByRole("dialog", { name: item.add });
+      await drawer.locator(`input[name="${item.field}"]`).fill(name);
+      await Promise.all([page.waitForURL(new RegExp(`status=${item.kind}-created`)), drawer.getByRole("button", { name: item.save }).click()]);
+      await expect(drawer).toBeHidden();
+    } else {
+      await withDb((db) => db.query("insert into public.lesson_coaches (club_id, full_name) values ($1, $2)", [clubId, name]));
+      await page.reload();
+    }
     await expect(row).toHaveCount(1);
-    await expect(drawer).toBeHidden();
 
     // Two saves in a row: the second answer has the same address as the first.
     for (const next of [`${name} หนึ่ง`, `${name} สอง`]) {

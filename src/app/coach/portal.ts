@@ -138,7 +138,7 @@ export async function resolveCoachPortal(params: { bypass?: string; coach?: stri
 /** Thai text for a portal that cannot show a schedule. */
 export const coachProblemText: Record<CoachPortalProblem, { body: string; title: string }> = {
   inactive: { body: "ติดต่อผู้ดูแลชมรมถ้าจะกลับมาสอน", title: "บัญชีผู้สอนนี้พักการสอนอยู่" },
-  "not-linked": { body: "บัญชีนี้ยังไม่ได้ผูกกับรายชื่อผู้สอน ติดต่อผู้ดูแลชมรมให้ผูกบัญชีในหน้าคลาสเรียน", title: "ยังไม่พบตารางสอนของคุณ" },
+  "not-linked": { body: "บัญชีนี้ยังไม่ได้เป็นผู้สอน ติดต่อเจ้าหน้าที่ให้เปลี่ยนประเภทสมาชิกเป็นผู้สอน", title: "ยังไม่พบตารางสอนของคุณ" },
   "pick-coach": { body: "เลือกผู้สอนเพื่อดูตารางสอนและรายชื่อผู้เรียน", title: "เลือกผู้สอน" },
   "schema-outdated": { body: "ฐานข้อมูลยังไม่ได้อัปเดตให้ตรงกับระบบ (migration ค้างอยู่) กรุณาแจ้งผู้ดูแลระบบ", title: "ยังเปิดตารางสอนไม่ได้" },
 };

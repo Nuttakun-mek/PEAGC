@@ -2,6 +2,7 @@
 
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { readApplicantName } from "@/lib/membership/applicant-name";
+import { type MemberType, generalType } from "@/lib/membership/member-type";
 import { type DirectoryProfileRow, directoryProfileColumns, employeeMatchDetail, matchDirectory } from "@/lib/membership/matching";
 import { PRIVACY_POLICY_VERSION, loadMembershipSettings } from "@/lib/membership/settings";
 import { anyCorruptedText } from "@/lib/text-integrity";
@@ -74,8 +75,12 @@ export async function savePersonalProfile(formData: FormData) {
   const phoneInput = normalizePhone(getString(formData, "phone"));
   const lineId = getString(formData, "lineId");
   // PEA staff sign up with an employee code; outsiders name an active member who vouches for them.
-  const applicantType = getString(formData, "applicantType") === "external" ? "external" : "staff";
-  const employeeCode = applicantType === "staff" ? normalizeEmployeeCode(getString(formData, "employeeCode")) : "";
+  // An instructor needs neither (staff check them); one who is PEA staff may give the code.
+  const alreadyTeaches = !formData.has("memberKind") && !formData.has("applicantType");
+  const asInstructor = alreadyTeaches || getString(formData, "memberKind") === "instructor";
+  const typedCode = normalizeEmployeeCode(getString(formData, "employeeCode"));
+  const applicantType = (asInstructor ? !typedCode : getString(formData, "applicantType") === "external") ? "external" : "staff";
+  const employeeCode = applicantType === "staff" ? typedCode : "";
   const sponsorCode = getString(formData, "sponsorCode").replace(/\s+/g, "").toUpperCase();
   const department = getString(formData, "department");
   const affiliation = getString(formData, "affiliation");
@@ -97,7 +102,7 @@ export async function savePersonalProfile(formData: FormData) {
   ) {
     redirect("/profile?status=missing-required");
   }
-  if (applicantType === "external" && !sponsorCode) {
+  if (applicantType === "external" && !asInstructor && !sponsorCode) {
     redirect("/profile?status=sponsor-required");
   }
   if (!phoneInput.ok || !phoneInput.value) {
@@ -186,7 +191,7 @@ export async function savePersonalProfile(formData: FormData) {
   const { settings } = await loadMembershipSettings(admin, club.id);
 
   let sponsor: { id: string; member_code: string | null } | null = null;
-  if (applicantType === "external") {
+  if (applicantType === "external" && !asInstructor) {
     const { data: sponsorRow } = await admin
       .from("members")
       .select("id, member_code")
@@ -218,16 +223,16 @@ export async function savePersonalProfile(formData: FormData) {
   const verifiedDirectory = match.canAutoApprove && directory ? directory : null;
   const liveDirectory = directory && !directory.archived_at ? directory : null;
 
-  // New sign-ups get the club's regular "สมาชิก" type instead of none ("ไม่ระบุประเภท").
+  // New sign-ups are general members until staff approve them; "ผู้สอน" is a request (below).
   let memberTypeId = existingMember?.member_type_id ?? null;
   if (!memberTypeId) {
     const { data: types } = await admin
       .from("member_types")
-      .select("id, name")
+      .select("id, name, is_instructor")
       .eq("club_id", club.id)
       .eq("status", "active")
       .order("created_at", { ascending: true });
-    memberTypeId = (types ?? []).find((type) => type.name === "สมาชิก")?.id ?? types?.[0]?.id ?? null;
+    memberTypeId = generalType((types ?? []) as MemberType[])?.id ?? null;
   }
 
   // Status: admin decisions stick; an approved member keeps access while the identity is the same;
@@ -285,9 +290,13 @@ export async function savePersonalProfile(formData: FormData) {
       employee_directory_id: applicantType === "staff" ? (liveDirectory?.id ?? null) : null,
       employee_match_checked_at: nowIso,
       employee_match_detail:
-        applicantType === "external"
-          ? { reason: "external", sponsor_code: sponsorCode, sponsor_member_id: sponsor?.id ?? null }
-          : employeeMatchDetail(directory, match),
+        applicantType === "staff"
+          ? employeeMatchDetail(directory, match)
+          : !asInstructor
+            ? { reason: "external", sponsor_code: sponsorCode, sponsor_member_id: sponsor?.id ?? null }
+            : previousStatus === "active"
+              ? undefined
+              : {},
       employee_match_status: applicantType === "external" ? "not_checked" : match.status,
       // The directory's spelling wins once matched; until then keep what the applicant typed.
       first_name: verifiedDirectory?.first_name ?? applicantName.firstName,
@@ -310,7 +319,8 @@ export async function savePersonalProfile(formData: FormData) {
       work_line: verifiedDirectory?.work_line ?? null,
       // membership_points columns
       applicant_type: applicantType,
-      sponsor_member_id: sponsor?.id ?? null,
+      // A member who asks to teach keeps the sponsor they had.
+      sponsor_member_id: asInstructor ? undefined : (sponsor?.id ?? null),
     };
   if (nextStatus === "pending_verification") {
     memberPayload.verification_note = null;
@@ -361,15 +371,18 @@ export async function savePersonalProfile(formData: FormData) {
       .eq("id", user.id);
   }
 
-  // "I am a teaching pro": only a request, staff confirm it (migration 20261219120000).
-  if (getString(formData, "coachRequest") === "yes") {
-    const { error: coachError } = await admin
+  // "ผู้สอน" is only a request: staff confirm it on the approval card or, for an approved member,
+  // in the queue on the members page. Changing one's mind before that takes it back.
+  if (!alreadyTeaches) {
+    const requests = admin
       .from("members")
-      .update({ coach_request_status: "requested", coach_requested_at: nowIso })
+      .update(asInstructor ? { coach_request_status: "requested", coach_requested_at: nowIso } : { coach_request_status: null, coach_requested_at: null })
       .eq("club_id", club.id)
-      .eq("user_id", user.id)
-      .or("coach_request_status.is.null,coach_request_status.eq.rejected");
-    if (coachError && classifyDbError(coachError) !== "schema-outdated") logDbError("profile.coach_request", coachError);
+      .eq("user_id", user.id);
+    const { error: coachError } = await (asInstructor
+      ? requests.or("coach_request_status.is.null,coach_request_status.eq.rejected")
+      : requests.eq("coach_request_status", "requested"));
+    if (coachError) logDbError("profile.coach_request", coachError);
   }
 
   redirect(nextStatus === "pending_verification" ? "/member?status=pending-review" : "/member?status=profile-saved");

@@ -8,16 +8,15 @@ import { createClient } from "@/lib/supabase/server";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
- * Staff confirm (or decline) a member as a teaching pro: public.decide_coach_request checks the
- * caller, links a lesson_coaches row to the member and grants the 'coach' role on the same login.
+ * Staff confirm (or decline) an approved member who asked to become an instructor:
+ * public.decide_coach_request checks the caller and changes the member type (set_member_type).
  */
 export async function decideCoachRequest(formData: FormData) {
   const memberId = String(formData.get("memberId") ?? "");
   const decision = String(formData.get("decision") ?? "");
-  const returnTo = String(formData.get("returnTo") ?? "");
-  const target = returnTo === "list" ? "/admin/members" : `/admin/members/${memberId}`;
-  const anchor = returnTo === "list" ? "#coach-requests" : "#member-coach";
-  if (!UUID.test(memberId) || !["approve", "reject"].includes(decision)) redirect(`/admin/members?status=missing-required`);
+  const target = "/admin/members";
+  const anchor = "#coach-requests";
+  if (!UUID.test(memberId) || !["approve", "reject"].includes(decision)) redirect(`${target}?status=missing-required`);
 
   const supabase = await createClient();
   const {
@@ -40,7 +39,7 @@ export async function decideCoachRequest(formData: FormData) {
       clubId: (member?.club_id as string | undefined) ?? null,
       entityId: memberId,
       entityType: "members",
-      metadata: { source: returnTo === "list" ? "admin.members" : "admin.members.detail" },
+      metadata: { source: "admin.members" },
     });
   }
   redirect(`${target}?status=coach-${result}${anchor}`);

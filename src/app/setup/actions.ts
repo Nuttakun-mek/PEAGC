@@ -193,8 +193,8 @@ export async function bootstrapClubAdmin(formData: FormData) {
 
     const { error: memberTypeError } = await admin.from("member_types").upsert(
       [
-        { club_id: club.id, name: "สมาชิก", status: "active" },
-        { club_id: club.id, name: "แขก", status: "active" },
+        { club_id: club.id, is_instructor: false, name: "สมาชิกทั่วไป", status: "active" },
+        { club_id: club.id, is_instructor: true, name: "ผู้สอน", status: "active" },
       ],
       { onConflict: "club_id,name" },
     );

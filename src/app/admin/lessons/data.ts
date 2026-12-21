@@ -349,35 +349,6 @@ export async function loadCourseExtras(supabase: Client, clubId: string, v2: boo
   };
 }
 
-export type StaffName = { display_name: string | null; role_keys: string[]; user_id: string };
-
-/** Linked coach logins: names and whether the `coach` role is still there. */
-export async function loadStaffNames(supabase: Client, clubId: string) {
-  const { data, error } = await supabase.rpc("club_staff_names", { p_club_id: clubId });
-  return { error, names: new Map(((data ?? []) as StaffName[]).map((row) => [row.user_id, row])) };
-}
-
-export type LoginOption = { email: string; name: string; userId: string };
-
-/** Members who already have a login, offered when an instructor is linked to an account. */
-export async function loadMemberLogins(supabase: Client, clubId: string) {
-  const { data, error } = await supabase
-    .from("members")
-    .select("user_id, full_name, nickname, email")
-    .eq("club_id", clubId)
-    .is("archived_at", null)
-    .not("user_id", "is", null)
-    .not("email", "is", null)
-    .order("full_name")
-    .limit(500);
-  const logins = ((data ?? []) as Array<{ email: string; full_name: string; nickname: string | null; user_id: string }>).map<LoginOption>((row) => ({
-    email: row.email,
-    name: row.nickname ? `${row.full_name} (${row.nickname})` : row.full_name,
-    userId: row.user_id,
-  }));
-  return { error, logins };
-}
-
 /** Members who acknowledged the current announcement version. */
 export async function countAnnouncementAcks(supabase: Client, clubId: string, version: number) {
   if (version <= 0) return { count: 0, error: null };

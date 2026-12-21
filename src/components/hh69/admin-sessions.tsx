@@ -327,7 +327,7 @@ export function Hh69AdminSessions({
         <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
           <Users className="size-5 text-brand-600" aria-hidden="true" /> ผู้สอนประจำกลุ่ม
         </summary>
-        <p className="mt-1 text-sm text-ink-muted">ผู้สอนที่เลือกจะเห็นคาบของกลุ่มในหน้าผู้สอน และเช็คชื่อผู้เรียนได้ เพิ่มผู้สอนได้ที่เมนู &quot;ผู้สอนและสถานที่&quot;</p>
+        <p className="mt-1 text-sm text-ink-muted">ผู้สอนที่เลือกจะเห็นคาบของกลุ่มในหน้าผู้สอน และเช็คชื่อผู้เรียนได้ ผู้สอนมาจากรายชื่อสมาชิกประเภท &quot;ผู้สอน&quot;</p>
         {rounds.length > 1 && coaches.length ? (
           <form action={hh69SetProjectCoach} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-canvas p-3 text-sm">
             <input name="cohortId" type="hidden" value={cohortId} />

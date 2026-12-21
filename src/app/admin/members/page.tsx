@@ -22,8 +22,8 @@ import { hh69SchemaMissing } from "@/lib/hh69/admin";
 import { hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
 import { HH69_SAMPLE_COHORT_ID } from "@/lib/hh69/admin-sample";
 import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
-import { LessonsCoachCodeFields } from "@/components/lessons-coach-code-fields";
-import { type CoachCodeBook, type SavedCode, coachCodeProblem } from "@/lib/lessons/coach-code";
+import { MemberTypeFields } from "@/components/member-type-fields";
+import { type CoachCodeBook, type SavedCode, coachCode, coachCodeProblem, nextCodeNo } from "@/lib/lessons/coach-code";
 import { loadCoachCodeBook } from "@/lib/lessons/coach-code-load";
 import { type ApplicantLink, loadApplicantQueue } from "@/lib/lessons/applicant-links";
 import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
@@ -63,6 +63,7 @@ import {
   parseMemberListParams,
 } from "@/lib/membership/member-list";
 import { matchReasonLabels, matchReasonOf, matchReasons } from "@/lib/membership/matching";
+import { type MemberType, generalType, memberTypeProblem, parseTeachingLoad, teachingLoadText } from "@/lib/membership/member-type";
 import { type MembershipSettings, defaultMembershipSettings, loadMembershipSettings } from "@/lib/membership/settings";
 import { type StatusTone, statusTone } from "@/lib/status";
 import { classifyDbError, collectLoadErrors, dbFailureMessages, logDbError } from "@/lib/supabase/errors";
@@ -81,11 +82,6 @@ type AdminMembersPageProps = {
   searchParams: Promise<Record<string, string | undefined>>;
 };
 
-type MemberType = {
-  id: string;
-  name: string;
-};
-
 type DirectoryLink = {
   archived_at: string | null;
   employment_status: string | null;
@@ -100,6 +96,7 @@ type MemberRow = {
   applicant_type?: string | null;
   archived_at?: string | null;
   avatar_url?: string | null;
+  coach_request_status?: string | null;
   created_at?: string | null;
   department: string | null;
   email: string | null;
@@ -127,7 +124,7 @@ type MemberRow = {
   line_id: string | null;
   member_code: string | null;
   member_type_id: string | null;
-  member_types: { name: string } | null;
+  member_types: { is_instructor?: boolean; name: string } | null;
   membership_expires_at?: string | null;
   nickname: string | null;
   note: string | null;
@@ -144,7 +141,7 @@ type MemberRow = {
 
 type RawMemberRow = Omit<MemberRow, "employee_directory" | "member_types" | "sponsor"> & {
   employee_directory?: DirectoryLink | DirectoryLink[] | null;
-  member_types: { name: string } | { name: string }[] | null;
+  member_types: MemberRow["member_types"] | NonNullable<MemberRow["member_types"]>[];
   sponsor?: Sponsor | Sponsor[] | null;
 };
 
@@ -188,8 +185,8 @@ function effectiveMatchStatus(member: MemberRow) {
 }
 
 const sampleTypes: MemberType[] = [
-  { id: "regular", name: "สมาชิก" },
-  { id: "guest", name: "แขก" },
+  { id: "regular", is_instructor: false, name: "สมาชิกทั่วไป" },
+  { id: "teacher", is_instructor: true, name: "ผู้สอน" },
 ];
 
 function sampleMembers(today: string): MemberRow[] {
@@ -203,7 +200,7 @@ function sampleMembers(today: string): MemberRow[] {
     handicap: null,
     line_id: null,
     member_type_id: "regular",
-    member_types: { name: "สมาชิก" },
+    member_types: { name: "สมาชิกทั่วไป" },
     note: null,
     organization: null,
     skill_level: null,
@@ -343,7 +340,7 @@ const statusMessages: Record<string, string> = {
   "member-code-invalid": "เลขสมาชิกไม่ถูกต้อง พิมพ์ตัวเลข เช่น 100 หรือ PEAGC-0100 หรือเว้นว่างเพื่อใช้เลขถัดไป",
   "member-code-reserved": "จองเลขสมาชิกแล้ว การออกเลขอัตโนมัติจะข้ามเลขนี้",
   "applicant-linked": "ยืนยันการจับคู่ผู้สมัครเรียนกับสมาชิกแล้ว",
-  "coach-approved": "ยืนยันเป็นผู้สอนแล้ว สมาชิกเข้าหน้าผู้สอนได้ด้วยบัญชีเดิม",
+  "coach-approved": "ตั้งเป็นผู้สอนแล้ว สมาชิกเข้าหน้าผู้สอนได้ด้วยบัญชีเดิม และใช้เลขผู้สอนเป็นเลขสมาชิก",
   "coach-rejected": "บันทึกว่าไม่อนุมัติคำขอเป็นผู้สอนแล้ว",
   "coach-failed": "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
   "applicant-rejected": "บันทึกว่าไม่ใช่คนเดียวกันแล้ว ระบบจะไม่เสนอคู่นี้อีก",
@@ -360,6 +357,12 @@ const statusMessages: Record<string, string> = {
   "phone-invalid": PHONE_ERROR,
   "email-invalid": EMAIL_ERROR,
   "handicap-invalid": `แต้มต่อต้องเป็นตัวเลขระหว่าง ${HANDICAP_MIN} ถึง ${HANDICAP_MAX}`,
+  "type-failed": "บันทึกข้อมูลอื่นแล้ว แต่ยังไม่ได้เปลี่ยนประเภทสมาชิก",
+  "approved-type-failed": "อนุมัติแล้ว แต่ยังไม่ได้เปลี่ยนประเภทสมาชิก",
+  "coach-no-login": "สมาชิกนี้ยังไม่มีบัญชีเข้าสู่ระบบ จึงตั้งเป็นผู้สอนไม่ได้",
+  "coach-not-active": "อนุมัติสมาชิกก่อน แล้วจึงตั้งเป็นผู้สอนได้",
+  "coach-forbidden": "บัญชีนี้ไม่มีสิทธิ์ยืนยันผู้สอน",
+  "instructor-archive-blocked": "สมาชิกนี้เป็นผู้สอน เปลี่ยนประเภทเป็นสมาชิกทั่วไปและเลือกผู้สอนแทนก่อน แล้วจึงลบได้",
   "coach-code-failed": "บันทึกข้อมูลสมาชิกแล้ว แต่เลขผู้สอนยังไม่เปลี่ยน",
   "employee-code-taken": "รหัสพนักงานนี้มีสมาชิกใช้อยู่แล้ว (หนึ่งรหัสพนักงานเป็นสมาชิกได้คนเดียว) กรุณาตรวจรหัส หรือแก้ไขสมาชิกเดิมแทน",
 };
@@ -464,20 +467,26 @@ function MemberForm({
   defaultTypeId,
   disabled,
   instructor,
+  load,
   member,
   memberTypes,
   nextMemberCode,
+  otherInstructors = [],
 }: {
   action: (formData: FormData) => void;
   codeBook?: CoachCodeBook | null;
   defaultTypeId: string;
   disabled?: boolean;
   instructor?: Instructor;
+  /** classes the instructor still has ahead, in words */
+  load?: string | null;
   member?: MemberRow;
   memberTypes: MemberType[];
   nextMemberCode: string | null;
+  otherInstructors?: { id: string; name: string }[];
 }) {
-  const teaches = Boolean(instructor && codeBook);
+  // The number of a member who teaches is their instructor code, set with the type.
+  const teaches = Boolean(instructor && codeBook && instructor.saved.typeId);
   return (
     <form action={action} className="grid gap-5">
       {member ? <input name="memberId" type="hidden" value={member.id} /> : null}
@@ -488,15 +497,19 @@ function MemberForm({
         </h3>
       ) : null}
 
-      {instructor && codeBook ? (
-        <fieldset className="rounded-lg border border-line bg-canvas p-4">
-          <legend className="px-1 text-sm font-semibold text-ink">
-            เลขสมาชิกของผู้สอน <span className="tabular-nums">{member?.member_code}</span>
-          </legend>
-          <LessonsCoachCodeFields book={codeBook} coachId={instructor.coachId} disabled={Boolean(disabled)} key={`${instructor.saved.typeId}:${instructor.saved.no}`} saved={instructor.saved} />
-          <p className="mt-2 text-sm text-ink-muted">ผู้สอนใช้รหัสผู้สอนเป็นเลขสมาชิก ถ้าเลือก &quot;ยังไม่กำหนด&quot; จะได้เลขสมาชิกปกติที่ว่างถัดไป</p>
-        </fieldset>
-      ) : null}
+      <MemberTypeFields
+        blocked={
+          !member ? "ตั้งเป็นผู้สอนได้หลังสมาชิกมีบัญชีเข้าสู่ระบบ" : !member.user_id ? "สมาชิกนี้ยังไม่มีบัญชีเข้าสู่ระบบ จึงตั้งเป็นผู้สอนไม่ได้" : null
+        }
+        codeBook={codeBook}
+        currentId={member?.member_type_id ?? defaultTypeId}
+        disabled={Boolean(disabled)}
+        instructor={instructor}
+        load={load ?? null}
+        memberCode={member?.member_code ?? null}
+        others={otherInstructors}
+        types={memberTypes}
+      />
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {teaches ? null : <label className="block">
@@ -575,23 +588,6 @@ function MemberForm({
             placeholder="name@example.com"
             type="email"
           />
-        </label>
-        <label className="block">
-          <span className={fieldLabel}>ประเภทสมาชิก</span>
-          <select
-            className={fieldInput}
-            defaultValue={member?.member_type_id ?? defaultTypeId}
-            disabled={disabled}
-            name="memberTypeId"
-            required={memberTypes.length > 0}
-          >
-            {memberTypes.length ? null : <option value="">ยังไม่มีประเภทสมาชิก</option>}
-            {memberTypes.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
         </label>
         <label className="block">
           <span className={fieldLabel}>สถานะ</span>
@@ -808,6 +804,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   let nextMemberCode: string | null = "PEAGC-0007";
   let codeBook: CoachCodeBook | null = null;
   const instructors = new Map<string, Instructor>();
+  let activeCoaches: { id: string; name: string }[] = [];
+  let openedLoad: string | null = null;
   let settings: MembershipSettings = { ...defaultMembershipSettings };
   let schemaReady = true;
   let loadError: ReturnType<typeof collectLoadErrors> = null;
@@ -879,7 +877,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     // settings runs together with them; the list and the counts (which need the settings) next.
     const [settingsResult, typeResult, nextCodeResult, leftResult, reservationResult, applicantResult, scheduleResult, codeResult, coachResult] = await Promise.all([
       loadMembershipSettings(supabase, clubId),
-      supabase.from("member_types").select("id, name").eq("club_id", clubId).neq("status", "archived").order("name"),
+      supabase.from("member_types").select("id, name, is_instructor").eq("club_id", clubId).neq("status", "archived").order("is_instructor").order("name"),
       // Same function the save uses, so the hint matches the number that will be issued.
       supabase.rpc("next_member_code", { target_club_id: clubId }),
       membersQuery(supabase, clubId, "id, full_name, employee_code, member_code, employee_match_detail, status")
@@ -895,11 +893,12 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       // Learners of running projects who are not members yet (migration 20261221090000).
       hh69LoadScheduleStatus(supabase.schema("hh69"), clubId),
       loadCoachCodeBook(supabase, clubId),
-      supabase.from("lesson_coaches").select("id, user_id, type_id, code_no").eq("club_id", clubId).is("archived_at", null).not("user_id", "is", null).order("created_at"),
+      supabase.from("lesson_coaches").select("id, user_id, type_id, code_no, full_name, nickname, status").eq("club_id", clubId).is("archived_at", null).order("created_at"),
     ]);
     codeBook = codeResult.book;
+    activeCoaches = (coachResult.data ?? []).filter((row) => row.status === "active").map((row) => ({ id: row.id, name: row.nickname ? `${row.full_name} (${row.nickname})` : row.full_name }));
     for (const row of coachResult.data ?? []) {
-      if (!instructors.has(row.user_id)) instructors.set(row.user_id, { coachId: row.id, saved: { no: row.code_no, typeId: row.type_id } });
+      if (row.user_id && !instructors.has(row.user_id)) instructors.set(row.user_id, { coachId: row.id, saved: { no: row.code_no, typeId: row.type_id } });
     }
     scheduleStatus = scheduleResult.data;
     if (scheduleResult.error && !hh69SchemaMissing(scheduleResult.error)) logDbError("admin.members schedule_status", scheduleResult.error);
@@ -968,6 +967,13 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       const [row] = await withSponsors(supabase, clubId, ((data ?? []) as RawMemberRow[]).slice(0, 1));
       pinnedMember = row ? normalizeRow(row) : null;
     }
+    // What the opened instructor still teaches: asked for before they become a general member.
+    const openedMember = params.member ? (members.find((member) => member.id === params.member) ?? pinnedMember) : null;
+    if (openedMember?.member_types?.is_instructor) {
+      const { data, error } = await supabase.rpc("member_teaching_load", { target_member: openedMember.id });
+      if (error) logDbError("admin.members teaching load", error);
+      openedLoad = teachingLoadText(parseTeachingLoad(data));
+    }
     // The name for the "approved" banner is looked up here, so it never goes into the address.
     if (params.row && /^[0-9a-f-]{36}$/i.test(params.row)) {
       reviewedName = members.find((member) => member.id === params.row)?.full_name ?? null;
@@ -979,9 +985,15 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     reviews = await loadMemberReviews(supabase, clubId, [...members, ...(pinnedMember ? [pinnedMember] : [])].filter(isWaiting));
   }
 
-  const defaultTypeId = memberTypes.find((type) => type.name === "สมาชิก")?.id ?? memberTypes[0]?.id ?? "";
+  const defaultTypeId = generalType(memberTypes)?.id ?? "";
+  // One instructor type: approving gives the next number of it. More than one: staff choose later.
+  const onlyCoachType = codeBook?.types.length === 1 ? codeBook.types[0] : null;
+  const nextCoachNo = onlyCoachType && codeBook ? nextCodeNo(codeBook.rows, onlyCoachType.id) : null;
+  const nextInstructorCode = codeBook && onlyCoachType && nextCoachNo ? coachCode(codeBook.prefix, onlyCoachType.code, nextCoachNo) : null;
   const pageCount = Math.max(1, Math.ceil(totalCount / MEMBERS_PAGE_SIZE));
-  const pendingOnPage = members.filter(isWaiting);
+  // An applicant who wants to teach is approved on their own card, never in one go with the others.
+  const canBulkApprove = (member: MemberRow) => isWaiting(member) && member.coach_request_status !== "requested";
+  const pendingOnPage = members.filter(canBulkApprove);
   const readyOnPage = pendingOnPage.filter((member) => reviews.get(member.id)?.verdict === "ready").length;
 
   // `member` opens the edit panel; `row` only points out the row that was just reviewed.
@@ -990,11 +1002,13 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   let statusMessage = baseMessage;
   if (baseMessage && params.status === "employee-code-taken" && params.ref) statusMessage = `${baseMessage} · ใช้อยู่โดย ${params.ref}`;
   if (params.status === "coach-code-failed" && params.ref) statusMessage = `${baseMessage}: ${coachCodeProblem(params.ref)}`;
+  if (params.status === "type-failed" && params.ref) statusMessage = `${baseMessage}: ${memberTypeProblem(params.ref)}`;
+  if (params.status === "approved-type-failed") statusMessage = `อนุมัติ${reviewedName ? ` ${reviewedName} ` : ""}แล้ว แต่ยังไม่ได้เปลี่ยนประเภทสมาชิก: ${memberTypeProblem(params.ref ?? "")}`;
   if (params.status === "approved") {
     const linked = Number(params.linked ?? 0);
     const sessions = Number(params.sessions ?? 0);
     statusMessage = [
-      reviewedName ? `อนุมัติ ${reviewedName} แล้ว` : "อนุมัติสมาชิกแล้ว",
+      `อนุมัติ${reviewedName ? ` ${reviewedName} ` : "สมาชิก"}${params.teaches ? "เป็นผู้สอน" : ""}แล้ว`,
       params.code ? `เลขสมาชิก ${params.code}` : null,
       sessions > 0 ? `เชื่อมสิทธิ์เรียน ${sessions} คาบ` : linked > 0 ? `เชื่อมใบสมัครเรียน ${linked} รายการ` : null,
     ]
@@ -1002,7 +1016,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       .join(" · ");
   }
   if (params.status === "bulk-approved") {
-    statusMessage = `อนุมัติแล้ว ${params.approved ?? 0} คน${Number(params.skipped ?? 0) > 0 ? ` · ข้าม ${params.skipped} คน (อนุมัติไปแล้วหรือรหัสพนักงานซ้ำ)` : ""}`;
+    statusMessage = `อนุมัติแล้ว ${params.approved ?? 0} คน${Number(params.skipped ?? 0) > 0 ? ` · ข้าม ${params.skipped} คน (อนุมัติไปแล้ว รหัสพนักงานซ้ำ หรือสมัครเป็นผู้สอนซึ่งต้องอนุมัติทีละคน)` : ""}`;
   }
   const bannerTone = params.status && successKeys.has(params.status) ? "success" : toneForStatus(params.status);
   const bypassExtra: Record<string, string> = access.isBypass ? { bypass: "admin" } : {};
@@ -1093,10 +1107,12 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
           defaultTypeId={defaultTypeId}
           disabled={access.isBypass}
           instructor={member.user_id ? instructors.get(member.user_id) : undefined}
+          load={openedLoad}
           key={`${member.id}:${member.updated_at ?? ""}`}
           member={member}
           memberTypes={memberTypes}
           nextMemberCode={nextMemberCode}
+          otherInstructors={activeCoaches.filter((coach) => coach.id !== instructors.get(member.user_id ?? "")?.coachId)}
         />
 
         {access.isBypass ? null : member.archived_at ? (
@@ -1136,7 +1152,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
     const open = highlightedMember === member.id;
     const daysLeft = member.membership_expires_at ? daysUntil(member.membership_expires_at, today) : null;
     const selectBox = (className: string) =>
-      canApprove ? (
+      canBulkApprove(member) ? (
         <input
           aria-label={`เลือก ${member.full_name}`}
           className={className}
@@ -1193,7 +1209,13 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
             <span className={cellLabel}>ประเภท</span>
             <div className="min-w-0">
               <p className="text-ink">
-                {member.applicant_type === "external" ? "บุคคลภายนอก" : (member.member_types?.name ?? "ยังไม่ระบุประเภท")}
+                {member.member_types?.is_instructor
+                  ? member.member_types.name
+                  : member.coach_request_status === "requested"
+                    ? "ขอเป็นผู้สอน"
+                    : member.applicant_type === "external"
+                      ? "บุคคลภายนอก"
+                      : (member.member_types?.name ?? "ยังไม่ระบุประเภท")}
                 {unit ? <span className="text-ink-muted xl:hidden"> · {unit}</span> : null}
               </p>
               {unit ? <p className="hidden text-ink-muted xl:block">{unit}</p> : null}
@@ -1267,8 +1289,10 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
             key={`review:${member.id}:${member.updated_at ?? ""}`}
             list={memberListHref(filters, { page: filters.page })}
             member={member}
+            nextInstructorCode={nextInstructorCode}
             nextMemberCode={nextMemberCode}
             review={reviews.get(member.id)!}
+            types={memberTypes}
           />
         ) : null}
 

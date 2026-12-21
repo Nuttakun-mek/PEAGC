@@ -79,7 +79,7 @@ export async function ensureClub(client: pg.Client) {
     clubId = (await client.query<{ id: string }>("insert into public.clubs (name, short_name) values ($1, $2) returning id", [E2E.clubName, E2E.clubShortName])).rows[0].id;
   }
   await client.query(
-    "insert into public.member_types (club_id, name) select $1, 'สมาชิก' where not exists (select 1 from public.member_types where club_id = $1 and name = 'สมาชิก')",
+    "insert into public.member_types (club_id, name, is_instructor) values ($1, 'สมาชิกทั่วไป', false), ($1, 'ผู้สอน', true) on conflict (club_id, name) do nothing",
     [clubId],
   );
   return clubId;

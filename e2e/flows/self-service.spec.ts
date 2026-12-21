@@ -330,14 +330,14 @@ test("instructor codes: given in order per type, never two alike, and shown wher
     ["โปรสอง ทดสอบ", "TP/GI", "PEAGC-TP/GI-02"],
     ["ครูหนึ่ง ทดสอบ", "GI", "PEAGC-GI-01"],
   ]) {
+    await query("insert into public.lesson_coaches (club_id, full_name) values ($1, $2)", [clubId, name]);
     await page.goto("/admin/lessons?tab=coaches");
-    await page.getByRole("button", { name: "เพิ่มผู้สอน" }).click();
-    const drawer = page.getByRole("dialog", { name: "เพิ่มผู้สอน" });
-    await drawer.locator('input[name="fullName"]').fill(name);
-    await drawer.locator('select[name="coachTypeId"]').selectOption(await type(letters));
-    await expect(drawer).toContainText(`จะได้รหัส ${code}`);
-    await drawer.getByRole("button", { name: "บันทึกผู้สอน" }).click();
-    await expect(page.locator('details[id^="coach-"]', { hasText: name }).locator("summary").first()).toContainText(code);
+    const added = page.locator('details[id^="coach-"]', { hasText: name });
+    await added.locator("summary").first().click();
+    await added.locator('select[name="coachTypeId"]').selectOption(await type(letters));
+    await expect(added).toContainText(`จะได้รหัส ${code}`);
+    await added.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
+    await expect(added.locator("summary").first()).toContainText(code);
   }
   await noSideScroll(page, "coach-codes");
 

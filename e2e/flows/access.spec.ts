@@ -78,6 +78,8 @@ test("a member is turned away from staff pages and sees no one else's data", asy
   }
 });
 
+const instructorTypeId = async () => (await query<{ id: string }>("select id from public.member_types where is_instructor and club_id = (select club_id from public.members where id = $1)", [ownMemberId]))[0].id;
+
 /** Staff-only calls, each run as `client`. Results are collected rather than thrown. */
 async function tryStaffCalls(client: SupabaseClient) {
   const hh69 = client.schema("hh69");
@@ -86,6 +88,7 @@ async function tryStaffCalls(client: SupabaseClient) {
     cancelSeat: await hh69.rpc("cancel_seat", { target_seat: seatId, why: "e2e" }),
     decideCoach: await client.rpc("decide_coach_request", { decision: "approve", target_member: ownMemberId }),
     markAttendance: await hh69.rpc("mark_attendance", { new_status: "absent", target_seat: seatId }),
+    memberType: await client.rpc("set_member_type", { new_type: await instructorTypeId(), target_member: ownMemberId }),
     schedule: await hh69.rpc("schedule_cohort", { sessions: [], target_cohort: ids.cohortId }),
   };
 }

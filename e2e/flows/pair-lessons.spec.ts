@@ -267,8 +267,9 @@ test("a member who teaches is confirmed as an instructor on the same login", asy
 
   await signIn(page, admin.email, admin.password);
   await expect(page).toHaveURL(/\/admin/);
-  await page.goto(`/admin/members/${member.id}`);
-  await Promise.all([page.waitForURL(/status=coach-approved/), page.locator("#member-coach").getByRole("button", { name: "ยืนยันเป็นผู้สอน" }).click()]);
+  // An approved member who asks for the other type waits in the queue on the members page.
+  await page.goto("/admin/members");
+  await Promise.all([page.waitForURL(/status=coach-approved/), page.locator("#coach-requests").getByRole("button", { name: "ยืนยันเป็นผู้สอน" }).click()]);
 
   const [granted] = await query<{ coach_rows: number; role_rows: number; status: string }>(
     `select (select count(*)::int from public.lesson_coaches where member_id = $1 and user_id = $2 and status = 'active') as coach_rows,
@@ -292,8 +293,9 @@ test("a member who teaches is confirmed as an instructor on the same login", asy
   await expect(page.getByText("บันทึกการแก้ไขแล้ว")).toBeVisible();
   expect(await number()).toBe("PEAGC-TP/GI-25");
   // No code: back to an ordinary number.
-  await form.locator('select[name="coachTypeId"]').selectOption("");
-  await form.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
+  const edit = page.locator("form").filter({ has: page.locator('select[name="coachTypeId"]') });
+  await edit.locator('select[name="coachTypeId"]').selectOption("");
+  await edit.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
   await expect.poll(number).toMatch(/^PEAGC-\d{4}$/);
 
   // Same login, now with the coach portal.
@@ -316,11 +318,4 @@ test("a member who teaches is confirmed as an instructor on the same login", asy
   await expect(proPage).toHaveURL(/\/coach$/);
   await expect(proPage.getByRole("heading", { level: 1 })).toBeVisible();
   await proPage.close();
-
-  // Linked by email on the instructors tab instead: no member on the instructor row, same answer here.
-  await query("update public.lesson_coaches set member_id = null where user_id = $1", [pro.id]);
-  await query("update public.members set coach_request_status = null where id = $1", [member.id]);
-  await page.goto(`/admin/members/${member.id}`);
-  await expect(page.locator("#member-coach")).toContainText("เป็นผู้สอนแล้ว");
-  await expect(page.locator("#member-coach").getByRole("button")).toHaveCount(0);
 });

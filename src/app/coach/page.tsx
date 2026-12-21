@@ -339,7 +339,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
 
         {portal.problem === "pick-coach" && !portal.coaches.length ? (
           <StatusBanner title="ยังไม่มีรายชื่อผู้สอน" tone="info">
-            เพิ่มผู้สอนและผูกบัญชีผู้สอนได้ที่หน้าคลาสเรียนของผู้ดูแล
+            ตั้งผู้สอนได้ที่ รายชื่อสมาชิก &gt; แก้ไข &gt; ประเภทสมาชิก
           </StatusBanner>
         ) : portal.problem ? (
           <StatusBanner title={coachProblemText[portal.problem].title} tone={portal.problem === "schema-outdated" ? "error" : "info"}>

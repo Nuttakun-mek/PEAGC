@@ -13,12 +13,10 @@ import { parseCreditDelta } from "@/lib/lessons/admin";
 import { parseCodePrefix, parseTypeLetters, parseTypeName } from "@/lib/lessons/coach-code";
 import { saveCoachCode } from "@/lib/lessons/coach-code-save";
 import { classifyDbError, failureStatus, logDbError } from "@/lib/supabase/errors";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { anyCorruptedText } from "@/lib/text-integrity";
 
-// Packages, coaches (+ coach logins), venues and credit adjustments of /admin/lessons.
-// Writes go through the signed-in user's client (RLS: lesson staff) except the coach role in
-// user_roles, which only the service-role client may write (after the checks below).
+// Packages, coaches, venues and credit adjustments of /admin/lessons.
+// Writes go through the signed-in user's client (RLS: lesson staff).
 
 const packagesTab = "/admin/lessons?tab=packages";
 const coachesTab = "/admin/lessons?tab=coaches";
@@ -154,52 +152,39 @@ export async function adjustLessonCredits(formData: FormData) {
 
 // ---------- coaches ----------
 
+/**
+ * Instructors are members of the type "ผู้สอน" (public.set_member_type adds and removes them), so
+ * this only edits what belongs to teaching: nickname, biography, pause and number. Name and phone
+ * follow the member; an old row without a member still has its own.
+ */
 export async function saveLessonCoach(formData: FormData) {
   const coachId = getId(formData, "coachId");
-  const back = `${coachesTab}#${coachId ? `coach-${coachId}` : "coaches"}`;
-  const fullName = getString(formData, "fullName");
-  if (!fullName) redirectBack(formData, "coach-missing", back);
-  const fields = [fullName, getString(formData, "nickname"), getString(formData, "phone"), getString(formData, "bio")];
-  if (anyCorruptedText(fields)) redirectBack(formData, "text-corrupted", back);
+  const back = `${coachesTab}#coach-${coachId ?? ""}`;
+  if (!coachId) redirectBack(formData, "coach-not-found", coachesTab);
 
   const { clubId, supabase, userId } = await requireLessonAdminClub();
+  const { data: before } = await supabase.from("lesson_coaches").select("*").eq("club_id", clubId).eq("id", coachId).is("archived_at", null).maybeSingle();
+  if (!before) redirectBack(formData, "coach-not-found", back);
+
+  const fullName = getString(formData, "fullName");
+  if (!before.member_id && !fullName) redirectBack(formData, "coach-missing", back);
+  if (anyCorruptedText([fullName, getString(formData, "nickname"), getString(formData, "bio")])) redirectBack(formData, "text-corrupted", back);
   const payload = {
+    ...(before.member_id ? {} : { full_name: fullName, phone: getString(formData, "phone").replace(/[^\d+]/g, "") || null }),
     bio: getString(formData, "bio") || null,
-    full_name: fullName,
     nickname: getString(formData, "nickname") || null,
-    phone: getString(formData, "phone").replace(/[^\d+]/g, "") || null,
     status: getString(formData, "status") === "inactive" ? "inactive" : "active",
     updated_by: userId,
   };
-
-  if (coachId) {
-    const { data: before } = await supabase.from("lesson_coaches").select("*").eq("club_id", clubId).eq("id", coachId).is("archived_at", null).maybeSingle();
-    if (!before) redirectBack(formData, "coach-not-found", back);
-    const { error } = await supabase.from("lesson_coaches").update(payload).eq("club_id", clubId).eq("id", coachId);
-    if (error) {
-      logDbError("lesson_coaches.update", error);
-      redirectBack(formData, failureStatus("coach-save-failed", error), back);
-    }
-    await recordAudit(supabase, { action: "lesson_coach.updated", actorUserId: userId, after: payload, before, clubId, entityId: coachId, entityType: "lesson_coaches", metadata: { source: "admin.lessons" } });
-    const problem = await saveCoachCode(supabase, { clubId, coachId, formData, saved: { no: before.code_no ?? null, typeId: before.type_id ?? null }, userId });
-    if (problem) redirectBack(formData, `coach-saved-code:${problem}`, back);
-    redirectBack(formData, "coach-saved", coachRow(coachId));
-  }
-
-  const { data: created, error } = await supabase
-    .from("lesson_coaches")
-    .insert({ ...payload, club_id: clubId, created_by: userId })
-    .select("id")
-    .single();
-  if (error || !created) {
-    logDbError("lesson_coaches.create", error);
+  const { error } = await supabase.from("lesson_coaches").update(payload).eq("club_id", clubId).eq("id", coachId);
+  if (error) {
+    logDbError("lesson_coaches.update", error);
     redirectBack(formData, failureStatus("coach-save-failed", error), back);
   }
-  await recordAudit(supabase, { action: "lesson_coach.created", actorUserId: userId, after: payload, clubId, entityId: created.id, entityType: "lesson_coaches", metadata: { source: "admin.lessons" } });
-  const problem = await saveCoachCode(supabase, { clubId, coachId: created.id, formData, saved: { no: null, typeId: null }, userId });
-  // The instructor exists now: open their own form, so a second try does not add them twice.
-  if (problem) redirectBack(formData, `coach-created-code:${problem}`, `${coachesTab}#coach-${created.id}`);
-  redirectBack(formData, "coach-created", coachRow(created.id));
+  await recordAudit(supabase, { action: "lesson_coach.updated", actorUserId: userId, after: payload, before, clubId, entityId: coachId, entityType: "lesson_coaches", metadata: { source: "admin.lessons" } });
+  const problem = await saveCoachCode(supabase, { clubId, coachId, formData, saved: { no: before.code_no ?? null, typeId: before.type_id ?? null }, userId });
+  if (problem) redirectBack(formData, `coach-saved-code:${problem}`, back);
+  redirectBack(formData, "coach-saved", coachRow(coachId));
 }
 
 // ---------- instructor code format ----------
@@ -267,160 +252,7 @@ export async function deleteCoachType(formData: FormData) {
   redirectBack(formData, "coach-type-deleted", codeFormat);
 }
 
-type AdminClient = ReturnType<typeof createAdminClient>;
-
-/** auth user id for an e-mail: the club's member rows first, then the auth user list. */
-async function findUserIdByEmail(admin: AdminClient, clubId: string, email: string) {
-  const { data: member } = await admin
-    .from("members")
-    .select("user_id")
-    .eq("club_id", clubId)
-    // Exact match, any letter case: escape LIKE wildcards ("_" is common in e-mail addresses).
-    .ilike("email", email.replace(/[\\%_]/g, (char) => `\\${char}`))
-    .not("user_id", "is", null)
-    .limit(1)
-    .maybeSingle();
-  if (member?.user_id) return member.user_id as string;
-
-  const target = email.toLowerCase();
-  for (let page = 1; page <= 20; page += 1) {
-    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
-    if (error) {
-      logDbError("auth.admin.listUsers", { code: error.code ?? null, message: error.message });
-      return null;
-    }
-    const found = data.users.find((user) => (user.email ?? "").toLowerCase() === target);
-    if (found) return found.id;
-    if (data.users.length < 200) break;
-  }
-  return null;
-}
-
-/**
- * Gives a coach a login: the person signs up with their own e-mail first, then staff link that
- * account here. Sets lesson_coaches.user_id and grants the `coach` role for this club (nothing else).
- */
-export async function linkLessonCoachLogin(formData: FormData) {
-  const coachId = getId(formData, "coachId");
-  const email = getString(formData, "email").toLowerCase();
-  const back = `${coachesTab}#coach-${coachId ?? ""}`;
-  if (!coachId) redirectBack(formData, "coach-not-found", coachesTab);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) redirectBack(formData, "coach-email-invalid", back);
-
-  const { clubId, supabase, userId } = await requireLessonAdminClub();
-  const { data: coach } = await supabase.from("lesson_coaches").select("*").eq("club_id", clubId).eq("id", coachId).is("archived_at", null).maybeSingle();
-  if (!coach) redirectBack(formData, "coach-not-found", back);
-
-  let admin: AdminClient;
-  try {
-    admin = createAdminClient();
-  } catch {
-    redirectBack(formData, "coach-link-unavailable", back);
-  }
-
-  const targetUserId = await findUserIdByEmail(admin, clubId, email);
-  if (!targetUserId) redirectBack(formData, "coach-login-not-found", back);
-
-  const { data: other } = await supabase
-    .from("lesson_coaches")
-    .select("id")
-    .eq("club_id", clubId)
-    .eq("user_id", targetUserId)
-    .is("archived_at", null)
-    .neq("id", coachId)
-    .limit(1)
-    .maybeSingle();
-  if (other) redirectBack(formData, "coach-login-taken", back);
-
-  const { error: linkError } = await supabase.from("lesson_coaches").update({ updated_by: userId, user_id: targetUserId }).eq("club_id", clubId).eq("id", coachId);
-  if (linkError) {
-    logDbError("lesson_coaches.link", linkError);
-    redirectBack(formData, failureStatus("coach-link-failed", linkError), back);
-  }
-
-  const { error: roleError } = await admin
-    .from("user_roles")
-    .upsert({ club_id: clubId, created_by: userId, role_key: "coach", user_id: targetUserId }, { onConflict: "club_id,user_id,role_key" });
-  if (roleError) {
-    logDbError("user_roles.coach.grant", roleError);
-    // Undo the half-done link so the list does not show a login that cannot open /coach.
-    await supabase.from("lesson_coaches").update({ updated_by: userId, user_id: coach.user_id }).eq("club_id", clubId).eq("id", coachId);
-    redirectBack(formData, failureStatus("coach-link-failed", roleError), back);
-  }
-
-  // The previous login (if any) loses the role unless another coach row still uses it.
-  if (coach.user_id && coach.user_id !== targetUserId) {
-    await revokeCoachRole(admin, clubId, coach.user_id, coachId);
-  }
-
-  await recordAudit(supabase, {
-    action: "lesson_coach.login_linked",
-    actorUserId: userId,
-    after: { role_key: "coach", user_id: targetUserId },
-    before: { user_id: coach.user_id },
-    clubId,
-    entityId: coachId,
-    entityType: "lesson_coaches",
-    metadata: { email, source: "admin.lessons" },
-  });
-  redirectBack(formData, "coach-login-linked", coachRow(coachId));
-}
-
-async function revokeCoachRole(admin: AdminClient, clubId: string, userId: string, exceptCoachId: string) {
-  const { data: still } = await admin
-    .from("lesson_coaches")
-    .select("id")
-    .eq("club_id", clubId)
-    .eq("user_id", userId)
-    .is("archived_at", null)
-    .neq("id", exceptCoachId)
-    .limit(1)
-    .maybeSingle();
-  if (still) return null;
-  const { error } = await admin.from("user_roles").delete().eq("club_id", clubId).eq("user_id", userId).eq("role_key", "coach");
-  if (error) logDbError("user_roles.coach.revoke", error);
-  return error;
-}
-
-/** Removes the coach login: clears lesson_coaches.user_id and the `coach` role of that account. */
-export async function unlinkLessonCoachLogin(formData: FormData) {
-  const coachId = getId(formData, "coachId");
-  const back = `${coachesTab}#coach-${coachId ?? ""}`;
-  if (!coachId) redirectBack(formData, "coach-not-found", coachesTab);
-
-  const { clubId, supabase, userId } = await requireLessonAdminClub();
-  const { data: coach } = await supabase.from("lesson_coaches").select("*").eq("club_id", clubId).eq("id", coachId).maybeSingle();
-  if (!coach) redirectBack(formData, "coach-not-found", back);
-  if (!coach.user_id) redirectBack(formData, "coach-login-unlinked", coachRow(coachId));
-
-  let admin: AdminClient;
-  try {
-    admin = createAdminClient();
-  } catch {
-    redirectBack(formData, "coach-link-unavailable", back);
-  }
-
-  const { error } = await supabase.from("lesson_coaches").update({ updated_by: userId, user_id: null }).eq("club_id", clubId).eq("id", coachId);
-  if (error) {
-    logDbError("lesson_coaches.unlink", error);
-    redirectBack(formData, failureStatus("coach-link-failed", error), back);
-  }
-  const roleError = await revokeCoachRole(admin, clubId, coach.user_id, coachId);
-
-  await recordAudit(supabase, {
-    action: "lesson_coach.login_unlinked",
-    actorUserId: userId,
-    after: { user_id: null },
-    before: { user_id: coach.user_id },
-    clubId,
-    entityId: coachId,
-    entityType: "lesson_coaches",
-    metadata: { role_revoked: !roleError, source: "admin.lessons" },
-  });
-  redirectBack(formData, "coach-login-unlinked", coachRow(coachId));
-}
-
-/** Archive a coach (rounds keep the name). A linked login loses the coach role. */
+/** Puts away an old instructor row that has no member behind it (rounds keep the name). */
 export async function archiveLessonCoach(formData: FormData) {
   const coachId = getId(formData, "coachId");
   if (!coachId) redirectBack(formData, "coach-not-found", coachesTab);
@@ -428,6 +260,8 @@ export async function archiveLessonCoach(formData: FormData) {
   const { clubId, supabase, userId } = await requireLessonAdminClub();
   const { data: before } = await supabase.from("lesson_coaches").select("*").eq("club_id", clubId).eq("id", coachId).is("archived_at", null).maybeSingle();
   if (!before) redirectBack(formData, "coach-not-found", coachesTab);
+  // A member stops teaching by changing the member type, which also takes the role away.
+  if (before.member_id) redirectBack(formData, "coach-is-member", `${coachesTab}#coach-${coachId}`);
 
   const { error } = await supabase
     .from("lesson_coaches")
@@ -437,13 +271,6 @@ export async function archiveLessonCoach(formData: FormData) {
   if (error) {
     logDbError("lesson_coaches.archive", error);
     redirectBack(formData, failureStatus("coach-save-failed", error), coachesTab);
-  }
-  if (before.user_id) {
-    try {
-      await revokeCoachRole(createAdminClient(), clubId, before.user_id, coachId);
-    } catch {
-      // No service key: the role stays; the coach row is archived so /coach shows nothing.
-    }
   }
   await recordAudit(supabase, { action: "lesson_coach.archived", actorUserId: userId, before, clubId, entityId: coachId, entityType: "lesson_coaches", metadata: { source: "admin.lessons" } });
   redirectBack(formData, "coach-archived", `${coachesTab}#coaches`);

@@ -3,7 +3,6 @@ import { notFound } from "next/navigation";
 import { BadgeCheck, ChevronDown, Eye, History, KeyRound } from "lucide-react";
 
 import { LessonApplicantMemberPanel } from "@/components/lesson-applicant-member-panel";
-import { MemberCoachRole } from "@/components/member-coach-role";
 import { MemberPasswordReset } from "@/components/member-password-reset";
 import { MemberAvatar } from "@/components/member-avatar";
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
@@ -747,7 +746,6 @@ export default async function Member360Page({ params, searchParams }: PageProps)
             {canResetPassword ? <MemberPasswordReset disabled={access.isBypass} hasLogin={Boolean(member.user_id)} memberId={member.id} /> : null}
             <MemberPreview data={data} viewHref={`/admin/members/${member.id}/view${suffix}`} />
             <DirectoryCard data={data} suffix={suffix} />
-            <MemberCoachRole isBypass={access.isBypass} memberId={member.id} status={query.status} />
             <MembershipCard data={data} />
             <PointsCard data={data} />
           </div>

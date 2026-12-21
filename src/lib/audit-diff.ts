@@ -55,6 +55,7 @@ export const auditActionLabels: Record<string, string> = {
   "lesson_applicant.rejected": "ปฏิเสธการจับคู่ผู้สมัครเรียน",
   "lesson_applicant.unlinked": "ยกเลิกการผูกใบสมัครเรียน",
   "member.coach_approved": "ยืนยันเป็นผู้สอน",
+  "member.type_changed": "เปลี่ยนประเภทสมาชิก",
   "member.coach_rejected": "ไม่อนุมัติคำขอเป็นผู้สอน",
   "member.password_reset_by_admin": "ตั้งรหัสผ่านชั่วคราวให้สมาชิก",
   "member_code.released": "ยกเลิกการจองเลขสมาชิก",
