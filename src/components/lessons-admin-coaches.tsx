@@ -12,6 +12,7 @@ import {
 import type { LoginOption, StaffName } from "@/app/admin/lessons/data";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreateDrawer } from "@/components/create-drawer";
+import { EditRow } from "@/components/edit-row";
 import { Required, UnitInput, cardFlat, sectionTitle } from "@/components/lessons-admin-fields";
 import { MoreSettings } from "@/components/ui/more-settings";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -28,7 +29,7 @@ import type { LessonCoach, LessonVenue } from "@/lib/lessons/types";
 type CoachesProps = {
   bypass: boolean;
   coaches: LessonCoach[];
-  /** the status shown on the page is an error (keeps a submitted add panel open) */
+  /** the status shown on the page is an error (keeps a submitted add panel or edit row open) */
   failed: boolean;
   hours: Map<string, { hours: number; rounds: number }>;
   /** members with a login, suggested when linking an instructor */
@@ -37,7 +38,7 @@ type CoachesProps = {
   staffNames: Map<string, StaffName>;
   v2: boolean;
   venues: LessonVenue[];
-  /** changes on every server render (see CreateDrawer) */
+  /** changes on every server render (see CreateDrawer, EditRow) */
   version: number;
 };
 
@@ -200,34 +201,42 @@ export function LessonsAdminCoaches(props: CoachesProps) {
               const hours = props.hours.get(coach.id) ?? { hours: 0, rounds: 0 };
               const phone = phoneHref(coach.phone);
               return (
-                <details className="group scroll-mt-24" id={`coach-${coach.id}`} key={coach.id}>
-                  <summary className="grid cursor-pointer list-none gap-2 px-5 py-4 transition hover:bg-canvas md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_6.5rem] md:items-center md:gap-4">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="font-semibold text-ink">
-                          {coach.full_name}
-                          {coach.nickname ? <span className="font-normal text-ink-muted"> ({coach.nickname})</span> : null}
+                <EditRow
+                  failed={props.failed}
+                  id={`coach-${coach.id}`}
+                  key={coach.id}
+                  summary={
+                    <>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="font-semibold text-ink">
+                            {coach.full_name}
+                            {coach.nickname ? <span className="font-normal text-ink-muted"> ({coach.nickname})</span> : null}
+                          </p>
+                          <StatusBadge tone={coach.status === "active" ? "success" : "neutral"}>{lessonCoachStatusLabels[coach.status] ?? coach.status}</StatusBadge>
+                        </div>
+                        <p className={`mt-0.5 text-sm ${coach.user_id || coach.status !== "active" ? "text-ink-muted" : "font-medium text-warning"}`}>
+                          {coach.user_id ? `บัญชี: ${props.staffNames.get(coach.user_id)?.display_name ?? "เชื่อมแล้ว"}` : "ยังไม่เชื่อมบัญชี เช็กชื่อเองไม่ได้"}
                         </p>
-                        <StatusBadge tone={coach.status === "active" ? "success" : "neutral"}>{lessonCoachStatusLabels[coach.status] ?? coach.status}</StatusBadge>
                       </div>
-                      <p className={`mt-0.5 text-sm ${coach.user_id || coach.status !== "active" ? "text-ink-muted" : "font-medium text-warning"}`}>
-                        {coach.user_id ? `บัญชี: ${props.staffNames.get(coach.user_id)?.display_name ?? "เชื่อมแล้ว"}` : "ยังไม่เชื่อมบัญชี เช็กชื่อเองไม่ได้"}
+                      <p className="text-sm text-ink">
+                        <span className="text-ink-subtle md:hidden">โทร </span>
+                        {coach.phone ? phone ? <a className="text-brand-600 underline-offset-4 hover:underline" href={phone}>{formatPhone(coach.phone)}</a> : formatPhone(coach.phone) : orUnset(null)}
                       </p>
-                    </div>
-                    <p className="text-sm text-ink">
-                      <span className="text-ink-subtle md:hidden">โทร </span>
-                      {coach.phone ? phone ? <a className="text-brand-600 underline-offset-4 hover:underline" href={phone}>{formatPhone(coach.phone)}</a> : formatPhone(coach.phone) : orUnset(null)}
-                    </p>
-                    <p className="text-sm tabular-nums text-ink">
-                      <span className="text-ink-subtle md:hidden">เดือนนี้ </span>
-                      {formatHours(hours.hours)}
-                      {hours.rounds ? <span className="text-ink-muted"> ({hours.rounds} รอบ)</span> : null}
-                    </p>
-                    <span className={`${buttonClass("secondary", "sm")} w-fit`}>
-                      <EditIcon className="size-4" aria-hidden="true" />
-                      แก้ไข
-                    </span>
-                  </summary>
+                      <p className="text-sm tabular-nums text-ink">
+                        <span className="text-ink-subtle md:hidden">เดือนนี้ </span>
+                        {formatHours(hours.hours)}
+                        {hours.rounds ? <span className="text-ink-muted"> ({hours.rounds} รอบ)</span> : null}
+                      </p>
+                      <span className={`${buttonClass("secondary", "sm")} w-fit`}>
+                        <EditIcon className="size-4" aria-hidden="true" />
+                        แก้ไข
+                      </span>
+                    </>
+                  }
+                  summaryClassName="grid cursor-pointer list-none gap-2 px-5 py-4 transition hover:bg-canvas md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_6.5rem] md:items-center md:gap-4"
+                  version={props.version}
+                >
                   <div className="grid gap-3 border-t border-line bg-canvas/60 px-5 py-4">
                     <div className="rounded-lg border border-line bg-white p-4">
                       <CoachForm coach={coach} disabled={props.bypass} />
@@ -244,7 +253,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                       </form>
                     )}
                   </div>
-                </details>
+                </EditRow>
               );
             })}
           </div>
@@ -263,23 +272,31 @@ export function LessonsAdminCoaches(props: CoachesProps) {
         {props.venues.length ? (
           <div className="divide-y divide-line">
             {props.venues.map((venue) => (
-              <details className="group scroll-mt-24" id={`venue-${venue.id}`} key={venue.id}>
-                <summary className="grid cursor-pointer list-none gap-2 px-5 py-4 transition hover:bg-canvas md:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_6.5rem] md:items-center md:gap-4">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-semibold text-ink">{venue.name}</p>
-                      <StatusBadge tone={venue.status === "active" ? "success" : "neutral"}>{lessonVenueStatusLabels[venue.status] ?? venue.status}</StatusBadge>
+              <EditRow
+                failed={props.failed}
+                id={`venue-${venue.id}`}
+                key={venue.id}
+                summary={
+                  <>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-ink">{venue.name}</p>
+                        <StatusBadge tone={venue.status === "active" ? "success" : "neutral"}>{lessonVenueStatusLabels[venue.status] ?? venue.status}</StatusBadge>
+                      </div>
+                      <p className="mt-0.5 text-sm text-ink-muted">{[venue.address, venue.note].filter(Boolean).join(" · ") || "ไม่มีหมายเหตุ"}</p>
                     </div>
-                    <p className="mt-0.5 text-sm text-ink-muted">{[venue.address, venue.note].filter(Boolean).join(" · ") || "ไม่มีหมายเหตุ"}</p>
-                  </div>
-                  <p className="text-sm tabular-nums text-ink">
-                    {venue.bay_count > 1 ? `${venue.bay_count} ช่อง × ${venue.capacity_per_bay} คน = ${venue.bay_count * venue.capacity_per_bay} คน` : `รับได้ ${venue.capacity_per_bay} คน`}
-                  </p>
-                  <span className={`${buttonClass("secondary", "sm")} w-fit`}>
-                    <EditIcon className="size-4" aria-hidden="true" />
-                    แก้ไข
-                  </span>
-                </summary>
+                    <p className="text-sm tabular-nums text-ink">
+                      {venue.bay_count > 1 ? `${venue.bay_count} ช่อง × ${venue.capacity_per_bay} คน = ${venue.bay_count * venue.capacity_per_bay} คน` : `รับได้ ${venue.capacity_per_bay} คน`}
+                    </p>
+                    <span className={`${buttonClass("secondary", "sm")} w-fit`}>
+                      <EditIcon className="size-4" aria-hidden="true" />
+                      แก้ไข
+                    </span>
+                  </>
+                }
+                summaryClassName="grid cursor-pointer list-none gap-2 px-5 py-4 transition hover:bg-canvas md:grid-cols-[minmax(0,2fr)_minmax(0,1.4fr)_6.5rem] md:items-center md:gap-4"
+                version={props.version}
+              >
                 <div className="grid gap-3 border-t border-line bg-canvas/60 px-5 py-4">
                   <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-white p-4">
                     <p className="min-w-0 flex-1 text-sm text-ink-muted">
@@ -304,7 +321,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                     </form>
                   )}
                 </div>
-              </details>
+              </EditRow>
             ))}
           </div>
         ) : (

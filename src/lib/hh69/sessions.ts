@@ -105,6 +105,26 @@ export async function hh69CountSessions(db: Hh69Db, cohortId: string) {
   return { count: count ?? 0, error };
 }
 
+const UPCOMING_LIMIT = 1000;
+
+/** Start times of a project's own classes still ahead, per group. null when there are too many to be sure. */
+export async function hh69LoadUpcoming(db: Hh69Db, cohortId: string, from: string): Promise<Loaded<Map<string, string[]> | null>> {
+  const { data, error } = await db
+    .from("sessions")
+    .select("round_id, starts_at")
+    .eq("cohort_id", cohortId)
+    .eq("kind", "regular")
+    .eq("status", "scheduled")
+    .gt("starts_at", from)
+    .order("starts_at", { ascending: true })
+    .limit(UPCOMING_LIMIT);
+  const rows = (data ?? []) as { round_id: string | null; starts_at: string }[];
+  if (error || rows.length >= UPCOMING_LIMIT) return { data: null, error };
+  const byRound = new Map<string, string[]>();
+  for (const row of rows) if (row.round_id) byRound.set(row.round_id, [...(byRound.get(row.round_id) ?? []), row.starts_at]);
+  return { data: byRound, error: null };
+}
+
 /** Credit of every active learner of a cohort (hh69.booking_credits). */
 export async function hh69LoadCredits(db: Hh69Db, cohortId: string): Promise<Loaded<Map<string, Hh69CreditRow>>> {
   const { data, error } = await db
@@ -139,7 +159,7 @@ export async function hh69LoadCoaches(supabase: SupabaseClient, clubId: string |
 export async function hh69LoadClubSessions(db: Hh69Db, clubId: string, from: string, to: string): Promise<Loaded<ProjectSessionRow[]>> {
   const { data, error } = await db
     .from("sessions")
-    .select("id, cohort_id, kind, is_extra, starts_at, ends_at, capacity, coach_name, status, cohorts!inner(title, club_id, is_published), seats(status, bookings(first_name, nickname))")
+    .select("id, cohort_id, kind, is_extra, session_index, starts_at, ends_at, capacity, coach_name, status, cohorts!inner(title, session_count, club_id, is_published), seats(status, bookings(first_name, nickname))")
     .eq("cohorts.club_id", clubId)
     .gte("starts_at", from)
     .lt("starts_at", to)

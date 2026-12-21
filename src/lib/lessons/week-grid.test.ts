@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { planSlots } from "./booking";
-import { gridHours, placeDay } from "./week-grid";
+import { gridHours, gridScale, placeDay } from "./week-grid";
 
 const slot = (start_time: string, end_time: string) => ({ end_time, start_time });
 
@@ -12,6 +12,25 @@ describe("gridHours", () => {
   });
   it("grows for early and late rounds", () => {
     expect(gridHours([slot("06:30", "07:30"), slot("19:30", "21:15")])).toMatchObject({ from: 6, to: 22 });
+  });
+});
+
+describe("gridScale", () => {
+  const hours = [16, 17, 18, 19, 20];
+  it("draws hours without a round low, and gives every one-hour round the same height", () => {
+    const scale = gridScale([slot("18:15", "19:15")], 16, hours);
+    expect(scale.height(16)).toBeLessThan(scale.height(18));
+    expect(scale.height(18)).toBe(scale.height(19));
+    expect(scale.at(195) - scale.at(135)).toBeCloseTo(scale.height(18)); // 18:15–19:15
+    expect(scale.at(120)).toBeCloseTo(scale.height(16) + scale.height(17));
+    expect(scale.at(300)).toBeCloseTo(hours.reduce((sum, hour) => sum + scale.height(hour), 0));
+  });
+  it("a round that ends on the hour leaves the next hour low", () => {
+    const scale = gridScale([slot("17:00", "18:00")], 16, hours);
+    expect(scale.height(18)).toBe(scale.height(16));
+  });
+  it("an empty week keeps every hour the same", () => {
+    expect(new Set(hours.map(gridScale([], 16, hours).height)).size).toBe(1);
   });
 });
 

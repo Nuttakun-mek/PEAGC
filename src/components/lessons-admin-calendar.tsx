@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonSecondary, fieldInput, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { UNSET, formatThaiDateLong, formatThaiDateShort, orUnset } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
-import { type ProjectSession, shortCoach, withProjects } from "@/lib/lessons/project-sessions";
+import { type ProjectSession, isFullClass, shortCoach, withProjects } from "@/lib/lessons/project-sessions";
 import {
   type AdminLessonProgram,
   type AdminLessonSlot,
@@ -21,7 +21,7 @@ import {
   lessonsAdminHref,
 } from "@/lib/lessons/admin";
 import { type CalendarDay, type FillLevel, type SlotFill, buildMonth, buildWeek, slotFill, thaiMonthsShort } from "@/lib/lessons/calendar";
-import { type PlacedSlot, gridHours, placeDay } from "@/lib/lessons/week-grid";
+import { type PlacedSlot, gridHours, gridScale, placeDay } from "@/lib/lessons/week-grid";
 import { type CoachFlag, coachRequestKindLabels } from "@/lib/lessons/coach-requests";
 import type { LessonClosure, LessonCoach, LessonVenue } from "@/lib/lessons/types";
 import type { StatusTone } from "@/lib/status";
@@ -206,12 +206,35 @@ function CloseDayButton({ day, props, returnTo }: { day: CalendarDay<AdminLesson
   );
 }
 
-/** Height of one hour in the week grid. */
-const HOUR_REM = 3.75;
+type Scale = ReturnType<typeof gridScale>;
+
+/** Where a round sits in its day column. */
+function placeStyle({ lane, lanes, minutes, top }: Pick<PlacedSlot<unknown>, "lane" | "lanes" | "minutes" | "top">, scale: Scale) {
+  const start = scale.at(top);
+  return {
+    height: `${scale.at(top + minutes) - start - 0.125}rem`,
+    left: `calc(${(lane * 100) / lanes}% + 2px)`,
+    top: `${start + 0.0625}rem`,
+    width: `calc(${100 / lanes}% - 4px)`,
+  };
+}
+
+/** Project classes are dashed ("from a project"): green once everyone it has room for is in, brand colour until then. */
+function projectLook(session: ProjectSession) {
+  if (session.cancelled) return { card: "border-line bg-neutral-bg", text: "text-ink-subtle" };
+  return isFullClass(session) ? { card: "border-success/60 bg-success-bg", text: "text-success" } : { card: "border-brand-600/60 bg-brand-50", text: "text-brand-600" };
+}
+
+/** "5/10 · ว่าง 1": the class of the course, and the places left while it is not full. */
+function projectNote(session: ProjectSession) {
+  if (session.cancelled) return "";
+  const free = session.capacity - session.taken;
+  return [session.number ?? session.kindLabel, free > 0 ? `ว่าง ${free}` : ""].filter(Boolean).join(" · ");
+}
 
 /** A round in the time grid: as tall as it lasts, beside the rounds it overlaps. */
-function GridSlot({ placed, props }: { placed: PlacedSlot<AdminLessonSlot & { fill: SlotFill }>; props: CalendarProps }) {
-  const { lane, lanes, minutes, slot, top } = placed;
+function GridSlot({ placed, props, scale }: { placed: PlacedSlot<AdminLessonSlot & { fill: SlotFill }>; props: CalendarProps; scale: Scale }) {
+  const { slot } = placed;
   const fill = slot.fill;
   const cancelled = slot.status === "cancelled";
   const flag = cancelled ? undefined : props.coachFlags?.[slot.id];
@@ -222,12 +245,7 @@ function GridSlot({ placed, props }: { placed: PlacedSlot<AdminLessonSlot & { fi
       className={`absolute z-10 overflow-hidden rounded-md border px-1.5 py-1 text-xs leading-4 transition hover:z-20 hover:border-brand-600 hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600 ${levelCard[fill.level]} ${props.query.slot === slot.id ? "ring-2 ring-brand-600" : ""}`}
       href={href(props, { slot: slot.id })}
       scroll={false}
-      style={{
-        height: `${(minutes / 60) * HOUR_REM - 0.125}rem`,
-        left: `calc(${(lane * 100) / lanes}% + 2px)`,
-        top: `${(top / 60) * HOUR_REM + 0.0625}rem`,
-        width: `calc(${100 / lanes}% - 4px)`,
-      }}
+      style={placeStyle(placed, scale)}
       title={`${formatTimeRange(slot.start_time, slot.end_time)} ${slot.title} · ${fill.label} · ${orUnset(slot.coach_name, "ไม่ระบุผู้สอน")}`}
     >
       <span className={`block truncate font-semibold tabular-nums ${cancelled ? "text-ink-subtle line-through" : "text-ink"}`}>
@@ -243,28 +261,32 @@ function GridSlot({ placed, props }: { placed: PlacedSlot<AdminLessonSlot & { fi
   );
 }
 
-/** A project class in the time grid (dashed, so it reads as "from a project"). */
-function GridProject({ placed, props }: { placed: PlacedSlot<ProjectSession>; props: CalendarProps }) {
-  const { lane, lanes, minutes, slot, top } = placed;
+/** A project class in the time grid: when, which class of the course, one line per learner. */
+function GridProject({ placed, props, scale }: { placed: PlacedSlot<ProjectSession>; props: CalendarProps; scale: Scale }) {
+  const { slot } = placed;
+  const look = projectLook(slot);
   return (
     <Link
       aria-current={props.selectedClass === slot.id ? "true" : undefined}
       aria-label={projectLabel(slot)}
-      className={`absolute z-10 overflow-hidden rounded-md border border-dashed border-brand-600/60 bg-brand-50 px-1.5 py-1 text-xs leading-4 transition hover:z-20 hover:border-solid hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600 ${props.selectedClass === slot.id ? "ring-2 ring-brand-600" : ""}`}
+      className={`absolute z-10 overflow-hidden rounded-md border border-dashed ${look.card} px-1.5 py-1 text-xs leading-4 transition hover:z-20 hover:border-solid hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600 ${props.selectedClass === slot.id ? "ring-2 ring-brand-600" : ""}`}
       href={classHref(props, slot.id)}
       scroll={false}
-      style={{
-        height: `${(minutes / 60) * HOUR_REM - 0.125}rem`,
-        left: `calc(${(lane * 100) / lanes}% + 2px)`,
-        top: `${(top / 60) * HOUR_REM + 0.0625}rem`,
-        width: `calc(${100 / lanes}% - 4px)`,
-      }}
+      style={placeStyle(placed, scale)}
       title={projectLabel(slot)}
     >
       <span className={`block truncate font-semibold tabular-nums ${slot.cancelled ? "text-ink-subtle line-through" : "text-ink"}`}>
-        {slot.start_time} <span className="text-brand-600">{slot.cancelled ? "" : `${slot.taken}/${slot.capacity}`}</span>
+        {slot.start_time} <span className={look.text}>{projectNote(slot)}</span>
       </span>
-      <span className={`block truncate ${slot.learners.length ? "font-medium text-ink" : "text-ink-subtle"}`}>{learnersText(slot)}</span>
+      {slot.learners.length ? (
+        slot.learners.map((learner, index) => (
+          <span className="block truncate font-medium text-ink" key={`${learner}-${index}`}>
+            {learner}
+          </span>
+        ))
+      ) : (
+        <span className="block truncate text-ink-subtle">{learnersText(slot)}</span>
+      )}
       <span className="block truncate text-ink-muted">{orUnset(shortCoach(slot.coach), "ไม่ระบุผู้สอน")}</span>
     </Link>
   );
@@ -272,11 +294,12 @@ function GridProject({ placed, props }: { placed: PlacedSlot<ProjectSession>; pr
 
 /** The same class in the day list of phones and tablets. */
 function ProjectCard({ props, session }: { props: CalendarProps; session: ProjectSession }) {
+  const look = projectLook(session);
   return (
-    <Link className="block rounded-lg border border-dashed border-brand-600/60 bg-brand-50 px-3 py-2 transition hover:border-solid hover:shadow-card" href={classHref(props, session.id)} scroll={false}>
+    <Link className={`block rounded-lg border border-dashed ${look.card} px-3 py-2 transition hover:border-solid hover:shadow-card`} href={classHref(props, session.id)} scroll={false}>
       <span className="flex items-center justify-between gap-2">
         <span className={`text-sm font-semibold tabular-nums ${session.cancelled ? "text-ink-subtle line-through" : "text-ink"}`}>{formatTimeRange(session.start_time, session.end_time)}</span>
-        <span className="text-xs font-medium tabular-nums text-brand-600">{session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน`}</span>
+        <span className={`text-xs font-medium tabular-nums ${look.text}`}>{session.cancelled ? "ยกเลิกแล้ว" : projectNote(session)}</span>
       </span>
       <span className={`mt-0.5 block text-sm ${session.learners.length ? "font-medium text-ink" : "text-ink-subtle"}`}>{learnersText(session)}</span>
       <span className="block text-xs text-ink-muted">
@@ -287,7 +310,7 @@ function ProjectCard({ props, session }: { props: CalendarProps; session: Projec
 }
 
 function projectLabel(session: ProjectSession) {
-  return `${session.kindLabel} ${session.title} ${formatTimeRange(session.start_time, session.end_time)} ${session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน`} ${session.learners.join(", ")} ผู้สอน ${orUnset(session.coach, "ไม่ระบุ")}`;
+  return `${session.kindLabel}${session.number ? ` ครั้งที่ ${session.number}` : ""} ${session.title} ${formatTimeRange(session.start_time, session.end_time)} ${session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน`} ${session.learners.join(", ")} ผู้สอน ${orUnset(session.coach, "ไม่ระบุ")}`;
 }
 
 /**
@@ -297,7 +320,9 @@ function projectLabel(session: ProjectSession) {
 function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string }) {
   const week = buildWeek(props.slots, props.query.date, { today: props.today });
   const projects = props.projectSessions ?? [];
-  const { from, hours } = gridHours([...week.days.flatMap((day) => day.slots), ...projects.filter((session) => week.days.some((day) => day.date === session.date))]);
+  const shown = [...week.days.flatMap((day) => day.slots), ...projects.filter((session) => week.days.some((day) => day.date === session.date))];
+  const { from, hours } = gridHours(shown);
+  const scale = gridScale(shown, from, hours);
   const closuresByDate = new Map<string, LessonClosure[]>();
   props.closures.forEach((closure) => closuresByDate.set(closure.closure_date, [...(closuresByDate.get(closure.closure_date) ?? []), closure]));
   const venueName = (id: string | null) => props.venues.find((venue) => venue.id === id)?.name;
@@ -338,7 +363,7 @@ function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string 
         <div className="grid" style={columns}>
           <div aria-hidden="true">
             {hours.map((hour) => (
-              <p className="pr-1.5 pt-0.5 text-right text-xs tabular-nums text-ink-subtle" key={hour} style={{ height: `${HOUR_REM}rem` }}>
+              <p className="pr-1.5 pt-0.5 text-right text-xs tabular-nums text-ink-subtle" key={hour} style={{ height: `${scale.height(hour)}rem` }}>
                 {String(hour).padStart(2, "0")}:00
               </p>
             ))}
@@ -353,20 +378,20 @@ function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string 
                     className="group flex w-full items-center justify-center border-b border-line/60 text-xs font-semibold text-brand-600 transition hover:bg-brand-50 focus-visible:bg-brand-50"
                     data-add-slot={`${day.date}T${time}`}
                     key={hour}
-                    style={{ height: `${HOUR_REM}rem` }}
+                    style={{ height: `${scale.height(hour)}rem` }}
                     type="button"
                   >
                     <span className="opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">+ {time}</span>
                   </button>
                 ) : (
-                  <div className="border-b border-line/60" key={hour} style={{ height: `${HOUR_REM}rem` }} />
+                  <div className="border-b border-line/60" key={hour} style={{ height: `${scale.height(hour)}rem` }} />
                 );
               })}
               {placeDay<(typeof day.slots)[number] | ProjectSession>([...day.slots, ...dayProjects], from).map((placed) =>
                 "href" in placed.slot ? (
-                  <GridProject key={placed.slot.id} placed={{ ...placed, slot: placed.slot }} props={props} />
+                  <GridProject key={placed.slot.id} placed={{ ...placed, slot: placed.slot }} props={props} scale={scale} />
                 ) : (
-                  <GridSlot key={placed.slot.id} placed={{ ...placed, slot: placed.slot }} props={props} />
+                  <GridSlot key={placed.slot.id} placed={{ ...placed, slot: placed.slot }} props={props} scale={scale} />
                 ),
               )}
             </section>
@@ -446,7 +471,7 @@ function MonthView({ props }: { props: CalendarProps }) {
               <ul className="mt-1 grid gap-1">
                 {classes.map((session) => (
                   <li key={session.id}>
-                    <Link aria-label={projectLabel(session)} className="flex items-center gap-1.5 truncate rounded border border-dashed border-brand-600/60 bg-brand-50 px-1 py-0.5 text-xs text-ink" href={classHref(props, session.id)} scroll={false}>
+                    <Link aria-label={projectLabel(session)} className={`flex items-center gap-1.5 truncate rounded border border-dashed ${projectLook(session).card} px-1 py-0.5 text-xs text-ink`} href={classHref(props, session.id)} scroll={false}>
                       <span className="tabular-nums">{session.start_time}</span>
                       <span className="truncate">{learnersText(session)}</span>
                     </Link>
@@ -534,10 +559,16 @@ function FillLegend({ projects }: { projects: string[] }) {
         </li>
       ))}
       {projects.length ? (
-        <li className="flex items-center gap-1.5">
-          <span aria-hidden="true" className="size-2.5 shrink-0 rounded-sm border border-dashed border-brand-600 bg-brand-50" />
-          {projects.length === 1 ? projects[0] : `คาบของโครงการรับสมัคร ${projects.length} โครงการ`} · กดเพื่อดูรายชื่อและเช็กชื่อ
-        </li>
+        <>
+          <li className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-sm border border-dashed border-success bg-success-bg" />
+            {projects.length === 1 ? projects[0] : `คาบของโครงการ ${projects.length} โครงการ`} ผู้เรียนครบ
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-sm border border-dashed border-brand-600 bg-brand-50" />
+            ยังไม่ครบ · กดที่คาบเพื่อดูรายชื่อและเช็กชื่อ
+          </li>
+        </>
       ) : null}
     </ul>
   );

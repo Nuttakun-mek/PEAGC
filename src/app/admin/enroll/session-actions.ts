@@ -165,6 +165,25 @@ export async function hh69SetRoundCoach(formData: FormData) {
   back(cohortId, error ? "sessions-failed" : String(data ?? "coach-set"));
 }
 
+/** The same instructor for every group of a project: one press instead of one save per group. */
+export async function hh69SetProjectCoach(formData: FormData) {
+  const cohortId = getString(formData, "cohortId");
+  const coachId = getString(formData, "coachId");
+  if (!isHh69Id(cohortId)) redirect(`${HH69_ADMIN_PATH}?status=not-found`);
+  if (!isHh69Id(coachId)) back(cohortId, "invalid");
+  const db = await staffDb();
+  const { data: rounds, error: loadError } = await db.from("rounds").select("id").eq("cohort_id", cohortId).limit(1000);
+  if (loadError) logDbError("hh69.rounds (project coach)", loadError);
+  if (!rounds?.length) back(cohortId, loadError ? "sessions-failed" : "not-found");
+  for (const round of rounds) {
+    const { data, error } = await db.rpc("set_round_coach", { target_coach: coachId, target_round: round.id });
+    if (error) logDbError("hh69.set_round_coach (project)", error);
+    // Pressing again finishes the rest: groups already set stay set.
+    if (error || data !== "coach-set") back(cohortId, error ? "sessions-failed" : String(data));
+  }
+  back(cohortId, "coach-set");
+}
+
 export type Hh69ProjectClassState = { error: string | null; problems: { bookingId: string; why: string }[] };
 
 const projectClassErrors: Record<string, string> = {

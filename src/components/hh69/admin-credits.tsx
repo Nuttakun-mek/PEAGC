@@ -1,6 +1,7 @@
 import { StatusBadge } from "@/components/ui/status-badge";
 import { card } from "@/components/ui/styles";
 import { hh69BangkokClock } from "@/lib/hh69/admin";
+import { realNickname } from "@/lib/hh69/nickname";
 import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
 import { hh69RoundDaysName } from "@/lib/hh69/series";
 import type { Hh69CreditRow } from "@/lib/hh69/sessions";
@@ -46,7 +47,7 @@ export function Hh69AdminCredits({ bookings, credits, members, rounds }: { booki
                 <tr key={booking.id}>
                   <td className="py-2 pr-3 font-medium text-ink">
                     {booking.first_name} {booking.last_name}
-                    {booking.nickname ? <span className="font-normal text-ink-muted"> ({booking.nickname})</span> : null}
+                    {realNickname(booking.nickname) ? <span className="font-normal text-ink-muted"> ({realNickname(booking.nickname)})</span> : null}
                     {members ? (
                       <span className="mt-0.5 block font-normal">
                         <StatusBadge tone={hh69MemberState(members.get(booking.id)).tone}>{hh69MemberState(members.get(booking.id)).label}</StatusBadge>

@@ -164,7 +164,11 @@ export async function hh69CoachMarkAttendance(formData: FormData) {
   const seatId = getString(formData, "seatId");
   const mark = getString(formData, "mark");
   const coach = getString(formData, "coach");
-  const back = (status: string) => `/coach?${new URLSearchParams({ ...(UUID.test(coach) ? { coach } : {}), status: `hh69-${status}` }).toString()}#pair-lessons`;
+  // From "วันนี้ใครเรียน" the form names its day and the answer goes back there; else to the instructor's own list.
+  const day = getString(formData, "day");
+  const fromBoard = /^\d{4}-\d{2}-\d{2}$/.test(day);
+  const back = (status: string) =>
+    `/coach?${new URLSearchParams({ ...(UUID.test(coach) ? { coach } : {}), ...(fromBoard ? { day } : {}), status: `hh69-${status}` }).toString()}#${fromBoard ? "all-classes" : "pair-lessons"}`;
   if (!UUID.test(seatId) || !["attended", "late", "absent"].includes(mark)) redirect(back("invalid"));
   await requireSignedIn(formData);
   const { data, error } = await (await hh69Session()).rpc("mark_attendance", { new_status: mark, target_seat: seatId });

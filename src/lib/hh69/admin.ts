@@ -13,6 +13,7 @@
 
 import type { StatusTone } from "@/lib/status";
 
+import { realNickname } from "./nickname";
 import { HH69_MAX_SESSION_COUNT, HH69_MAX_SKIP_DATES, type Hh69Schedule, hh69BangkokDate as seriesDate, hh69RoundEvery, hh69SessionDate } from "./series";
 import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69RegMode, type Hh69Round, hh69CohortPath } from "./types";
 
@@ -341,7 +342,8 @@ export function hh69FilterBookings<T extends Pick<Hh69Booking, "cancelled_at" | 
 /** "สมชาย ใจดี (ชาย)". */
 export function hh69ApplicantName(row: Pick<Hh69Booking, "first_name" | "last_name" | "nickname">) {
   const name = `${row.first_name} ${row.last_name}`.trim();
-  return row.nickname ? `${name} (${row.nickname})` : name;
+  const nickname = realNickname(row.nickname);
+  return nickname ? `${name} (${nickname})` : name;
 }
 
 // ---------- class groups (rounds) ----------
@@ -464,6 +466,8 @@ const statusMessages: Record<string, string> = {
   "booking-same-group": "ผู้เรียนอยู่ในกลุ่มนี้อยู่แล้ว",
   "booking-swap-gone": "ผู้เรียนที่เลือกสลับด้วยย้ายหรือยกเลิกไปแล้ว เลือกใหม่อีกครั้ง",
   "booking-swapped": "สลับกลุ่มแล้ว คาบที่ยังไม่ถึงของทั้งสองคนเปลี่ยนตามกลุ่มใหม่",
+  "booking-moved-untold": "ย้ายกลุ่มแล้ว แต่ส่งแจ้งเตือนไม่สำเร็จ เจ้าหน้าที่ต้องแจ้งผู้เรียนในทั้งสองกลุ่มเอง",
+  "booking-swapped-untold": "สลับกลุ่มแล้ว แต่ส่งแจ้งเตือนไม่สำเร็จ เจ้าหน้าที่ต้องแจ้งผู้เรียนในทั้งสองกลุ่มเอง",
   "booking-not-found": "ไม่พบการจองนี้ หรือถูกยกเลิกไปแล้ว",
   "bypass-readonly": "โหมดทดลองบันทึกจริงไม่ได้",
   "cancel-failed": "ยกเลิกการจองไม่สำเร็จ",
@@ -532,7 +536,17 @@ const successKeys = new Set([
   "anonymized",
   "cohort-saved-terms",
 ]);
-const warningKeys = new Set(["bypass-readonly", "schedule-not-synced"]);
+const warningKeys = new Set(["booking-moved-untold", "booking-swapped-untold", "bypass-readonly", "schedule-not-synced"]);
+
+/** End of the banner after a move: who the app told, and how many staff must tell themselves. */
+function groupChangeTold(told: number, total: number) {
+  if (total <= 0) return "";
+  if (told >= total) return `แจ้งเตือนในแอปแล้วทั้ง ${total} คนที่เกี่ยวข้อง`;
+  const rest = `${total - told} คน`;
+  return told > 0
+    ? `แจ้งเตือนในแอปแล้ว ${told} จาก ${total} คนที่เกี่ยวข้อง อีก ${rest}ยังไม่ได้จับคู่กับบัญชีสมาชิก เจ้าหน้าที่ต้องแจ้งเอง`
+    : `คนที่เกี่ยวข้อง ${rest}ยังไม่ได้จับคู่กับบัญชีสมาชิก เจ้าหน้าที่ต้องแจ้งเอง`;
+}
 
 /** Thai text for a `?status=` key (with "key:value" forms), or null for unknown keys. */
 export function hh69AdminStatusText(status: string, shared: Record<string, string> = {}) {
@@ -542,6 +556,11 @@ export function hh69AdminStatusText(status: string, shared: Record<string, strin
   const value = rest.join(":");
   const count = Number(value);
   switch (key) {
+    case "booking-moved":
+    case "booking-swapped": {
+      const [, told, total] = /^(\d+)\/(\d+)$/.exec(value) ?? [];
+      return total ? `${statusMessages[key]} ${groupChangeTold(Number(told), Number(total))}`.trim() : null;
+    }
     case "capacity-below":
       return Number.isInteger(count) ? hh69CapacityMessage(count) : null;
     case "anonymized":
@@ -556,7 +575,10 @@ export function hh69AdminStatusText(status: string, shared: Record<string, strin
 }
 
 export function hh69AdminStatusTone(status: string): "success" | "warning" | "error" {
-  const key = status.split(":")[0];
+  const [key, value = ""] = status.split(":");
+  // Someone still has to be told by staff: amber stays on screen, green fades out by itself.
+  const [told, total] = value.split("/").map(Number);
+  if ((key === "booking-moved" || key === "booking-swapped") && told < total) return "warning";
   if (successKeys.has(key)) return "success";
   if (warningKeys.has(key)) return "warning";
   return "error";

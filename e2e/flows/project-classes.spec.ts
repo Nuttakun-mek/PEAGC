@@ -288,3 +288,67 @@ test("a member, a visitor and staff of another club get nothing from the new fun
     await db.query("rollback");
   });
 });
+
+test("staff keep their menu on the instructor's page; a tick there counts on the member's own page", async ({ browser, page }) => {
+  const coach = await createLogin("tick-coach");
+  await query("insert into public.user_roles (club_id, user_id, role_key) values ($1, $2, 'coach')", [clubId, coach.id]);
+  const [{ id: coachId }] = await query<{ id: string }>(
+    "insert into public.lesson_coaches (club_id, full_name, nickname, user_id, status) values ($1, 'โปรเช็กชื่อ ทดสอบ', 'โปรเช็ก', $2, 'active') returning id",
+    [clubId, coach.id],
+  );
+
+  // One press gives every group of the project to this instructor.
+  await signIn(page, admin);
+  await page.goto(`/admin/enroll/${cohortId}?tab=sessions`);
+  await page.getByText("ผู้สอนประจำกลุ่ม").click();
+  await page.getByLabel("ผู้สอนของทุกกลุ่ม").selectOption(coachId);
+  await Promise.all([page.waitForURL(/status=s-coach-set/), page.getByRole("button", { name: "ใช้กับทุกกลุ่ม" }).click()]);
+  expect(await query("select distinct coach_id from hh69.rounds where cohort_id = $1", [cohortId])).toEqual([{ coach_id: coachId }]);
+
+  // The member's next class is about to start.
+  const [next] = await query<{ day: string; id: string }>(
+    `update hh69.sessions set starts_at = now() + interval '10 minutes', ends_at = now() + interval '70 minutes'
+      where id = (select s.id from hh69.sessions s join hh69.seats st on st.session_id = s.id and st.status = 'booked'
+                   where st.booking_id = $1 and s.round_id = $2 and s.status = 'scheduled' and s.starts_at > now() order by s.starts_at limit 1)
+      returning id, to_char(starts_at at time zone 'Asia/Bangkok', 'YYYY-MM-DD') as day`,
+    [booking.member, group],
+  );
+  const seatStatus = async (id: string) => (await query<{ status: string }>("select status from hh69.seats where session_id = $1 and booking_id = $2 and status <> 'cancelled'", [next.id, id]))[0]?.status;
+
+  const student = await (await browser.newContext()).newPage();
+  await signIn(student, learner);
+  const attended = async () => {
+    await student.goto("/member");
+    const text = await student.locator("#project-lessons").getByText(/เรียนแล้ว \d+ จาก \d+ ครั้ง/).textContent();
+    return Number(text?.match(/เรียนแล้ว (\d+)/)?.[1]);
+  };
+  const before = await attended();
+
+  // The instructor: no staff menu, their own class marked, one tap.
+  const pro = await (await browser.newContext()).newPage();
+  await signIn(pro, coach);
+  await pro.goto(`/coach?day=${next.day}`);
+  await expect(pro.getByRole("link", { name: "รายชื่อสมาชิก" })).toHaveCount(0);
+  const board = pro.locator("#all-classes");
+  await expect(board).toContainText("คาบของฉัน");
+  await board.getByRole("button", { name: "มา: คาบเพิ่ม สมาชิก" }).click();
+  await expect(pro.getByText("บันทึกการเช็คชื่อแล้ว")).toBeVisible();
+  await expect(board.getByRole("button", { name: "มา: คาบเพิ่ม สมาชิก" })).toHaveAttribute("aria-pressed", "true");
+  expect(await seatStatus(booking.member)).toBe("attended");
+  await pro.context().close();
+  expect(await attended()).toBe(before + 1);
+
+  // Staff on the same page: the menu stays, on the right item, and they can correct any class.
+  await page.getByRole("link", { name: "มุมมองผู้สอน" }).click();
+  await expect(page).toHaveURL(/\/coach/);
+  await expect(page.getByRole("link", { name: "รายชื่อสมาชิก" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "มุมมองผู้สอน" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "ออกจากระบบ" })).toHaveCount(1);
+  await page.goto(`/coach?day=${next.day}`);
+  // The later one: staff may tick every class of the day, and this member also had one two hours ago.
+  await page.locator("#all-classes").getByRole("button", { name: "ขาด: คาบเพิ่ม สมาชิก" }).last().click();
+  await expect(page.getByText("บันทึกการเช็คชื่อแล้ว")).toBeVisible();
+  expect(await seatStatus(booking.member)).toBe("absent");
+  expect(await attended()).toBe(before);
+  await student.context().close();
+});

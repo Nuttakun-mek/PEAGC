@@ -95,12 +95,58 @@ test("adding a course: a refused save keeps the panel open, a save closes it and
   await expect(panel).toBeHidden();
 });
 
+test("instructors and venues: the edit form opens only from แก้ไข and folds after a save", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/admin/lessons?tab=coaches");
+  const openRows = page.locator("details[id^='coach-'][open], details[id^='venue-'][open]");
+
+  for (const item of [
+    { add: "เพิ่มผู้สอน", field: "fullName", kind: "coach", save: "บันทึกผู้สอน", saved: "บันทึกผู้สอนแล้ว", refused: "กรุณากรอกชื่อผู้สอน" },
+    { add: "เพิ่มสถานที่", field: "name", kind: "venue", save: "บันทึกสถานที่", saved: "บันทึกสถานที่แล้ว", refused: "กรุณากรอกชื่อสถานที่" },
+  ]) {
+    const name = `E2E ${item.kind}`;
+    await page.getByRole("button", { name: item.add }).click();
+    const drawer = page.getByRole("dialog", { name: item.add });
+    await drawer.locator(`input[name="${item.field}"]`).fill(name);
+    await Promise.all([page.waitForURL(new RegExp(`status=${item.kind}-created`)), drawer.getByRole("button", { name: item.save }).click()]);
+    const row = page.locator(`details[id^="${item.kind}-"]`, { hasText: name });
+    await expect(row).toHaveCount(1);
+    await expect(drawer).toBeHidden();
+
+    // Two saves in a row: the second answer has the same address as the first.
+    for (const next of [`${name} หนึ่ง`, `${name} สอง`]) {
+      await row.locator("summary").first().click();
+      await row.locator(`input[name="${item.field}"]`).fill(next);
+      await row.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
+      await expect(row.locator("summary").first()).toContainText(next);
+      await expect(page.getByText(item.saved)).toBeVisible();
+      await page.waitForTimeout(500); // long enough for the address bar's "#…" to have had its say
+      await expect(openRows).toHaveCount(0);
+      await expect(row.locator("summary").first()).toBeInViewport();
+    }
+
+    // Refused (only spaces): the form stays open next to the reason.
+    await row.locator("summary").first().click();
+    await row.locator(`input[name="${item.field}"]`).fill("   ");
+    await row.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
+    // The banner takes ?status= out of the address bar as soon as it shows, so look at the banner.
+    await expect(page.getByText(item.refused)).toBeVisible();
+    await expect(row.getByRole("button", { name: "บันทึกการแก้ไข" })).toBeVisible();
+    await expect(openRows).toHaveCount(1);
+    await row.locator("summary").first().click();
+  }
+});
+
 test("a tap on an empty calendar cell adds a round at that day and time; its panel edits it", async ({ page }) => {
   await signIn(page);
   const tuesday = addDays(monday, 1);
   await page.goto(`/admin/lessons?date=${monday}`);
+  // The calendar refreshes itself: one that is under way must not close the form just opened.
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await page.locator(`button[data-add-slot="${tuesday}T17:00"]`).click();
   const add = page.getByRole("dialog", { name: "เพิ่มรอบเรียน" });
+  await page.waitForTimeout(2_000);
+  await expect(add).toBeVisible();
   await expect(add.getByRole("button", { name: "เวลาเริ่ม 17:00 น." })).toBeVisible();
   await expect(add.getByRole("button", { name: "เวลาเลิก 18:00 น." })).toBeVisible();
   await Promise.all([page.waitForURL(/status=slot-created/), add.getByRole("button", { name: "เพิ่มรอบนี้" }).click()]);

@@ -21,8 +21,14 @@ export function LessonsAdminQuickAdd({
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [cell, setCell] = useState<{ date: string; key: number; start?: string } | null>(null);
 
-  // A new server render means the round was saved (or the calendar moved on).
-  useEffect(() => dialogRef.current?.close(), [version]);
+  // The first server render after a submit means the round was saved. Other renders are the
+  // calendar refreshing itself, which must not close a form someone is filling in.
+  const submitted = useRef(false);
+  useEffect(() => {
+    if (!submitted.current) return;
+    submitted.current = false;
+    dialogRef.current?.close();
+  }, [version]);
 
   const onClick = (event: React.MouseEvent) => {
     const target = (event.target as HTMLElement).closest<HTMLElement>("[data-add-slot]");
@@ -42,6 +48,9 @@ export function LessonsAdminQuickAdd({
         className="side-drawer"
         onClick={(event) => {
           if (event.target === dialogRef.current) dialogRef.current?.close();
+        }}
+        onSubmit={() => {
+          submitted.current = true;
         }}
         ref={dialogRef}
       >

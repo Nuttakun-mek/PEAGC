@@ -3,6 +3,7 @@
 import { recordAudit } from "@/lib/audit";
 import { bangkokToday } from "@/lib/membership/lifecycle";
 import { parseMemberCode } from "@/lib/membership/member-code";
+import { memberListHref, parseMemberListParams } from "@/lib/membership/member-list";
 import { buildMemberReview, directoryMemberFields, isSamePerson } from "@/lib/membership/review";
 import { linkReviewedApplicants, loadDirectoryRow } from "@/lib/membership/review-data";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
@@ -361,6 +362,24 @@ export async function updateMember(formData: FormData) {
   redirectMembers("updated", memberId, payload.status === "archived" ? "archived" : undefined);
 }
 
+/**
+ * After the review card: the same list (search, filters, page), the row in place and nothing opened.
+ * Only "แก้ไข" opens the edit panel (`member=`). An approved member leaves the รอตรวจ list, so there
+ * the page returns to the top of the list, where the next one is.
+ */
+function backToReview(formData: FormData, memberId: string, status: string, extra: Record<string, string> = {}): never {
+  const filters = parseMemberListParams(Object.fromEntries(new URLSearchParams(getString(formData, "list"))));
+  const leavesList = status === "approved" && (filters.lifecycle === "pending" || filters.reason !== "all");
+  const query = memberListHref(filters, { page: leavesList ? 1 : filters.page }, { row: memberId, status, ...extra });
+  redirect(`/admin/members${query}#${leavesList ? "member-list-title" : `member-${memberId}`}`);
+}
+
+/** Classes that came with the lesson applications now linked to this member. */
+async function linkedSessionCount(supabase: Client, clubId: string, memberId: string) {
+  const { data } = await supabase.from("lesson_applicant_links").select("applicant").eq("club_id", clubId).eq("member_id", memberId).eq("status", "linked");
+  return ((data ?? []) as { applicant: { session_count?: number | null } | null }[]).reduce((sum, link) => sum + (Number(link.applicant?.session_count) || 0), 0);
+}
+
 export async function approveMember(formData: FormData) {
   const memberId = getString(formData, "memberId");
 
@@ -377,29 +396,29 @@ export async function approveMember(formData: FormData) {
     .maybeSingle();
 
   if (!before) {
-    redirectMembers("update-not-found", memberId);
+    backToReview(formData, memberId, "update-not-found");
   }
   // Opened twice, or another officer was faster: do not approve (and notify) a second time.
   if (before.status !== "pending_verification" || before.archived_at) {
-    redirectMembers("approve-closed", memberId);
+    backToReview(formData, memberId, "approve-closed");
   }
 
   const approveOwner = await findEmployeeCodeOwner(supabase, clubId, before.employee_code, memberId);
   if (approveOwner) {
-    redirectMembers("employee-code-taken", memberId, undefined, { ref: ownerRef(approveOwner) });
+    backToReview(formData, memberId, "employee-code-taken", { ref: ownerRef(approveOwner) });
   }
 
   const memberCode = await resolveMemberCode(supabase, clubId, getString(formData, "memberCode"), before.member_code);
 
   if (memberCode.error || !memberCode.code) {
-    redirectMembers(memberCode.error ?? "member-code-generate-failed", memberId);
+    backToReview(formData, memberId, memberCode.error ?? "member-code-generate-failed");
   }
 
   // The directory row staff ticked on the review card, if it is still the one for this code.
   const directoryId = getString(formData, "directoryId");
   const directory = directoryId ? await loadDirectoryRow(supabase, clubId, before.employee_code) : null;
   if (directoryId && directory?.id !== directoryId) {
-    redirectMembers("approve-changed", memberId);
+    backToReview(formData, memberId, "approve-changed");
   }
   const now = new Date().toISOString();
   const update = {
@@ -424,10 +443,10 @@ export async function approveMember(formData: FormData) {
 
   if (error) {
     logDbError("members.approve", error);
-    redirectMembers(uniqueViolationStatus(error, "member-code-taken") ?? failureStatus("approve-failed", error), memberId);
+    backToReview(formData, memberId, uniqueViolationStatus(error, "member-code-taken") ?? failureStatus("approve-failed", error));
   }
   if (!saved) {
-    redirectMembers("approve-closed", memberId);
+    backToReview(formData, memberId, "approve-closed");
   }
 
   await supabase.from("audit_logs").insert({
@@ -461,7 +480,9 @@ export async function approveMember(formData: FormData) {
   const confirmed = new Set(formData.getAll("bookingIds").map(String));
   const linked = await linkReviewedApplicants({ actorUserId: userId, clubId, memberId, pick: (link) => confirmed.has(link.booking_id), supabase });
 
-  redirectMembers("approved", memberId, undefined, { code: memberCode.code, linked: String(linked) });
+  const sessions = linked ? await linkedSessionCount(supabase, clubId, memberId) : 0;
+
+  backToReview(formData, memberId, "approved", { code: memberCode.code, linked: String(linked), sessions: String(sessions) });
 }
 
 const openRegistrationStatuses = ["registered", "pending_payment", "payment_review", "paid", "waitlist"];

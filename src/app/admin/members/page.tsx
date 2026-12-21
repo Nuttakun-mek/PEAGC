@@ -781,6 +781,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   let scheduleStatus: Hh69ScheduleStatus[] = [];
   let reservationsAvailable = true;
   let pinnedMember: MemberRow | null = null;
+  let reviewedName: string | null = null;
   let reviews = new Map<string, MemberReview>();
   let nextMemberCode: string | null = "PEAGC-0007";
   let settings: MembershipSettings = { ...defaultMembershipSettings };
@@ -937,6 +938,14 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       const [row] = await withSponsors(supabase, clubId, ((data ?? []) as RawMemberRow[]).slice(0, 1));
       pinnedMember = row ? normalizeRow(row) : null;
     }
+    // The name for the "approved" banner is looked up here, so it never goes into the address.
+    if (params.row && /^[0-9a-f-]{36}$/i.test(params.row)) {
+      reviewedName = members.find((member) => member.id === params.row)?.full_name ?? null;
+      if (!reviewedName) {
+        const { data } = await supabase.from("members").select("full_name").eq("club_id", clubId).eq("id", params.row).maybeSingle();
+        reviewedName = data?.full_name ?? null;
+      }
+    }
     reviews = await loadMemberReviews(supabase, clubId, [...members, ...(pinnedMember ? [pinnedMember] : [])].filter(isWaiting));
   }
 
@@ -945,13 +954,21 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   const pendingOnPage = members.filter(isWaiting);
   const readyOnPage = pendingOnPage.filter((member) => reviews.get(member.id)?.verdict === "ready").length;
 
+  // `member` opens the edit panel; `row` only points out the row that was just reviewed.
   const highlightedMember = params.member;
   const baseMessage = params.status ? statusMessages[params.status] : null;
   let statusMessage = baseMessage;
   if (baseMessage && params.status === "employee-code-taken" && params.ref) statusMessage = `${baseMessage} · ใช้อยู่โดย ${params.ref}`;
   if (params.status === "approved") {
     const linked = Number(params.linked ?? 0);
-    statusMessage = `อนุมัติสมาชิกแล้ว${params.code ? ` เลขสมาชิก ${params.code}` : ""}${linked > 0 ? ` · เชื่อมใบสมัครเรียน ${linked} รายการ` : ""}`;
+    const sessions = Number(params.sessions ?? 0);
+    statusMessage = [
+      reviewedName ? `อนุมัติ ${reviewedName} แล้ว` : "อนุมัติสมาชิกแล้ว",
+      params.code ? `เลขสมาชิก ${params.code}` : null,
+      sessions > 0 ? `เชื่อมสิทธิ์เรียน ${sessions} คาบ` : linked > 0 ? `เชื่อมใบสมัครเรียน ${linked} รายการ` : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   }
   if (params.status === "bulk-approved") {
     statusMessage = `อนุมัติแล้ว ${params.approved ?? 0} คน${Number(params.skipped ?? 0) > 0 ? ` · ข้าม ${params.skipped} คน (อนุมัติไปแล้วหรือรหัสพนักงานซ้ำ)` : ""}`;
@@ -1100,7 +1117,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
       ) : null;
 
     return (
-      <li className={`scroll-mt-20 px-4 py-3 sm:px-5 xl:py-4 ${open ? "bg-brand-50/40" : ""}`} id={`member-${member.id}`} key={member.id}>
+      <li className={`scroll-mt-20 px-4 py-3 sm:px-5 xl:py-4 ${open || params.row === member.id ? "bg-brand-50/40" : ""}`} id={`member-${member.id}`} key={member.id}>
         <div className={`grid gap-1 md:items-start xl:gap-4 ${tabletRowGrid} ${memberRowGrid}`}>
           <div className="flex min-w-0 items-start gap-3 md:max-xl:row-span-2">
             {selectBox("mt-2.5 size-5 shrink-0 accent-brand-600")}
@@ -1215,6 +1232,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
           <MemberReviewCard
             disabled={access.isBypass}
             key={`review:${member.id}:${member.updated_at ?? ""}`}
+            list={memberListHref(filters, { page: filters.page })}
             member={member}
             nextMemberCode={nextMemberCode}
             review={reviews.get(member.id)!}

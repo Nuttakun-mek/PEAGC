@@ -76,6 +76,10 @@ test("the lesson calendar names the learners, and a class opens its list without
   // The week grid and the phone list are both in the page; only one is visible at this width.
   const entry = page.locator(`a[href*="class=${first.id}"]:visible`);
   await expect(entry).toContainText("เอหนึ่ง");
+  // First of four classes, both places taken: green.
+  await expect(entry).toContainText("1/4");
+  await expect(entry).not.toContainText("ว่าง");
+  await expect(entry).toHaveClass(/bg-success-bg/);
   await expect(page.getByText("ยังไม่มีรอบเรียนในช่วงนี้")).toHaveCount(0);
   await entry.click();
   await expect(page).toHaveURL(new RegExp(`/admin/lessons\\?.*class=${first.id}`));
@@ -86,6 +90,38 @@ test("the lesson calendar names the learners, and a class opens its list without
   await panel.getByRole("link", { name: "ปิดแผง" }).click();
   await expect(panel).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`/admin/lessons`));
+
+  // Data that changes while the page is open shows up without a reload, in the cell and in the open
+  // class; someone who typed "-" for a nickname goes by the first name.
+  const [person] = await query<{ first_name: string; id: string; nickname: string | null }>(
+    "select b.id, b.first_name, b.nickname from hh69.bookings b join hh69.seats st on st.booking_id = b.id where st.session_id = $1 and st.status <> 'cancelled' order by b.first_name limit 1",
+    [first.id],
+  );
+  const refresh = () => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange"))); // same as the 15-second timer
+  const rename = (nickname: string | null) => query("update hh69.bookings set nickname = $2 where id = $1", [person.id, nickname]);
+  await rename("ชื่อใหม่");
+  await refresh();
+  await expect(entry).toContainText(`${person.first_name} (ชื่อใหม่)`);
+  await entry.click();
+  await expect(panel).toContainText("(ชื่อใหม่)");
+  await rename("-");
+  await refresh();
+  await expect(panel).not.toContainText("(ชื่อใหม่)");
+  await expect(panel).not.toContainText("(-)");
+  await panel.getByRole("link", { name: "ปิดแผง" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(entry).toContainText(person.first_name);
+  await expect(entry).not.toContainText("(");
+  await expect(entry).not.toContainText("-,");
+  await rename(person.nickname);
+
+  // Someone drops out: the place shows, in the colour of a class that is not full.
+  const seat = (status: string) => query("update hh69.seats set status = $3 where session_id = $1 and booking_id = $2", [first.id, person.id, status]);
+  await seat("cancelled");
+  await refresh();
+  await expect(entry).toContainText("1/4 · ว่าง 1");
+  await expect(entry).not.toHaveClass(/bg-success-bg/);
+  await seat("booked");
 
   // The way to the project's own page is still there.
   await entry.click();

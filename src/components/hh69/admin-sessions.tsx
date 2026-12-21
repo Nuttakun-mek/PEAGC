@@ -8,6 +8,7 @@ import {
   hh69GenerateSessions,
   hh69GrantMakeup,
   hh69MarkAttendance,
+  hh69SetProjectCoach,
   hh69SetRoundCoach,
 } from "@/app/admin/enroll/session-actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
@@ -18,7 +19,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonClass, card, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { formatThaiDateShort } from "@/lib/display";
-import { hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
+import { hh69ApplicantName, hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
 import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
 import { hh69RoundDaysName } from "@/lib/hh69/series";
 import {
@@ -54,7 +55,7 @@ const seatTone: Record<string, string> = {
 
 function learnerName(booking: Hh69Booking | undefined) {
   if (!booking) return "ผู้เรียน";
-  return `${booking.first_name} ${booking.last_name}${booking.nickname ? ` (${booking.nickname})` : ""}`;
+  return hh69ApplicantName(booking);
 }
 
 function roundLabel(round: Hh69Round | undefined) {
@@ -323,7 +324,33 @@ export function Hh69AdminSessions({
         <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-ink [&::-webkit-details-marker]:hidden">
           <Users className="size-5 text-brand-600" aria-hidden="true" /> ผู้สอนประจำกลุ่ม
         </summary>
-        <p className="mt-1 text-sm text-ink-muted">ผู้สอนที่เลือกจะเห็นคาบของกลุ่มในหน้าผู้สอน และเช็คชื่อผู้เรียนได้ เพิ่มผู้สอนได้ที่เมนูคอร์สเรียน</p>
+        <p className="mt-1 text-sm text-ink-muted">ผู้สอนที่เลือกจะเห็นคาบของกลุ่มในหน้าผู้สอน และเช็คชื่อผู้เรียนได้ เพิ่มผู้สอนได้ที่เมนู &quot;ผู้สอนและสถานที่&quot;</p>
+        {rounds.length > 1 && coaches.length ? (
+          <form action={hh69SetProjectCoach} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-canvas p-3 text-sm">
+            <input name="cohortId" type="hidden" value={cohortId} />
+            <span className="min-w-48 font-semibold text-ink">ทุกกลุ่ม ({rounds.length})</span>
+            <select
+              aria-label="ผู้สอนของทุกกลุ่ม"
+              className={`${fieldInputClass("sm", { margin: false })} w-auto min-w-40`}
+              defaultValue={coaches.length === 1 ? coaches[0].id : ""}
+              disabled={disabled}
+              name="coachId"
+              required
+            >
+              <option disabled value="">
+                เลือกผู้สอน
+              </option>
+              {coaches.map((coach) => (
+                <option key={coach.id} value={coach.id}>
+                  {coach.nickname || coach.full_name}
+                </option>
+              ))}
+            </select>
+            <SubmitButton className={buttonClass("primary", "sm")} disabled={disabled}>
+              ใช้กับทุกกลุ่ม
+            </SubmitButton>
+          </form>
+        ) : null}
         <ul className="mt-3 grid gap-2">
           {rounds.map((round) => (
             <li key={round.id}>

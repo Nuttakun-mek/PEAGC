@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mondayOf, shortCoach, toProjectSession, withProjects } from "./project-sessions";
+import { isFullClass, mondayOf, shortCoach, toProjectSession, withProjects } from "./project-sessions";
 
 const row = {
   capacity: 2,
@@ -33,10 +33,22 @@ describe("project sessions in the lesson calendar", () => {
     });
   });
 
-  it("names the people still in the class: nickname, else first name", () => {
+  it("names the people still in the class: first name (nickname), the first name alone without one", () => {
     const seat = (first_name: string, nickname: string | null, status = "booked") => ({ bookings: { first_name, nickname }, status });
-    expect(toProjectSession({ ...row, seats: [seat("สมชาย", "ชาย"), seat("กมล", null), seat("วิภา", "ภา", "cancelled")] }).learners).toEqual(["กมล", "ชาย"]);
+    expect(toProjectSession({ ...row, seats: [seat("สมชาย", "ชาย"), seat("กมล", null), seat("วิภา", "ภา", "cancelled")] }).learners).toEqual(["กมล", "สมชาย (ชาย)"]);
+    expect(toProjectSession({ ...row, seats: [seat("จีรศักดิ์", "-"), seat("นภชสร", " - ")] }).learners).toEqual(["จีรศักดิ์", "นภชสร"]);
     expect(toProjectSession(row).learners).toEqual([]); // names not loaded
+  });
+
+  it("says which class of the course it is, and nothing for one outside the schedule", () => {
+    const cohorts = { session_count: 10, title: "กอล์ฟคนละครึ่ง รุ่น 1" };
+    expect(toProjectSession({ ...row, cohorts, session_index: 5 }).number).toBe("5/10");
+    expect(toProjectSession({ ...row, cohorts, kind: "makeup", session_index: null }).number).toBeNull();
+  });
+
+  it("is full when every place is taken, never when cancelled", () => {
+    const full = toProjectSession(row);
+    expect([isFullClass(full), isFullClass({ ...full, taken: 1 }), isFullClass({ ...full, cancelled: true })]).toEqual([true, false, false]);
   });
 
   it("shortens an instructor's name to what fits in a cell", () => {

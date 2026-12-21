@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, MapPin, UserRound } from "lucide-react";
 import Link from "next/link";
 
 import { hh69MarkDay } from "@/app/admin/enroll/session-actions";
+import { hh69CoachMarkAttendance } from "@/app/coach/actions";
 import { SubmitButton } from "@/components/submit-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass } from "@/components/ui/styles";
@@ -52,7 +53,10 @@ export function DayNav({ day, href, today }: { day: string; href: (day: string) 
   );
 }
 
-function SeatRow({ canMark, day, member, seat }: { canMark: boolean; day: string; member: ReturnType<typeof hh69MemberState> | null; seat: DaySeat }) {
+/** On /coach: whose schedule is open (staff looking at one instructor), and whether a staff member is looking. */
+type CoachPage = { coachId: string | null; staff: boolean };
+
+function SeatRow({ canMark, coachPage, day, member, seat }: { canMark: boolean; coachPage?: CoachPage; day: string; member: ReturnType<typeof hh69MemberState> | null; seat: DaySeat }) {
   if (!seat.learner) return <li className="rounded-md bg-canvas px-3 py-2 text-sm text-ink-muted">ไม่ว่าง</li>;
   const view = seatView[seat.status ?? "booked"];
   return (
@@ -74,10 +78,17 @@ function SeatRow({ canMark, day, member, seat }: { canMark: boolean; day: string
       {canMark && seat.id ? (
         <span className="flex gap-1.5">
           {marks.map((mark) => (
-            <form action={hh69MarkDay} key={mark.key}>
+            <form action={coachPage ? hh69CoachMarkAttendance : hh69MarkDay} key={mark.key}>
               <input name="seatId" type="hidden" value={seat.id} />
               <input name="mark" type="hidden" value={mark.key} />
-              <input name="returnTo" type="hidden" value={lessonsAdminHref({ date: day, tab: "today" })} />
+              {coachPage ? (
+                <>
+                  <input name="day" type="hidden" value={day} />
+                  <input name="coach" type="hidden" value={coachPage.coachId ?? ""} />
+                </>
+              ) : (
+                <input name="returnTo" type="hidden" value={lessonsAdminHref({ date: day, tab: "today" })} />
+              )}
               <SubmitButton
                 aria-label={`${mark.label}: ${seat.learner}`}
                 aria-pressed={seat.status === mark.key}
@@ -96,11 +107,12 @@ function SeatRow({ canMark, day, member, seat }: { canMark: boolean; day: string
 
 /**
  * Every project class of one day. The database already removed what the viewer may not see: a
- * learner's data holds other seats without a name (shown as "ไม่ว่าง"). Staff tick attendance here;
- * instructors tick theirs in their own list on /coach.
+ * learner's data holds other seats without a name (shown as "ไม่ว่าง"). Staff tick attendance for
+ * every class, instructors for their own (`own`); hh69.mark_attendance checks it again.
  */
 export function DayBoard({
   classes,
+  coachPage,
   day,
   disabled = false,
   members,
@@ -108,6 +120,8 @@ export function DayBoard({
   viewer,
 }: {
   classes: DayClass[];
+  /** shown on /coach: ticks go back there */
+  coachPage?: CoachPage;
   day: string;
   disabled?: boolean;
   /** staff: the club member behind each application, by booking id */
@@ -135,7 +149,7 @@ export function DayBoard({
       ) : null}
       <ul className="grid gap-3 md:grid-cols-2">
         {classes.map((item) => {
-          const canMark = viewer === "staff" && !disabled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs));
+          const canMark = (viewer === "staff" || coachPage?.staff || (viewer === "coach" && item.own)) && !disabled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs));
           const free = dayFree(item);
           return (
             <li className={`min-w-0 rounded-xl border bg-white p-4 ${item.own || item.seats.some((seat) => seat.mine) ? "border-brand-600" : "border-line"}`} key={item.id}>
@@ -163,7 +177,7 @@ export function DayBoard({
               </p>
               <ul className="mt-3 grid gap-2">
                 {item.seats.map((seat, index) => (
-                  <SeatRow canMark={canMark} day={day} key={seat.id ?? index} member={memberOf(seat)} seat={seat} />
+                  <SeatRow canMark={canMark} coachPage={coachPage} day={day} key={seat.id ?? index} member={memberOf(seat)} seat={seat} />
                 ))}
                 {free ? <li className="rounded-md border border-dashed border-line px-3 py-2 text-sm text-ink-muted">ว่าง {free} ที่</li> : null}
               </ul>
@@ -176,7 +190,11 @@ export function DayBoard({
           );
         })}
       </ul>
-      {viewer === "staff" ? <p className="text-sm text-ink-muted">เช็กชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ</p> : null}
+      {viewer === "student" ? null : (
+        <p className="text-sm text-ink-muted">
+          เช็กชื่อได้ตั้งแต่ 30 นาทีก่อนเริ่มคาบ{viewer === "coach" && !coachPage?.staff ? " เฉพาะคาบที่ขึ้นว่า \"คาบของฉัน\" ถ้าคาบที่สอนไม่ขึ้น ให้เจ้าหน้าที่เลือกผู้สอนประจำกลุ่ม" : ""}
+        </p>
+      )}
     </div>
   );
 }

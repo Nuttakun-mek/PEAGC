@@ -67,11 +67,14 @@ function LinkTick({ checked, disabled, label, name, value }: { checked: boolean;
  */
 export function MemberReviewCard({
   disabled,
+  list,
   member,
   nextMemberCode,
   review,
 }: {
   disabled: boolean;
+  /** query string of the list on screen: approving comes back to it */
+  list: string;
   member: {
     department: string | null;
     employee_code: string | null;
@@ -97,6 +100,7 @@ export function MemberReviewCard({
     <form action={approveMember} className="mt-3 grid gap-3 rounded-xl border border-line bg-canvas p-3 sm:p-4" data-review={verdict}>
       <input name="memberId" type="hidden" value={member.id} />
       <input name="reviewed" type="hidden" value="1" />
+      <input name="list" type="hidden" value={list} />
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <StatusBadge tone={verdictTones[verdict]}>{reviewVerdictLabels[verdict]}</StatusBadge>
         {issues.length ? <p className="min-w-0 text-sm text-warning">{issues.join(" · ")}</p> : null}

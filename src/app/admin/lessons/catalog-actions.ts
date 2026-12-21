@@ -20,6 +20,9 @@ import { anyCorruptedText } from "@/lib/text-integrity";
 
 const packagesTab = "/admin/lessons?tab=packages";
 const coachesTab = "/admin/lessons?tab=coaches";
+/** After a save the row is shown folded ("#…-row"); "#coach-<id>" would open its edit form again (EditRow). */
+const coachRow = (id: string) => `${coachesTab}#coach-${id}-row`;
+const venueRow = (id: string) => `${coachesTab}#venue-${id}-row`;
 
 function intIn(value: number | null, min: number, max: number) {
   return value !== null && Number.isInteger(value) && value >= min && value <= max;
@@ -174,7 +177,7 @@ export async function saveLessonCoach(formData: FormData) {
       redirectBack(formData, failureStatus("coach-save-failed", error), back);
     }
     await recordAudit(supabase, { action: "lesson_coach.updated", actorUserId: userId, after: payload, before, clubId, entityId: coachId, entityType: "lesson_coaches", metadata: { source: "admin.lessons" } });
-    redirectBack(formData, "coach-saved", back);
+    redirectBack(formData, "coach-saved", coachRow(coachId));
   }
 
   const { data: created, error } = await supabase
@@ -187,7 +190,7 @@ export async function saveLessonCoach(formData: FormData) {
     redirectBack(formData, failureStatus("coach-save-failed", error), back);
   }
   await recordAudit(supabase, { action: "lesson_coach.created", actorUserId: userId, after: payload, clubId, entityId: created.id, entityType: "lesson_coaches", metadata: { source: "admin.lessons" } });
-  redirectBack(formData, "coach-created", `${coachesTab}#coach-${created.id}`);
+  redirectBack(formData, "coach-created", coachRow(created.id));
 }
 
 type AdminClient = ReturnType<typeof createAdminClient>;
@@ -286,7 +289,7 @@ export async function linkLessonCoachLogin(formData: FormData) {
     entityType: "lesson_coaches",
     metadata: { email, source: "admin.lessons" },
   });
-  redirectBack(formData, "coach-login-linked", back);
+  redirectBack(formData, "coach-login-linked", coachRow(coachId));
 }
 
 async function revokeCoachRole(admin: AdminClient, clubId: string, userId: string, exceptCoachId: string) {
@@ -314,7 +317,7 @@ export async function unlinkLessonCoachLogin(formData: FormData) {
   const { clubId, supabase, userId } = await requireLessonAdminClub();
   const { data: coach } = await supabase.from("lesson_coaches").select("*").eq("club_id", clubId).eq("id", coachId).maybeSingle();
   if (!coach) redirectBack(formData, "coach-not-found", back);
-  if (!coach.user_id) redirectBack(formData, "coach-login-unlinked", back);
+  if (!coach.user_id) redirectBack(formData, "coach-login-unlinked", coachRow(coachId));
 
   let admin: AdminClient;
   try {
@@ -340,7 +343,7 @@ export async function unlinkLessonCoachLogin(formData: FormData) {
     entityType: "lesson_coaches",
     metadata: { role_revoked: !roleError, source: "admin.lessons" },
   });
-  redirectBack(formData, "coach-login-unlinked", back);
+  redirectBack(formData, "coach-login-unlinked", coachRow(coachId));
 }
 
 /** Archive a coach (rounds keep the name). A linked login loses the coach role. */
@@ -404,7 +407,7 @@ export async function saveLessonVenue(formData: FormData) {
       redirectBack(formData, failureStatus("venue-save-failed", error), back);
     }
     await recordAudit(supabase, { action: "lesson_venue.updated", actorUserId: userId, after: payload, before, clubId, entityId: venueId, entityType: "lesson_venues", metadata: { source: "admin.lessons" } });
-    redirectBack(formData, "venue-saved", back);
+    redirectBack(formData, "venue-saved", venueRow(venueId));
   }
 
   const { data: created, error } = await supabase
@@ -417,7 +420,7 @@ export async function saveLessonVenue(formData: FormData) {
     redirectBack(formData, failureStatus("venue-save-failed", error), back);
   }
   await recordAudit(supabase, { action: "lesson_venue.created", actorUserId: userId, after: payload, clubId, entityId: created.id, entityType: "lesson_venues", metadata: { source: "admin.lessons" } });
-  redirectBack(formData, "venue-created", `${coachesTab}#venue-${created.id}`);
+  redirectBack(formData, "venue-created", venueRow(created.id));
 }
 
 export async function archiveLessonVenue(formData: FormData) {

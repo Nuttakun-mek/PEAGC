@@ -19,6 +19,28 @@ export function gridHours(slots: readonly Timed[]) {
   return { from, hours: Array.from({ length: to - from }, (_, index) => from + index), to };
 }
 
+/** Heights in rem: an hour with a round has room for the time, two names and the instructor. */
+const BUSY_HOUR = 5;
+const QUIET_HOUR = 1.75;
+const EMPTY_WEEK_HOUR = 3;
+
+/**
+ * Hours of the week with no round on any day are drawn low, so the hours that have one get the
+ * room. `at(minutes)` is how far down (rem) a moment sits, counted from the top of the grid.
+ */
+export function gridScale(slots: readonly Timed[], fromHour: number, hours: readonly number[]) {
+  const busy = new Set<number>();
+  for (const slot of slots) {
+    const start = minutesOf(slot.start_time);
+    const end = Math.max(start + 15, minutesOf(slot.end_time));
+    for (let hour = Math.floor(start / 60); hour * 60 < end; hour += 1) busy.add(hour);
+  }
+  const heights = hours.map((hour) => (busy.has(hour) ? BUSY_HOUR : busy.size ? QUIET_HOUR : EMPTY_WEEK_HOUR));
+  const at = (minutes: number) =>
+    heights.reduce((sum, height, index) => sum + height * Math.min(1, Math.max(0, (minutes - index * 60) / 60)), 0);
+  return { at, height: (hour: number) => heights[hour - fromHour] };
+}
+
 export type PlacedSlot<T> = { lane: number; lanes: number; minutes: number; slot: T; top: number };
 
 /** Places one day's rounds: overlapping rounds share the column side by side. */

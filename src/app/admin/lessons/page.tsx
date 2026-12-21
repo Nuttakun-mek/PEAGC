@@ -37,6 +37,7 @@ import { buttonPrimary, buttonSecondary, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
 import { hh69SchemaMissing } from "@/lib/hh69/admin";
+import { Hh69AdminAutoRefresh } from "@/components/hh69/admin-auto-refresh";
 import { Hh69ClassPanel } from "@/components/hh69/class-panel";
 import { DayBoard, DayNav } from "@/components/hh69/day-board";
 import { type DayClass, dayParam, sampleDay } from "@/lib/hh69/day-board";
@@ -49,6 +50,7 @@ import { type Hh69ClassProject, hh69ClassProject, hh69LoadApplicantMembers, hh69
 import { HH69_SAMPLE_COHORT_ID, hh69AdminSample } from "@/lib/hh69/admin-sample";
 import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
 import { type Hh69ClassDetail, hh69LoadClass, hh69LoadClubSessions } from "@/lib/hh69/sessions";
+import { formatThaiTime } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import {
   type AdminLessonSlot,
@@ -512,6 +514,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   const panelReturnTo = lessonsAdminHref({ ...query, bypass });
   const calendarReturnTo = lessonsAdminHref({ ...query, bypass, slot: "" });
   const AddIcon = appIcons.add;
+  const updatedLabel = formatThaiTime(new Date(requestTime()).toISOString());
   const coachQueue = adminCoachQueue(coachRequests, requestTime());
   const coachFlags = coachRequestFlags(coachQueue);
   const panelFlag = panel ? coachFlags[panel.slot.id] : undefined;
@@ -579,6 +582,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         {tab === "today" ? (
           <div className="mt-6 grid gap-5">
             <DayNav day={boardDay} href={(date) => lessonsAdminHref({ bypass, date, tab: "today" })} today={today} />
+            {bypass ? null : <Hh69AdminAutoRefresh seconds={15} updatedLabel={updatedLabel} />}
             {dayFailed ? <StatusBanner tone="error">โหลดคาบเรียนของโครงการไม่สำเร็จ ลองโหลดหน้าใหม่</StatusBanner> : <DayBoard classes={dayClasses} day={boardDay} disabled={bypass} members={dayMembers} nowMs={requestTime()} viewer="staff" />}
             {daySlots.length ? (
               <section aria-labelledby="day-club-rounds">
@@ -610,6 +614,8 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         {tab === "calendar" ? (
           <div className="mt-6 grid gap-4">
             <Hh69ScheduleNotice rows={scheduleStatus} />
+            {/* Not while a club round is open: its form may hold changes that are not saved yet. */}
+            {bypass || panel ? null : <Hh69AdminAutoRefresh seconds={15} updatedLabel={updatedLabel} />}
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
               <StatusBadge tone={phase.tone}>{phase.label}</StatusBadge>
               <span className="min-w-0 flex-1 text-sm text-ink-muted">{phaseDetail(bookingPhase, rules)}</span>

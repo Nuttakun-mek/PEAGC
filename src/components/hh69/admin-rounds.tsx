@@ -1,16 +1,16 @@
 import { CalendarDays, Lock, LockOpen, MapPin, UserCheck } from "lucide-react";
-import Link from "next/link";
 
 import { hh69DeleteRound, hh69SaveRound, hh69SetRoundOpen } from "@/app/admin/enroll/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CreatePanel } from "@/components/create-panel";
 import { Hh69Required, hh69CheckRow, hh69CheckboxClass, hh69SectionTitle } from "@/components/hh69/admin-ui";
 import { Hh69GroupWhen } from "@/components/hh69/admin-when";
-import { Hh69CopyTextButton, Hh69MoveButton, Hh69MoveProvider } from "@/components/hh69/admin-roster";
+import { Hh69CopyTextButton } from "@/components/hh69/admin-roster";
 import { Hh69SessionsCalendar } from "@/components/hh69/calendar";
+import { Hh69PairBoard } from "@/components/hh69/pair-board";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, buttonPrimary, card, fieldHint, fieldInput, fieldInputClass, fieldLabel } from "@/components/ui/styles";
-import { HH69_MAX_CAPACITY, HH69_MIN_CAPACITY, hh69AdminRoundLabel, hh69ApplicantName, hh69BangkokClock, hh69BangkokDate, hh69SeatPercent } from "@/lib/hh69/admin";
+import { HH69_MAX_CAPACITY, HH69_MIN_CAPACITY, hh69AdminRoundLabel, hh69BangkokClock, hh69BangkokDate, hh69SeatPercent } from "@/lib/hh69/admin";
 import {
   type Hh69Schedule,
   hh69OrderRounds,
@@ -22,7 +22,9 @@ import {
   hh69SeriesSummary,
   hh69SessionDate,
 } from "@/lib/hh69/series";
-import { type Hh69ApplicantMember, hh69InviteText, hh69MemberState } from "@/lib/hh69/project-flow";
+import { hh69PairBoard } from "@/lib/hh69/pair-board";
+import { type Hh69ApplicantMember, hh69InviteText } from "@/lib/hh69/project-flow";
+import type { Hh69CreditRow } from "@/lib/hh69/sessions";
 import type { Hh69Booking, Hh69Round } from "@/lib/hh69/types";
 import { appIcons } from "@/lib/icons";
 
@@ -140,54 +142,51 @@ function GroupForm({
   );
 }
 
-/** กลุ่มเรียน tab: the class groups of one cohort (each meets weekly, N times) and the add form. */
+/** กลุ่มเรียน tab: the pairing board, the class groups (each meets weekly, N times) and the add form. */
 export function Hh69AdminRounds({
   bookingCounts,
   bookings,
   cohortId,
+  credits,
   disabled,
   members,
+  nowMs,
   projectTitle,
   returnTo,
   rounds,
   schedule,
   signUpUrl,
+  upcoming,
 }: {
   /** All bookings per group, cancelled included (null when that read failed). */
   bookingCounts: Map<string, number> | null;
   bookings: Hh69Booking[];
   cohortId: string;
+  credits: Map<string, Hh69CreditRow>;
   disabled: boolean;
   /** Member behind each application; null when that could not be read (no status is shown then). */
   members: Map<string, Hh69ApplicantMember> | null;
+  nowMs: number;
   projectTitle: string;
   returnTo: string;
   rounds: Hh69Round[];
   schedule: Hh69Schedule;
   /** Membership sign-up page, for the invitation text. */
   signUpUrl: string;
+  /** Start times of the classes ahead per group; null when they could not be read. */
+  upcoming: Map<string, string[]> | null;
 }) {
   const EditIcon = appIcons.edit;
   const DeleteIcon = appIcons.delete;
   const ordered = hh69OrderRounds(rounds);
   const coaches = [...new Set(rounds.map((round) => round.coach).filter(Boolean))];
   const locations = [...new Set(rounds.map((round) => round.location).filter(Boolean))];
-  const learnersOf = new Map<string, Hh69Booking[]>();
-  for (const booking of bookings) {
-    if (booking.cancelled_at || booking.anonymized_at) continue;
-    learnersOf.set(booking.round_id, [...(learnersOf.get(booking.round_id) ?? []), booking]);
-  }
-  const groups = ordered.map((round) => ({
-    free: Math.max(0, round.capacity - round.booked),
-    id: round.id,
-    // Two terms can share a weekday and time, so the first date is part of the name.
-    label: `${hh69AdminRoundLabel(round)} เริ่ม ${hh69SessionDate(hh69BangkokDate(round.starts_at))}`,
-    learners: (learnersOf.get(round.id) ?? []).map((booking) => ({ id: booking.id, name: hh69ApplicantName(booking) })),
-  }));
+  const board = hh69PairBoard({ bookings, credits, members, nowMs, rounds, schedule, upcoming });
+  const learners = board.rows.flatMap((row) => row.cells.flat()).flatMap((group) => group.learners);
+  const outside = learners.filter((learner) => learner.state && !learner.memberId).length;
   const invite = hh69InviteText(projectTitle, signUpUrl);
 
   return (
-    <Hh69MoveProvider groups={groups} returnTo={returnTo}>
     <div className="mt-6 grid gap-4">
       <datalist id={COACH_LIST}>
         {coaches.map((coach) => (
@@ -199,6 +198,28 @@ export function Hh69AdminRounds({
           <option key={location} value={location} />
         ))}
       </datalist>
+
+      {rounds.length ? (
+        <section aria-labelledby="pair-board-title" className="rounded-xl border border-line bg-white shadow-card">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line px-5 py-4">
+            <div className="min-w-0">
+              <h2 className={hh69SectionTitle} id="pair-board-title">
+                จัดคู่เรียน
+              </h2>
+              <p className="mt-0.5 text-sm text-ink-muted">ลากชื่อไปวางบนอีกชื่อเพื่อสลับ หรือแตะชื่อแรกแล้วแตะชื่อที่จะสลับด้วย</p>
+            </div>
+            {outside ? (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
+                <span>
+                  ยังไม่สมัครสมาชิก <span className="font-semibold tabular-nums text-ink">{outside}</span> คน
+                </span>
+                <Hh69CopyTextButton label="คัดลอกคำชวน" text={invite} />
+              </div>
+            ) : null}
+          </div>
+          <Hh69PairBoard board={board} disabled={disabled} memberHrefSuffix={disabled ? "?bypass=admin" : ""} returnTo={returnTo} />
+        </section>
+      ) : null}
 
       <p className={`${card} flex items-start gap-3 text-sm text-ink`}>
         <CalendarDays aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-brand-600" />
@@ -258,31 +279,6 @@ export function Hh69AdminRounds({
                     </div>
                     <Hh69SeatBar round={round} />
                   </div>
-                  {learnersOf.get(round.id)?.length ? (
-                    <ul aria-label="ผู้เรียนในกลุ่ม" className="grid gap-x-4 rounded-lg bg-canvas px-3 py-1 md:grid-cols-2">
-                      {learnersOf.get(round.id)?.map((booking) => {
-                        const state = members ? hh69MemberState(members.get(booking.id)) : null;
-                        return (
-                          <li className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5" key={booking.id}>
-                            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                              <span className="font-medium text-ink">{hh69ApplicantName(booking)}</span>
-                              {state?.memberId ? (
-                                <Link className="underline-offset-4 hover:underline" href={`/admin/members/${state.memberId}`}>
-                                  <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
-                                </Link>
-                              ) : state ? (
-                                <StatusBadge tone={state.tone}>{state.label}</StatusBadge>
-                              ) : null}
-                            </span>
-                            <span className="flex flex-wrap items-center">
-                              {state && !state.memberId ? <Hh69CopyTextButton className={buttonClass("ghost", "sm")} label="คัดลอกคำชวน" text={invite} /> : null}
-                              <Hh69MoveButton bookingId={booking.id} disabled={disabled} name={hh69ApplicantName(booking)} />
-                            </span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  ) : null}
                   <div className="flex flex-wrap items-center gap-2">
                     <details className="open:basis-full">
                       <summary className={`${buttonClass("secondary", "sm")} w-fit cursor-pointer list-none`}>
@@ -349,6 +345,5 @@ export function Hh69AdminRounds({
         <GroupForm cohortId={cohortId} disabled={disabled} returnTo={returnTo} round={null} schedule={schedule} />
       </CreatePanel>
     </div>
-    </Hh69MoveProvider>
   );
 }

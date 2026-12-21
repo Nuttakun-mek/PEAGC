@@ -105,7 +105,12 @@ test("same code and name: one confirmation approves, fills the unit and links th
 
   await card.getByRole("button", { name: "ยืนยันและอนุมัติ" }).click();
   await Promise.all([page.waitForURL(/status=approved/), page.getByRole("button", { name: "ตรวจแล้ว อนุมัติ" }).click()]);
-  await expect(page.getByText(/เชื่อมใบสมัครเรียน 1 รายการ/)).toBeVisible();
+  // One press and done: the name (now the association's), number and classes in the banner, the same list, no edit form.
+  await expect(page.getByText(new RegExp(`อนุมัติ นาย${moved.firstName} ${moved.lastName} แล้ว · เลขสมาชิก PEAGC-\\d+ · เชื่อมสิทธิ์เรียน \\d+ คาบ`))).toBeVisible();
+  await expect(page).toHaveURL(/filter=pending/);
+  await expect(page.getByRole("button", { name: "บันทึกการแก้ไข" })).toHaveCount(0);
+  await expect(page.locator(`#member-${ids[moved.employeeCode]}`)).toHaveCount(0);
+  await expect(cardOf(page, wrongCode)).toBeVisible();
 
   const { links, member } = await state(moved);
   expect(links).toEqual([{ method: "staff_confirmed", status: "linked" }]);
@@ -119,6 +124,7 @@ test("same code and name: one confirmation approves, fills the unit and links th
 
 test("a code that belongs to someone else: their data is not ticked and not linked", async ({ page }) => {
   await openWaiting(page);
+  await page.goto("/admin/members"); // from the whole list the row stays where it was
   const card = cardOf(page, wrongCode);
   await expect(card).toHaveAttribute("data-review", "check");
   await expect(card).toContainText("ชื่อไม่ตรงกับฐานสมาคม");
@@ -127,6 +133,12 @@ test("a code that belongs to someone else: their data is not ticked and not link
 
   await card.getByRole("button", { name: "ยืนยันและอนุมัติ" }).click();
   await Promise.all([page.waitForURL(/status=approved/), page.getByRole("button", { name: "ตรวจแล้ว อนุมัติ" }).click()]);
+  const row = page.locator(`#member-${ids[wrongCode.employeeCode]}`);
+  await expect(row).toContainText("ใช้งาน");
+  await expect(row.locator("form[data-review]")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "บันทึกการแก้ไข" })).toHaveCount(0);
+  await row.getByRole("link", { name: "แก้ไข" }).click(); // the edit form opens only when asked for
+  await expect(row.getByRole("button", { name: "บันทึกการแก้ไข" })).toBeVisible();
 
   const { links, member } = await state(wrongCode);
   expect(links).toEqual([{ method: "staff_confirmed", status: "suggested" }]);

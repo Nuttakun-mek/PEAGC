@@ -46,6 +46,7 @@ import {
   hh69CountSessions,
   hh69LoadCoaches,
   hh69LoadCredits,
+  hh69LoadUpcoming,
   hh69LoadSessions,
 } from "@/lib/hh69/sessions";
 import { createClient } from "@/lib/supabase/server";
@@ -103,6 +104,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   let credits = new Map<string, Hh69CreditRow>();
   let sessionCount = 0;
   let coaches: Hh69Coach[] = [];
+  let upcoming: Map<string, string[]> | null = null;
   const weekParam = text(query.week);
   let week = hh69MondayOf(hh69BangkokDate(new Date(now).toISOString()) ?? new Date(now).toISOString().slice(0, 10));
 
@@ -161,6 +163,12 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         const creditResult = await hh69LoadCredits(db, id);
         credits = creditResult.data;
         issues.push({ error: creditResult.error, label: "ชั่วโมงเรียน" });
+      }
+      if (tab === "rounds") {
+        const [creditResult, upcomingResult] = await Promise.all([hh69LoadCredits(db, id), hh69LoadUpcoming(db, id, new Date(now).toISOString())]);
+        credits = creditResult.data;
+        upcoming = upcomingResult.data;
+        for (const { error } of [creditResult, upcomingResult]) if (!hh69SchemaMissing(error)) issues.push({ error, label: "คาบเรียนของกลุ่ม" });
       }
       if (tab === "sessions") {
         // The week asked for, else the week of the next session (the first class may be next week).
@@ -256,13 +264,16 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             bookingCounts={bookingCounts}
             bookings={bookings}
             cohortId={project.id}
+            credits={credits}
             disabled={bypass}
             members={members}
+            nowMs={now}
             projectTitle={project.title}
             returnTo={returnTo}
             rounds={rounds}
             schedule={hh69Schedule(project)}
             signUpUrl={signUpUrl}
+            upcoming={upcoming}
           />
         ) : null}
 

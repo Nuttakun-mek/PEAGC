@@ -26,6 +26,7 @@ import {
 } from "@/lib/lessons/coach-requests";
 import { type DayClass, dayParam, sampleDay } from "@/lib/hh69/day-board";
 import { loadDay } from "@/lib/hh69/day-board-load";
+import { hh69SessionResults } from "@/lib/hh69/session-plan";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
 import { formatMonthLabel, slotFill } from "@/lib/lessons/calendar";
 import { coachSchedule, formatHours, monthlyTeaching, previousMonth } from "@/lib/lessons/coach-view";
@@ -168,6 +169,8 @@ export default async function CoachPage({ searchParams }: PageProps) {
   const shownRequests = requests.filter((row) => row.status === "pending" || (row.decided_at ?? row.created_at).slice(0, 10) >= recentFrom);
   const canAsk = !viewingOther && requestsAvailable;
   const message = params.status ? coachRequestStatusMessages[params.status] : undefined;
+  // A tick from "วันนี้ใครเรียน" comes back with its day; one from the instructor's own list is answered inside that list.
+  const boardResult = params.day && params.status?.startsWith("hh69-") ? params.status.slice(5) : null;
   const errorText = params.error ? rpcErrorMessage(params.error, "บันทึกไม่สำเร็จ ลองอีกครั้ง") : null;
 
   const slotLink = (slot: CoachSlot) => {
@@ -229,8 +232,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
       <MemberSection className="scroll-mt-4" description="ทุกคาบของโครงการ เห็นชื่อผู้เรียนทุกคน" icon={UsersRound} id="all-classes" title="วันนี้ใครเรียน">
         <div className="grid gap-4">
           <DayNav day={boardDay} href={boardHref} today={today} />
-          <DayBoard classes={board} day={boardDay} nowMs={now} viewer="coach" />
-          <p className="text-sm text-ink-muted">เช็กชื่อผู้เรียนในคาบของตนเองได้ที่ &quot;คาบเรียนคู่&quot; ด้านบน</p>
+          <DayBoard classes={board} coachPage={{ coachId: viewingOther ? coachId : null, staff: portal.isStaff }} day={boardDay} disabled={portal.isBypass} nowMs={now} viewer="coach" />
         </div>
       </MemberSection>
     ) : null;
@@ -248,6 +250,11 @@ export default async function CoachPage({ searchParams }: PageProps) {
         {message ? (
           <StatusBanner floating tone="success">
             {message}
+          </StatusBanner>
+        ) : null}
+        {boardResult ? (
+          <StatusBanner floating tone={["marked", "unchanged"].includes(boardResult) ? "success" : "error"}>
+            {hh69SessionResults[boardResult] ?? "บันทึกไม่สำเร็จ กรุณาลองใหม่อีกครั้ง"}
           </StatusBanner>
         ) : null}
         {errorText ? (
@@ -291,7 +298,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
         ) : null}
         {loadFailed ? <StatusBanner tone="error">โหลดตารางสอนไม่สำเร็จ ลองโหลดหน้าใหม่</StatusBanner> : null}
 
-        {portal.coach ? null : dayBoard}
+        {dayBoard}
 
         {portal.coach ? (
           <>
@@ -319,9 +326,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
             </MemberSection>
 
             {/* Pair lessons (hh69): the coach's sessions with check-in. */}
-            <Hh69CoachSessions coachId={viewingOther ? portal.coach.id : null} isBypass={portal.isBypass} status={params.status} />
-
-            {dayBoard}
+            <Hh69CoachSessions coachId={viewingOther ? portal.coach.id : null} isBypass={portal.isBypass} status={boardResult ? undefined : params.status} />
 
             {requestsAvailable ? (
               <MemberSection

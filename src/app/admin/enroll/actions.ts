@@ -21,6 +21,7 @@ import {
 } from "@/lib/hh69/admin";
 import { HH69_COHORT_COLUMNS, HH69_ROUND_COLUMNS, hh69LoadCohort } from "@/lib/hh69/admin-data";
 import { hh69Session } from "@/lib/hh69/db";
+import { notifyGroupChange } from "@/lib/hh69/group-change-notify";
 import { hh69ShiftDays } from "@/lib/hh69/project-flow";
 import { hh69SyncSchedule } from "@/lib/hh69/schedule-sync";
 import { HH69_MAX_SESSION_COUNT, hh69ParseSkipDates, hh69RoundWeekdays } from "@/lib/hh69/series";
@@ -467,6 +468,7 @@ export async function hh69DeleteRound(formData: FormData) {
 /**
  * ย้าย / สลับกลุ่มเรียน: "round:<id>" moves the learner to a group with a free seat, "swap:<booking id>"
  * trades places with a learner of another group. Classes already attended stay where they were.
+ * Everyone in both groups who has a member login is told in the app; the banner says who is left.
  */
 export async function hh69MoveBooking(formData: FormData) {
   const { audit, clubId, db, userId } = await requireHh69Admin();
@@ -500,6 +502,15 @@ export async function hh69MoveBooking(formData: FormData) {
       entityType: "hh69.bookings",
       metadata: { cohort_id: before.cohort_id, source: "admin.enroll", swapped_with: other?.ref ?? null },
     });
+    const notice = await notifyGroupChange(audit, db, {
+      actorUserId: userId,
+      cohortId: before.cohort_id,
+      fromRoundId: before.round_id,
+      movedBookingIds: ids,
+      toRoundId: targetRound,
+    });
+    if (notice.state === "failed") finish(formData, `booking-${result}-untold`);
+    if (notice.state === "sent") finish(formData, `booking-${result}:${notice.told}/${notice.total}`);
   }
   finish(formData, `booking-${result}`);
 }

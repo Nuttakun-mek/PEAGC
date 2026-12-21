@@ -6,7 +6,7 @@ import { CLUB_NAME, ClubCrest } from "@/components/brand";
 import { EnvBadge } from "@/components/env-badge";
 import { buttonClass } from "@/components/ui/styles";
 
-/** Top bar of the coach portal (/coach): club, who is signed in, sign out. Phone first. */
+/** Top bar of the coach portal (/coach): club, who is signed in, sign out. Phone first. Staff have their own menu around the page instead (src/app/coach/layout.tsx). */
 export function CoachHeader({
   hasMemberRow = false,
   isBypass,
@@ -19,6 +19,7 @@ export function CoachHeader({
   isStaff: boolean;
   name: string;
 }) {
+  if (isStaff) return null;
   return (
     <header className="flex items-center gap-3">
       <a className="skip-link" href="#coach-content">
@@ -32,11 +33,7 @@ export function CoachHeader({
         <p className="truncate text-base font-semibold text-ink">{name}</p>
       </div>
       <EnvBadge className="self-start" />
-      {isStaff ? (
-        <Link className={`${buttonClass("ghost", "sm")} hidden sm:inline-flex`} href="/admin/lessons">
-          หน้าผู้ดูแล
-        </Link>
-      ) : hasMemberRow ? (
+      {hasMemberRow ? (
         <Link className={buttonClass("ghost", "sm")} href="/member">
           หน้าสมาชิก
         </Link>
