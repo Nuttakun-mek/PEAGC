@@ -110,6 +110,7 @@ test("one press approves an instructor: number, instructor page, list of instruc
   // Name and phone are the member's; only the teaching name is edited here.
   await row.locator("summary").first().getByText("แก้ไข").click();
   await expect(row.locator('input[name="fullName"]')).toHaveCount(0);
+  await expect(row.locator('input[name="coachCodeNo"]')).toHaveCount(0);
   await row.locator('input[name="nickname"]').fill("โปรเอ มือหนึ่ง");
   await shot(page, "instructors-page");
   await row.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
@@ -137,9 +138,11 @@ test("edit form: a member becomes an instructor, and an instructor hands over th
   await page.goto(`/admin/members?member=${generalId}`);
   let form = editForm(page, generalId);
   await form.locator('select[name="memberTypeId"]').selectOption({ label: "ผู้สอน" });
-  await expect(form).toContainText("เปลี่ยนเลขสมาชิกเป็นเลขผู้สอน");
+  await expect(form).toContainText("เปลี่ยนเลขสมาชิกเป็นเลขผู้สอน PEAGC-TP/GI-02");
+  await form.scrollIntoViewIfNeeded();
+  await shot(page, "general-to-instructor");
   await form.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
-  await expect(page.getByText("บันทึกการแก้ไขแล้ว")).toBeVisible();
+  await expect(page.getByText("บันทึกการแก้ไขแล้ว · เลขสมาชิกใหม่ PEAGC-TP/GI-02")).toBeVisible();
   expect(await facts(general.email)).toMatchObject({ code: "PEAGC-TP/GI-02", roles: 1, type: "ผู้สอน" });
 
   // An instructor whose data must be checked again stays one: the card starts on their type.

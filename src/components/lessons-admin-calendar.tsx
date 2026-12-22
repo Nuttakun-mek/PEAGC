@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AlertTriangle, ChevronLeft, ChevronRight, CircleOff } from "lucide-react";
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, CircleOff } from "lucide-react";
 
 import { closeLessonDay } from "@/app/admin/lessons/calendar-actions";
 import { LessonsAdminDialog } from "@/components/lessons-admin-dialog";
@@ -223,10 +223,22 @@ function placeStyle({ lane, lanes, minutes, top }: Pick<PlacedSlot<unknown>, "la
   };
 }
 
-/** Project classes are dashed ("from a project"): green once everyone it has room for is in, brand colour until then. */
+/**
+ * Project classes are dashed ("from a project"): light green once everyone it has room for is in, brand
+ * colour until then. Held and everyone ticked: solid green with white text.
+ */
 function projectLook(session: ProjectSession) {
-  if (session.cancelled) return { card: "border-line bg-neutral-bg", text: "text-ink-subtle" };
-  return isFullClass(session) ? { card: "border-success/60 bg-success-bg", text: "text-success" } : { card: "border-brand-600/60 bg-brand-50", text: "text-brand-600" };
+  if (session.checked) return { card: "border-solid border-success bg-success", empty: "text-white", muted: "text-white", name: "text-white", text: "text-white" };
+  const plain = { empty: "text-ink-subtle", muted: "text-ink-muted", name: "text-ink" };
+  if (session.cancelled) return { ...plain, card: "border-dashed border-line bg-neutral-bg", text: "text-ink-subtle" };
+  return isFullClass(session)
+    ? { ...plain, card: "border-dashed border-success/60 bg-success-bg", text: "text-success" }
+    : { ...plain, card: "border-dashed border-brand-600/60 bg-brand-50", text: "text-brand-600" };
+}
+
+/** In front of the time of a class whose learners are all ticked. */
+function CheckedMark({ session }: { session: ProjectSession }) {
+  return session.checked ? <Check aria-hidden="true" className="mr-0.5 inline size-3.5 align-[-2px]" strokeWidth={3} /> : null;
 }
 
 /** A round in the time grid: as tall as it lasts, beside the rounds it overlaps. */
@@ -261,38 +273,51 @@ function GridSlot({ placed, props, scale }: { placed: PlacedSlot<AdminLessonSlot
 /** The name gives way in a narrow cell, the number stays. */
 function LearnerLine({ learner }: { learner: ProjectSession["learners"][number] }) {
   return (
-    <span className="flex min-w-0 gap-1 font-medium text-ink">
+    <span className="flex min-w-0 gap-1 font-medium">
       <span className="truncate">{learner.name}</span>
       {learner.number ? <span className="shrink-0 tabular-nums">{learner.number}</span> : null}
+      {learner.absent ? <span className="shrink-0 underline underline-offset-2">ขาด</span> : null}
     </span>
   );
+}
+
+/** Who teaches a project class, or what is wrong with that: on leave without a stand-in, or a request waiting. */
+function ProjectCoach({ flag, look, session }: { flag: CoachFlag | undefined; look: ReturnType<typeof projectLook>; session: ProjectSession }) {
+  if (session.cancelled || !flag) return <span className={look.muted}>{orUnset(shortCoach(session.coach), "ไม่ระบุผู้สอน")}</span>;
+  return flag.state === "needs_coach" ? <span className="font-semibold text-danger">ต้องหาผู้สอนแทน</span> : <span className="font-semibold text-warning">{coachRequestKindLabels[flag.kind]} · รออนุมัติ</span>;
 }
 
 /** A project class in the time grid: when, then one line per learner with the class they are at. */
 function GridProject({ placed, props, scale }: { placed: PlacedSlot<ProjectSession>; props: CalendarProps; scale: Scale }) {
   const { slot } = placed;
   const look = projectLook(slot);
+  const flag = props.coachFlags?.[slot.id];
   return (
     <Link
       aria-current={props.selectedClass === slot.id ? "true" : undefined}
-      aria-label={projectLabel(slot)}
-      className={`absolute z-10 overflow-hidden rounded-md border border-dashed ${look.card} px-1.5 py-1 text-xs leading-4 transition hover:z-20 hover:border-solid hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600 ${props.selectedClass === slot.id ? "ring-2 ring-brand-600" : ""}`}
+      aria-label={`${projectLabel(slot)}${coachFlagText(flag)}`}
+      className={`absolute z-10 overflow-hidden rounded-md border ${look.card} px-1.5 py-1 text-xs leading-4 transition hover:z-20 hover:border-solid hover:shadow-card focus-visible:outline-2 focus-visible:outline-brand-600 ${props.selectedClass === slot.id ? "ring-2 ring-brand-600" : ""}`}
       href={classHref(props, slot.id)}
       scroll={false}
       style={placeStyle(placed, scale)}
       title={projectLabel(slot)}
     >
-      <span className={`block truncate font-semibold tabular-nums ${slot.cancelled ? "text-ink-subtle line-through" : "text-ink"}`}>
+      <span className={`block truncate font-semibold tabular-nums ${slot.cancelled ? "text-ink-subtle line-through" : look.name}`}>
+        <CheckedMark session={slot} />
         {slot.start_time} <span className={look.text}>{projectNote(slot)}</span>
       </span>
       {slot.learners.length ? (
-        slot.learners.map((learner, index) => (
-          <LearnerLine key={`${learner.name}-${index}`} learner={learner} />
-        ))
+        <span className={`block ${look.name}`}>
+          {slot.learners.map((learner, index) => (
+            <LearnerLine key={`${learner.name}-${index}`} learner={learner} />
+          ))}
+        </span>
       ) : (
-        <span className="block truncate text-ink-subtle">{learnersText(slot)}</span>
+        <span className={`block truncate ${look.empty}`}>{learnersText(slot)}</span>
       )}
-      <span className="block truncate text-ink-muted">{orUnset(shortCoach(slot.coach), "ไม่ระบุผู้สอน")}</span>
+      <span className="block truncate">
+        <ProjectCoach flag={flag} look={look} session={slot} />
+      </span>
     </Link>
   );
 }
@@ -301,21 +326,21 @@ function GridProject({ placed, props, scale }: { placed: PlacedSlot<ProjectSessi
 function ProjectCard({ props, session }: { props: CalendarProps; session: ProjectSession }) {
   const look = projectLook(session);
   return (
-    <Link className={`block rounded-lg border border-dashed ${look.card} px-3 py-2 transition hover:border-solid hover:shadow-card`} href={classHref(props, session.id)} scroll={false}>
+    <Link className={`block rounded-lg border ${look.card} px-3 py-2 transition hover:border-solid hover:shadow-card`} href={classHref(props, session.id)} scroll={false}>
       <span className="flex items-center justify-between gap-2">
-        <span className={`text-sm font-semibold tabular-nums ${session.cancelled ? "text-ink-subtle line-through" : "text-ink"}`}>{formatTimeRange(session.start_time, session.end_time)}</span>
-        <span className={`text-xs font-medium tabular-nums ${look.text}`}>{session.cancelled ? "ยกเลิกแล้ว" : projectNote(session)}</span>
+        <span className={`text-sm font-semibold tabular-nums ${session.cancelled ? "text-ink-subtle line-through" : look.name}`}><CheckedMark session={session} />{formatTimeRange(session.start_time, session.end_time)}</span>
+        <span className={`text-xs font-medium tabular-nums ${look.text}`}>{session.cancelled ? "ยกเลิกแล้ว" : session.checked ? "เช็กชื่อแล้ว" : projectNote(session)}</span>
       </span>
-      <span className={`mt-0.5 block text-sm ${session.learners.length ? "font-medium text-ink" : "text-ink-subtle"}`}>{learnersText(session)}</span>
-      <span className="block text-xs text-ink-muted">
-        {orUnset(shortCoach(session.coach), "ไม่ระบุผู้สอน")} · {session.title}
+      <span className={`mt-0.5 block text-sm ${session.learners.length ? `font-medium ${look.name}` : look.empty}`}>{learnersText(session)}</span>
+      <span className={`block text-xs ${look.muted}`}>
+        <ProjectCoach flag={props.coachFlags?.[session.id]} look={look} session={session} /> · {session.title}
       </span>
     </Link>
   );
 }
 
 function projectLabel(session: ProjectSession) {
-  return `${session.kindLabel}${groupNumber(session) ? ` ครั้งที่ ${session.number}` : ""} ${session.title} ${formatTimeRange(session.start_time, session.end_time)} ${session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน${session.waiting ? ` รอคิว ${session.waiting} คน` : ""}`} ${session.learners.map(learnerText).join(", ")} ผู้สอน ${orUnset(session.coach, "ไม่ระบุ")}`;
+  return `${session.kindLabel}${groupNumber(session) ? ` ครั้งที่ ${session.number}` : ""} ${session.title} ${formatTimeRange(session.start_time, session.end_time)} ${session.cancelled ? "ยกเลิกแล้ว" : `${session.taken}/${session.capacity} คน${session.waiting ? ` รอคิว ${session.waiting} คน` : ""}${session.checked ? " เช็กชื่อแล้ว" : ""}`} ${session.learners.map(learnerText).join(", ")} ผู้สอน ${orUnset(session.coach, "ไม่ระบุ")}`;
 }
 
 /**
@@ -476,12 +501,12 @@ function MonthView({ props }: { props: CalendarProps }) {
               <ul className="mt-1 grid gap-1">
                 {classes.map((session) => (
                   <li key={session.id}>
-                    <Link aria-label={projectLabel(session)} className={`block rounded border border-dashed ${projectLook(session).card} px-1 py-0.5 text-xs leading-4 text-ink`} href={classHref(props, session.id)} scroll={false}>
+                    <Link aria-label={projectLabel(session)} className={`block rounded border ${projectLook(session).card} px-1 py-0.5 text-xs leading-4 ${projectLook(session).name}`} href={classHref(props, session.id)} scroll={false}>
                       <span className="flex justify-between gap-1">
-                        <span className="tabular-nums">{session.start_time}</span>
+                        <span className="tabular-nums"><CheckedMark session={session} />{session.start_time}</span>
                         {waitingNote(session) ? <span className="shrink-0 font-medium">{waitingNote(session)}</span> : null}
                       </span>
-                      {session.learners.length ? session.learners.map((learner, index) => <LearnerLine key={`${learner.name}-${index}`} learner={learner} />) : <span className="block truncate text-ink-subtle">{learnersText(session)}</span>}
+                      {session.learners.length ? session.learners.map((learner, index) => <LearnerLine key={`${learner.name}-${index}`} learner={learner} />) : <span className={`block truncate ${projectLook(session).empty}`}>{learnersText(session)}</span>}
                     </Link>
                   </li>
                 ))}
@@ -575,6 +600,10 @@ function FillLegend({ projects, rounds }: { projects: string[]; /** the club's o
           <li className="flex items-center gap-1.5">
             <span aria-hidden="true" className="size-2.5 shrink-0 rounded-sm border border-dashed border-brand-600 bg-brand-50" />
             ยังไม่ครบ · กดที่คาบเพื่อดูรายชื่อและเช็กชื่อ
+          </li>
+          <li className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2.5 shrink-0 rounded-sm bg-success" />
+            เรียนแล้ว เช็กชื่อครบ
           </li>
         </>
       ) : null}

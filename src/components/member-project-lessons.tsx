@@ -1,4 +1,4 @@
-import { ArrowRightLeft, CalendarCheck2, Hourglass, MapPin, UserRound } from "lucide-react";
+import { ArrowRightLeft, CalendarCheck2, Hourglass, MapPin, NotebookPen, UserRound } from "lucide-react";
 import Link from "next/link";
 
 import { MemberSection } from "@/components/member-section";
@@ -61,6 +61,7 @@ export function MemberProjectLessons({ bypass = false, projects }: { bypass?: bo
       <ul className="grid gap-5">
         {projects.map((project) => {
           const next = project.upcoming[0];
+          const noted = project.lessons.filter((lesson) => lesson.note).at(-1);
           return (
             <li className="min-w-0" key={project.bookingId}>
               <h3 className="text-base font-semibold text-ink">{project.title}</h3>
@@ -93,6 +94,15 @@ export function MemberProjectLessons({ bypass = false, projects }: { bypass?: bo
                   {project.lessons.length ? "ไม่มีคาบที่กำลังจะถึง" : "รอเจ้าหน้าที่จัดตารางเรียน"}
                 </p>
               )}
+              {noted ? (
+                <div className="mt-3 rounded-lg border border-line px-4 py-3">
+                  <p className="flex items-center gap-1.5 text-sm font-medium text-ink-muted">
+                    <NotebookPen aria-hidden="true" className="size-4 shrink-0" />
+                    บันทึกจากผู้สอน · {name(noted)} {formatThaiDateShort(noted.startsAt)}
+                  </p>
+                  <p className="mt-1 whitespace-pre-line text-base text-ink">{noted.note}</p>
+                </div>
+              ) : null}
               <SelfService board={project.board} bypass={bypass} nowMs={now} />
               {project.lessons.length ? (
                 <details className="mt-1">
@@ -106,6 +116,7 @@ export function MemberProjectLessons({ bypass = false, projects }: { bypass?: bo
                             <span className="font-medium text-ink">{name(lesson)}</span> <span className="tabular-nums text-ink-muted">{when(lesson)}</span>
                           </span>
                           <StatusBadge tone={view.tone}>{lesson.makeupGranted ? `${view.label} · ได้สิทธิ์ชดเชย` : view.label}</StatusBadge>
+                          {lesson.note && lesson !== noted ? <p className="w-full whitespace-pre-line text-ink-muted">ผู้สอน: {lesson.note}</p> : null}
                         </li>
                       );
                     })}

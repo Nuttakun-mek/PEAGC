@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { KeyRound, ShieldAlert } from "lucide-react";
+import { ChevronDown, ClipboardCheck, KeyRound, ShieldAlert, UserRoundX } from "lucide-react";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -7,8 +7,13 @@ import { resolveAccess } from "@/lib/auth/access";
 import { getSessionRoleKeys, requireAdminArea } from "@/lib/auth/admin-area";
 import { type AdminArea, canAccessArea } from "@/lib/auth/roles";
 import { formatThaiDateShort, formatThaiDateWithWeekday, formatThaiTime } from "@/lib/display";
+import { type ProjectClassFigures, type ProjectOverview, classChecked, classDate, classPeople, classTime, projectOverview } from "@/lib/hh69/project-figures";
+import { loadProjectFigures } from "@/lib/hh69/project-figures-load";
 import { appIcons } from "@/lib/icons";
+import { lessonsAdminHref } from "@/lib/lessons/admin";
 import { addDays, bangkokDate, getBookingPhase } from "@/lib/lessons/booking";
+import { loadCoachRequests } from "@/lib/lessons/coach-request-load";
+import { adminCoachQueue } from "@/lib/lessons/coach-requests";
 import { defaultModuleState, moduleCatalog } from "@/lib/modules";
 import { getClubModules } from "@/lib/modules-server";
 import { logDbError } from "@/lib/supabase/errors";
@@ -19,12 +24,16 @@ type AdminPageProps = {
 };
 
 type UpcomingItem = {
+  /** a project class with everyone ticked off */
+  checked?: boolean;
   date: string;
   detail: string;
   fill?: { booked: number; capacity: number };
   href: string;
   id: string;
   kind: "event" | "lesson";
+  /** a class of a lesson project */
+  project?: boolean;
   time: string | null;
   title: string;
 };
@@ -33,11 +42,17 @@ type Overview = {
   awaitingPayment: number;
   awaitingSlipReview: number;
   bookingPhase: ReturnType<typeof getBookingPhase>;
+  /** instructors' requests waiting for a decision */
+  coachRequests: number;
   events: number;
   lessonBookings: number;
   members: number;
+  /** rounds and classes whose instructor is on leave with nobody named */
+  needsCoach: number;
   passwordRequests: number;
   pendingMembers: number;
+  /** null = the club has no project classes around now */
+  project: Omit<ProjectOverview, "unchecked"> & { unchecked: number; uncheckedFrom: string | null } | null;
   upcoming: UpcomingItem[];
   upcomingOpenSlots: number;
 };
@@ -46,17 +61,33 @@ const sampleOverview: Overview = {
   awaitingPayment: 3,
   awaitingSlipReview: 2,
   bookingPhase: "open",
+  coachRequests: 1,
   events: 3,
   lessonBookings: 8,
   members: 24,
+  needsCoach: 0,
   passwordRequests: 1,
   pendingMembers: 1,
+  project: { absent: 3, openAbsent: 2, seatsAhead: 40, today: { checked: 2, classes: 5, people: 9 }, unchecked: 1, uncheckedFrom: addDays(bangkokDate(), -1) },
   upcoming: [
     { date: addDays(bangkokDate(), 2), detail: "สนามฝึกซ้อม เอ", fill: { booked: 4, capacity: 6 }, href: "/admin/lessons?bypass=admin", id: "s1", kind: "lesson", time: "17:00", title: "พื้นฐานกอล์ฟ" },
     { date: addDays(bangkokDate(), 5), detail: "สนามกอล์ฟรอยัล", fill: { booked: 58, capacity: 72 }, href: "/admin/events?bypass=admin", id: "e1", kind: "event", time: "11:30", title: "ออกรอบประจำเดือน" },
   ],
   upcomingOpenSlots: 6,
 };
+
+const projectItem = (row: ProjectClassFigures): UpcomingItem => ({
+  checked: classChecked(row),
+  date: classDate(row.starts_at),
+  detail: row.coach_name?.trim() || "ยังไม่ระบุผู้สอน",
+  fill: { booked: classPeople(row), capacity: row.capacity },
+  href: lessonsAdminHref({ date: classDate(row.starts_at), extra: { class: row.id } }),
+  id: `class-${row.id}`,
+  kind: "lesson",
+  project: true,
+  time: classTime(row.starts_at),
+  title: row.title,
+});
 
 function firstRelated<T>(value: T | T[] | null | undefined) {
   return Array.isArray(value) ? (value[0] ?? null) : (value ?? null);
@@ -71,7 +102,8 @@ async function getOverview(clubId: string): Promise<Overview> {
   const head = { count: "exact", head: true } as const;
   const today = bangkokDate();
   const weekEnd = addDays(today, 7);
-  const [members, events, slips, bookings, pendingMembers, awaitingPayment, openSlots, settings, weekEvents, weekSlots, passwordRequests] = await Promise.all([
+  const now = Date.now();
+  const [members, events, slips, bookings, pendingMembers, awaitingPayment, openSlots, settings, weekEvents, weekSlots, passwordRequests, projects, coachRequests] = await Promise.all([
     supabase.from("members").select("id", head).eq("club_id", clubId).is("archived_at", null),
     supabase.from("events").select("id", head).eq("club_id", clubId).is("archived_at", null).gte("event_date", today),
     supabase.from("payment_records").select("id", head).eq("club_id", clubId).in("status", ["pending", "review"]).not("slip_file_id", "is", null),
@@ -102,6 +134,9 @@ async function getOverview(clubId: string): Promise<Overview> {
       .order("start_time")
       .limit(40),
     supabase.from("password_reset_requests").select("id", head).eq("club_id", clubId).eq("status", "pending"),
+    // Back far enough to catch classes nobody ticked off, ahead far enough for the whole project.
+    loadProjectFigures(supabase, clubId, `${addDays(today, -60)}T00:00:00+07:00`, `${addDays(today, 400)}T00:00:00+07:00`),
+    loadCoachRequests(supabase, clubId, today),
   ]);
 
   const count = (result: { count: number | null; error: { code?: string; message?: string } | null }, label: string) => {
@@ -110,6 +145,9 @@ async function getOverview(clubId: string): Promise<Overview> {
   };
   if (weekEvents.error) logDbError("admin.dashboard week events", weekEvents.error);
   if (weekSlots.error) logDbError("admin.dashboard week slots", weekSlots.error);
+  if (projects.error) logDbError("admin.dashboard project classes", projects.error);
+  const queue = adminCoachQueue(coachRequests.requests, now);
+  const { unchecked, ...project } = projectOverview(projects.data, now);
 
   const upcoming: UpcomingItem[] = [
     ...(weekEvents.data ?? []).map((event) => ({
@@ -134,20 +172,47 @@ async function getOverview(clubId: string): Promise<Overview> {
         title: program?.name ? `${program.name} · ${slot.title}` : (slot.title as string),
       };
     }),
+    ...projects.data
+      .filter((row) => row.status !== "cancelled" && classPeople(row) > 0 && classDate(row.starts_at) >= today && classDate(row.starts_at) <= weekEnd)
+      .map(projectItem),
   ].sort((a, b) => `${a.date} ${a.time ?? ""}`.localeCompare(`${b.date} ${b.time ?? ""}`));
 
   return {
     awaitingPayment: count(awaitingPayment, "awaiting payment"),
     awaitingSlipReview: count(slips, "slips"),
     bookingPhase: getBookingPhase(settings.data),
+    coachRequests: queue.pending.length,
     events: count(events, "events"),
-    lessonBookings: count(bookings, "lesson bookings"),
+    lessonBookings: count(bookings, "lesson bookings") + project.seatsAhead,
     members: count(members, "members"),
+    needsCoach: queue.needsCoach.length,
     passwordRequests: count(passwordRequests, "password requests"),
     pendingMembers: count(pendingMembers, "pending members"),
+    project: projects.data.some((row) => classPeople(row) > 0) ? { ...project, unchecked: unchecked.length, uncheckedFrom: unchecked[0] ? classDate(unchecked[0].starts_at) : null } : null,
     upcoming,
     upcomingOpenSlots: count(openSlots, "open slots"),
   };
+}
+
+function UpcomingRow({ item }: { item: UpcomingItem }) {
+  const Icon = item.kind === "event" ? appIcons.events : appIcons.lessons;
+  const full = item.fill && item.fill.capacity > 0 && item.fill.booked >= item.fill.capacity;
+  return (
+    <li>
+      <Link className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 transition hover:bg-brand-50" href={item.href}>
+        <span className="w-16 shrink-0 text-sm tabular-nums text-ink-muted">{item.time ? formatThaiTime(item.time) : "—"}</span>
+        <Icon className="size-4 shrink-0 text-ink-subtle" aria-label={item.kind === "event" ? "กิจกรรม" : "รอบเรียน"} />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{item.title}</span>
+        <span className="hidden text-sm text-ink-subtle md:inline">{item.detail}</span>
+        {item.checked ? <StatusBadge tone="success">เช็กชื่อแล้ว</StatusBadge> : null}
+        {item.fill ? (
+          <StatusBadge tone={full ? "warning" : "neutral"}>
+            <span className="tabular-nums">{item.fill.booked}/{item.fill.capacity}</span> ที่นั่ง
+          </StatusBadge>
+        ) : null}
+      </Link>
+    </li>
+  );
 }
 
 export default async function AdminPage({ searchParams }: AdminPageProps) {
@@ -176,6 +241,20 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       icon: KeyRound,
       title: `แจ้งลืมรหัสผ่าน ${overview.passwordRequests} คน`,
       tone: "danger",
+    },
+    allowed("lessons") && overview.coachRequests + overview.needsCoach > 0 && {
+      detail: overview.coachRequests ? "ผู้สอนขอลาหรือให้คนอื่นสอนแทน รออนุมัติและเลือกผู้สอนแทน" : "ผู้สอนลาแล้ว ยังไม่ได้เลือกคนสอนแทน",
+      href: lessonsAdminHref({ bypass: access.isBypass, hash: "coach-requests" }),
+      icon: UserRoundX,
+      title: overview.coachRequests ? `คำขอจากผู้สอน ${overview.coachRequests} รายการ` : `ต้องหาผู้สอนแทน ${overview.needsCoach} คาบ`,
+      tone: "danger",
+    },
+    allowed("lessons") && overview.project && overview.project.unchecked > 0 && overview.project.uncheckedFrom && {
+      detail: `คาบที่เรียนจบแล้วแต่ยังเช็กชื่อไม่ครบ เริ่มที่ ${formatThaiDateShort(overview.project.uncheckedFrom)}`,
+      href: lessonsAdminHref({ bypass: access.isBypass, date: overview.project.uncheckedFrom, tab: "today" }),
+      icon: ClipboardCheck,
+      title: `คาบยังไม่เช็กชื่อ ${overview.project.unchecked} คาบ`,
+      tone: "warning",
     },
     allowed("payments") && overview.awaitingSlipReview > 0 && {
       detail: "สมาชิกแนบสลิปแล้ว รอตรวจยอดและอนุมัติ",
@@ -220,10 +299,16 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
   ].join(" · ");
 
   const upcomingItems = overview.upcoming.filter((item) => allowed(item.kind === "event" ? "events" : "lessons"));
-  const upcomingByDate = [...new Set(upcomingItems.map((item) => item.date))].map((date) => ({
-    date,
-    items: upcomingItems.filter((item) => item.date === date),
-  }));
+  // A day with many project classes shows them as one line, to be opened.
+  const upcomingByDate = [...new Set(upcomingItems.map((item) => item.date))].map((date) => {
+    const items = upcomingItems.filter((item) => item.date === date);
+    const classes = items.filter((item) => item.project);
+    return {
+      date,
+      folded: classes.length > 3 ? { checked: classes.filter((item) => item.checked).length, classes: classes.length, people: classes.reduce((sum, item) => sum + (item.fill?.booked ?? 0), 0) } : null,
+      items,
+    };
+  });
 
   return (
     <main className="min-h-screen px-4 py-6 text-ink sm:px-6">
@@ -283,6 +368,31 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
           ))}
         </div>
 
+        {overview.project && allowed("lessons") ? (
+          <section aria-labelledby="project-title" className="mt-5 rounded-xl border border-line bg-white p-5 shadow-card">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="text-h2 font-semibold text-ink" id="project-title">คาบโครงการ</h2>
+              <Link className="text-sm font-semibold text-brand-600 hover:underline" href={lessonsAdminHref({ bypass: access.isBypass, tab: "today" })}>
+                ดูคาบวันนี้
+              </Link>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+              {[
+                { label: "คาบวันนี้", note: `ผู้เรียน ${overview.project.today.people} คน`, value: overview.project.today.classes },
+                { label: "เช็กชื่อครบแล้ว", note: `จาก ${overview.project.today.classes} คาบวันนี้`, value: overview.project.today.checked },
+                { label: "ขาดเรียน 7 วัน", note: overview.project.absent ? "นับเป็นคน-ครั้ง" : "ไม่มีคนขาด", value: overview.project.absent },
+                { label: "ยังไม่ได้ชดเชย", note: "จากที่ขาดใน 7 วัน", value: overview.project.openAbsent },
+              ].map((item) => (
+                <div className="flex flex-col" key={item.label}>
+                  <dt className="text-sm text-ink-muted">{item.label}</dt>
+                  <dd className="text-h2 font-semibold tabular-nums text-ink">{item.value.toLocaleString("th-TH")}</dd>
+                  <dd className="text-sm text-ink-subtle">{item.note}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ) : null}
+
         <section aria-labelledby="week-title" className="mt-5 rounded-xl border border-line bg-white p-5 shadow-card">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-h2 font-semibold text-ink" id="week-title">7 วันข้างหน้า</h2>
@@ -294,25 +404,26 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
                 <li className="grid gap-2 py-3 sm:grid-cols-[9rem_minmax(0,1fr)]" key={day.date}>
                   <p className="text-sm font-semibold text-ink">{day.date === today ? "วันนี้" : formatThaiDateShort(day.date)}</p>
                   <ul className="grid gap-1.5">
-                    {day.items.map((item) => {
-                      const Icon = item.kind === "event" ? appIcons.events : appIcons.lessons;
-                      const full = item.fill && item.fill.capacity > 0 && item.fill.booked >= item.fill.capacity;
-                      return (
-                        <li key={item.id}>
-                          <Link className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 transition hover:bg-brand-50" href={`${item.href}${suffix}`}>
-                            <span className="w-16 shrink-0 text-sm tabular-nums text-ink-muted">{item.time ? formatThaiTime(item.time) : "—"}</span>
-                            <Icon className="size-4 shrink-0 text-ink-subtle" aria-label={item.kind === "event" ? "กิจกรรม" : "รอบเรียน"} />
-                            <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{item.title}</span>
-                            <span className="hidden text-sm text-ink-subtle md:inline">{item.detail}</span>
-                            {item.fill ? (
-                              <StatusBadge tone={full ? "warning" : "neutral"}>
-                                <span className="tabular-nums">{item.fill.booked}/{item.fill.capacity}</span> ที่นั่ง
-                              </StatusBadge>
-                            ) : null}
-                          </Link>
-                        </li>
-                      );
-                    })}
+                    {day.items.filter((item) => !day.folded || !item.project).map((item) => (
+                      <UpcomingRow item={item} key={item.id} />
+                    ))}
+                    {day.folded ? (
+                      <li>
+                        <details className="group/day">
+                          <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 text-sm font-medium text-ink transition hover:bg-brand-50 [&::-webkit-details-marker]:hidden">
+                            คาบโครงการ {day.folded.classes} คาบ
+                            <span className="text-ink-muted">ผู้เรียน {day.folded.people} คน</span>
+                            {day.folded.checked ? <StatusBadge tone="success">เช็กชื่อแล้ว {day.folded.checked} คาบ</StatusBadge> : null}
+                            <ChevronDown aria-hidden="true" className="ml-auto size-4 shrink-0 text-ink-subtle transition group-open/day:rotate-180" />
+                          </summary>
+                          <ul className="mt-1 grid gap-1.5">
+                            {day.items.filter((item) => item.project).map((item) => (
+                              <UpcomingRow item={item} key={item.id} />
+                            ))}
+                          </ul>
+                        </details>
+                      </li>
+                    ) : null}
                   </ul>
                 </li>
               ))}

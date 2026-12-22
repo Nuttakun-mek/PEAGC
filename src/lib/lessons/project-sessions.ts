@@ -5,11 +5,13 @@ import { HH69_ADMIN_PATH } from "../hh69/types";
 import { addDays } from "./booking";
 
 /** "สมชาย (ชาย)", or the first name alone; number = which class of the course it is for them, "5/10". */
-export type ProjectLearner = { name: string; number: string | null };
+export type ProjectLearner = { /** ticked as not there */ absent?: boolean; name: string; number: string | null };
 
 /** One class of a sign-up project (schema hh69), shown next to the club's own rounds in the lesson calendar. */
 export type ProjectSession = {
   cancelled: boolean;
+  /** the class was held and everyone in it is ticked (came, late or absent) */
+  checked: boolean;
   capacity: number;
   coach: string | null;
   date: string;
@@ -73,13 +75,14 @@ export function toProjectSession(row: ProjectSessionRow, { bypass = false, numbe
   return {
     cancelled: row.status === "cancelled",
     capacity: row.capacity,
+    checked: row.status !== "cancelled" && taken.length > 0 && taken.every((seat) => seat.status !== "booked"),
     coach: row.coach_name,
     date,
     end_time: hh69BangkokClock(row.ends_at),
     href: `${HH69_ADMIN_PATH}/${row.cohort_id}?tab=sessions&week=${mondayOf(date)}${bypass ? "&bypass=admin" : ""}#session-${row.id}`,
     id: row.id,
     learners: taken
-      .map((seat) => ({ name: shortName(Array.isArray(seat.bookings) ? seat.bookings[0] : seat.bookings), number: (seat.id && numberOf?.(seat.id)) || null }))
+      .map((seat) => ({ ...(seat.status === "absent" ? { absent: true } : {}), name: shortName(Array.isArray(seat.bookings) ? seat.bookings[0] : seat.bookings), number: (seat.id && numberOf?.(seat.id)) || null }))
       .filter((learner) => learner.name)
       .sort((a, b) => a.name.localeCompare(b.name, "th")),
     kindLabel: row.kind === "makeup" ? hh69OffScheduleName(row) : "คาบโครงการ",
@@ -94,8 +97,8 @@ export function toProjectSession(row: ProjectSessionRow, { bypass = false, numbe
 /** "รอ 2" while people queue for the class, "" otherwise. */
 export const waitingNote = (session: Pick<ProjectSession, "cancelled" | "waiting">) => (session.cancelled || !session.waiting ? "" : `รอ ${session.waiting}`);
 
-/** "สมชาย (ชาย) 5/10" */
-export const learnerText = (learner: ProjectLearner) => [learner.name, learner.number].filter(Boolean).join(" ");
+/** "สมชาย (ชาย) 5/10", with "ขาด" behind it for one who was not there */
+export const learnerText = (learner: ProjectLearner) => [learner.name, learner.number, learner.absent ? "ขาด" : null].filter(Boolean).join(" ");
 
 /** The group's own number, only while no learner carries one: their numbers may differ. */
 export const groupNumber = (session: Pick<ProjectSession, "learners" | "number">) => (session.learners.some((learner) => learner.number) ? null : session.number);

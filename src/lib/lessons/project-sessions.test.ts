@@ -62,6 +62,17 @@ describe("project sessions in the lesson calendar", () => {
     expect([isFullClass(full), isFullClass({ ...full, taken: 1 }), isFullClass({ ...full, cancelled: true })]).toEqual([true, false, false]);
   });
 
+  it("is checked once every learner still in it is ticked, and says who was absent", () => {
+    const seat = (first_name: string, status: string) => ({ bookings: { first_name, nickname: null }, status });
+    const checked = (seats: ReturnType<typeof seat>[], status = "scheduled") => toProjectSession({ ...row, seats, status }).checked;
+    expect(checked([seat("กมล", "attended"), seat("วิภา", "late"), seat("ดวง", "cancelled")])).toBe(true);
+    expect(checked([seat("กมล", "attended"), seat("วิภา", "booked")])).toBe(false);
+    expect(checked([seat("ดวง", "cancelled")])).toBe(false);
+    expect(checked([])).toBe(false);
+    expect(checked([seat("กมล", "attended")], "cancelled")).toBe(false);
+    expect(toProjectSession({ ...row, seats: [seat("กมล", "attended"), seat("วิภา", "absent")] }).learners.map(learnerText)).toEqual(["กมล", "วิภา ขาด"]);
+  });
+
   it("notes the class number, then places left and people waiting", () => {
     const cohorts = { session_count: 10, title: "กอล์ฟคนละครึ่ง รุ่น 1" };
     const note = (patch: object) => projectNote(toProjectSession({ ...row, cohorts, session_index: 5, ...patch }));

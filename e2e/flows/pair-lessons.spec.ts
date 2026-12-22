@@ -154,8 +154,15 @@ test("the instructor checks learners in from the coach portal", async ({ page })
   // The page keeps ?status= after a save, so wait for the database rather than the URL.
   await rowOf("เอหนึ่ง").getByRole("button", { name: /^มา:/ }).click();
   await expect.poll(() => statusOf(ids.a1)).toBe("attended");
+  // The class changes colour in the calendar only when everyone in it is ticked.
+  const entry = calendar.locator(`a[href*="class=${first.id}"]:visible`);
+  const checkedColour = /(^|\s)bg-success(\s|$)/;
+  await expect(rowOf("เอหนึ่ง").getByRole("button", { name: /^มา:/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(entry).not.toHaveClass(checkedColour);
   await rowOf("เอสอง").getByRole("button", { name: /^ขาด:/ }).click();
   await expect.poll(() => statusOf(ids.a2)).toBe("absent");
+  await expect(entry).toHaveClass(checkedColour);
+  await expect(entry).toContainText("ขาด");
 
   const marks = await query<{ booking_id: string; status: string }>(
     "select st.booking_id, st.status from hh69.seats st join hh69.sessions s on s.id = st.session_id where s.round_id = $1 and s.session_index = 1 order by st.booking_id",
@@ -292,11 +299,8 @@ test("a member who teaches is confirmed as an instructor on the same login", asy
   await form.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
   await expect(page.getByText("บันทึกการแก้ไขแล้ว")).toBeVisible();
   expect(await number()).toBe("PEAGC-TP/GI-25");
-  // No code: back to an ordinary number.
-  const edit = page.locator("form").filter({ has: page.locator('select[name="coachTypeId"]') });
-  await edit.locator('select[name="coachTypeId"]').selectOption("");
-  await edit.getByRole("button", { name: "บันทึกการแก้ไข" }).click();
-  await expect.poll(number).toMatch(/^PEAGC-\d{4}$/);
+  // An instructor always has a number: there is no "none" to choose.
+  await expect(page.locator('select[name="coachTypeId"] option[value=""]')).toHaveCount(0);
 
   // Same login, now with the coach portal.
   const proPage = await browser.newPage();

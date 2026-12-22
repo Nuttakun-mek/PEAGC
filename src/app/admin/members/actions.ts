@@ -404,7 +404,9 @@ export async function updateMember(formData: FormData) {
   if (typeCrosses && wantedType) {
     const problem = await setMemberType(supabase, { clubId, formData, memberId, typeId: wantedType, userId });
     if (problem) redirectMembers("type-failed", memberId, undefined, { ref: problem });
-    redirectMembers("updated", memberId);
+    // The number changed with the type: say which one it is now.
+    const { data: now } = await supabase.from("members").select("member_code").eq("club_id", clubId).eq("id", memberId).maybeSingle();
+    redirectMembers("updated", memberId, undefined, now?.member_code ? { ref: String(now.member_code) } : undefined);
   }
 
   // An instructor's number is their instructor code: saved on the instructor, the database then

@@ -110,8 +110,16 @@ export async function addLessonCoachNote(formData: FormData) {
 
 // ---------- leave / swap requests (lesson_coach_requests, migration 20261126090000) ----------
 
-/** Where a request form sends the coach back: the round, or the request list on /coach. */
+/** /coach with its calendar and open class, as a form names it. Null for anything else. */
+function coachPage(formData: FormData) {
+  const returnTo = getString(formData, "returnTo");
+  return /^\/coach(\?[\w=&-]*)?$/.test(returnTo) ? returnTo : null;
+}
+
+/** Where a request form sends the coach back: the round, the open project class, or the request list on /coach. */
 function requestUrl(formData: FormData, query: string) {
+  const page = getString(formData, "from") === "class" ? coachPage(formData) : null;
+  if (page) return `${page}${page.includes("?") ? "&" : "?"}${query}`;
   const slotId = getString(formData, "slotId");
   if (getString(formData, "from") === "list" || !UUID.test(slotId)) return `/coach?${query}#requests`;
   return `/coach/slots/${slotId}?${query}#coach-request`;
@@ -120,23 +128,23 @@ function requestUrl(formData: FormData, query: string) {
 /** "ขอลา" (reason required) or "ขอให้ผู้สอนคนอื่นสอนแทน" (other coach required); staff approve later. */
 export async function requestCoachChange(formData: FormData) {
   const slotId = getString(formData, "slotId");
+  const sessionId = getString(formData, "sessionId");
   const kind = getString(formData, "kind");
   const targetCoachId = getString(formData, "targetCoachId");
   const reason = getString(formData, "reason");
 
-  if (!UUID.test(slotId)) redirect("/coach?error=failed");
+  if (!UUID.test(sessionId || slotId)) redirect("/coach?error=failed");
   if (kind !== "leave" && kind !== "swap") redirect(requestUrl(formData, "error=INVALID_KIND"));
   if (kind === "swap" && !UUID.test(targetCoachId)) redirect(requestUrl(formData, "error=COACH_REQUIRED"));
   if (kind === "leave" && !reason) redirect(requestUrl(formData, "error=NOTE_REQUIRED"));
   if (reason.length > 500) redirect(requestUrl(formData, "error=TEXT_TOO_LONG"));
 
   const supabase = await requireSignedIn(formData);
-  const { error } = await supabase.rpc("request_lesson_coach_change", {
-    p_kind: kind,
-    p_reason: reason || null,
-    p_slot_id: slotId,
-    p_target_coach_id: kind === "swap" ? targetCoachId : null,
-  });
+  const request = { p_kind: kind, p_reason: reason || null, p_target_coach_id: kind === "swap" ? targetCoachId : null };
+  // A project class (schema hh69) or one of the club's own rounds.
+  const { error } = sessionId
+    ? await supabase.rpc("request_class_coach_change", { ...request, p_session_id: sessionId })
+    : await supabase.rpc("request_lesson_coach_change", { ...request, p_slot_id: slotId });
 
   if (error) {
     redirect(requestUrl(formData, errorQuery(error)));
@@ -167,14 +175,24 @@ export async function hh69CoachMarkAttendance(formData: FormData) {
   const coach = getString(formData, "coach");
   // From "วันนี้ใครเรียน" the form names its day; from the calendar's class panel it names the page to return to.
   const day = getString(formData, "day");
-  const returnTo = getString(formData, "returnTo");
-  const page = /^\/coach(\?[\w=&-]*)?$/.test(returnTo)
-    ? returnTo
-    : `/coach?${new URLSearchParams({ ...(UUID.test(coach) ? { coach } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(day) ? { day } : {}) }).toString()}#all-classes`;
+  const page =
+    coachPage(formData) ??
+    `/coach?${new URLSearchParams({ ...(UUID.test(coach) ? { coach } : {}), ...(/^\d{4}-\d{2}-\d{2}$/.test(day) ? { day } : {}) }).toString()}#all-classes`;
   const back = (status: string) => withStatus(page, `hh69-${status}`);
   if (!UUID.test(seatId) || !["attended", "late", "absent"].includes(mark)) redirect(back("invalid"));
   await requireSignedIn(formData);
   const { data, error } = await (await hh69Session()).rpc("mark_attendance", { new_status: mark, target_seat: seatId });
   if (error) logDbError("hh69.mark_attendance (coach)", error);
+  redirect(back(error ? "failed" : String(data)));
+}
+
+/** What the learner worked on in one class; an empty text removes it. hh69.save_class_note checks the caller and the time. */
+export async function hh69SaveClassNote(formData: FormData) {
+  const seatId = getString(formData, "seatId");
+  const back = (status: string) => withStatus(coachPage(formData) ?? "/coach", `hh69-${status}`);
+  if (!UUID.test(seatId)) redirect(back("invalid"));
+  await requireSignedIn(formData);
+  const { data, error } = await (await hh69Session()).rpc("save_class_note", { body: getString(formData, "note"), show_learner: formData.get("shown") === "on", target_seat: seatId });
+  if (error) logDbError("hh69.save_class_note", error);
   redirect(back(error ? "failed" : String(data)));
 }

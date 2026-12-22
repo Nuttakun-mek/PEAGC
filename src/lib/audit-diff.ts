@@ -93,6 +93,7 @@ export const auditActionLabels: Record<string, string> = {
   "lesson_slot.created": "เพิ่มรอบเรียน",
   "lesson_slot.updated": "แก้ไขรอบเรียน",
   "lesson_slot.coach_assigned": "กำหนดผู้สอนให้รอบเรียน",
+  "project_class.coach_assigned": "เลือกผู้สอนของคาบโครงการ",
   "lesson_coach_request.created": "ผู้สอนขอลา/สลับรอบ",
   "lesson_coach_request.cancelled": "ผู้สอนยกเลิกคำขอ",
   "lesson_coach_request.approved": "อนุมัติคำขอของผู้สอน",

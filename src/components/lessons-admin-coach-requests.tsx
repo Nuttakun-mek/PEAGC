@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle, Check, ChevronDown, X } from "lucide-react";
 
+import { hh69SetClassCoach } from "@/app/admin/enroll/session-actions";
 import { assignLessonSlotCoach, decideCoachRequest } from "@/app/admin/lessons/coach-request-actions";
 import { formatTimeRange } from "@/components/lesson-slot-table";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -80,7 +81,11 @@ export function CoachRequestDecisionForm({
           <input className={fieldInputClass("sm")} disabled={disabled} id={`${fieldId}-note`} maxLength={500} name="note" placeholder="ไม่บังคับ" />
         </div>
       </div>
-      {learners ? <p className="text-sm text-ink-muted">ผู้เรียน {learners} คนจะได้รับแจ้งเตือนในแอปเมื่อเปลี่ยนผู้สอน</p> : null}
+      {learners ? (
+        <p className="text-sm text-ink-muted">
+          {row.session_id ? `ผู้เรียน ${learners} คน เมื่อเปลี่ยนผู้สอน คนที่เป็นสมาชิกได้รับแจ้งในแอป คนที่ยังไม่สมัครต้องโทรบอก` : `ผู้เรียน ${learners} คนจะได้รับแจ้งเตือนในแอปเมื่อเปลี่ยนผู้สอน`}
+        </p>
+      ) : null}
       <div className="flex flex-wrap gap-2">
         <button className={buttonClass("primary", "sm")} disabled={disabled} name="decision" type="submit" value="approve">
           <Check className="size-4" aria-hidden="true" />
@@ -100,8 +105,8 @@ export function AssignCoachForm({ coaches, disabled, returnTo, row }: { coaches:
   const options = coaches.filter((coach) => coach.status === "active" && coach.id !== row.coach_id);
   const AssignIcon = appIcons.coach;
   return (
-    <form action={assignLessonSlotCoach} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-      <input name="slotId" type="hidden" value={row.slot_id} />
+    <form action={row.session_id ? hh69SetClassCoach : assignLessonSlotCoach} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <input name={row.session_id ? "sessionId" : "slotId"} type="hidden" value={row.slot_id} />
       <input name="returnTo" type="hidden" value={returnTo} />
       <div className="min-w-0 flex-1">
         <label className={fieldLabel} htmlFor={`assign-${row.id}`}>
@@ -160,7 +165,8 @@ export function LessonsAdminCoachRequests({
   coaches: readonly Coach[];
   queue: CoachQueue;
   returnTo: string;
-  slotHref: (slotId: string, date: string) => string;
+  /** the round or project class of a request, opened in the calendar */
+  slotHref: (row: CoachRequestRow, date: string) => string;
 }) {
   if (!queue.pending.length && !queue.needsCoach.length) return null;
   const names = coachNames(coaches);
@@ -192,8 +198,8 @@ export function LessonsAdminCoachRequests({
             </p>
             <AssignCoachForm coaches={coaches} disabled={bypass} returnTo={returnTo} row={row} />
             {row.slot ? (
-              <Link className="w-fit text-sm font-semibold text-brand-600 underline-offset-4 hover:underline" href={slotHref(row.slot_id, row.slot.lesson_date)} scroll={false}>
-                เปิดรอบนี้ (ยกเลิกรอบได้ที่นี่)
+              <Link className="w-fit text-sm font-semibold text-brand-600 underline-offset-4 hover:underline" href={slotHref(row, row.slot.lesson_date)} scroll={false}>
+                {row.session_id ? "เปิดคาบนี้" : "เปิดรอบนี้ (ยกเลิกรอบได้ที่นี่)"}
               </Link>
             ) : null}
             </RequestItem>
@@ -209,7 +215,7 @@ export function LessonsAdminCoachRequests({
             </div>
             <CoachRequestDecisionForm coaches={coaches} disabled={bypass} returnTo={returnTo} row={row} />
             {row.slot ? (
-              <Link className="w-fit text-sm font-semibold text-brand-600 underline-offset-4 hover:underline" href={slotHref(row.slot_id, row.slot.lesson_date)} scroll={false}>
+              <Link className="w-fit text-sm font-semibold text-brand-600 underline-offset-4 hover:underline" href={slotHref(row, row.slot.lesson_date)} scroll={false}>
                 ดูรายชื่อผู้เรียนรอบนี้
               </Link>
             ) : null}
@@ -244,7 +250,9 @@ export function CoachRequestPanelNotice({
           รอบนี้ยังไม่มีผู้สอน: {names.get(row.coach_id) ?? "ผู้สอนเดิม"} ลา{row.reason ? ` (${row.reason})` : ""}
         </p>
         <AssignCoachForm coaches={coaches} disabled={bypass} returnTo={returnTo} row={row} />
-        <p className="text-sm text-ink-muted">หาผู้สอนไม่ได้ ใช้ปุ่ม &quot;ยกเลิกรอบ&quot; ด้านบน ผู้จองได้คืนเครดิตและได้รับแจ้งเตือน</p>
+        <p className="text-sm text-ink-muted">
+          {row.session_id ? "หาผู้สอนไม่ได้ ยกเลิกคาบได้ในหน้าโครงการ (ลิงก์ด้านล่าง)" : 'หาผู้สอนไม่ได้ ใช้ปุ่ม "ยกเลิกรอบ" ด้านบน'} ผู้เรียนได้สิทธิ์คืนและได้รับแจ้งเตือน
+        </p>
       </div>
     );
   }

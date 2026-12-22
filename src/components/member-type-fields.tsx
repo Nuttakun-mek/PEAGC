@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { LessonsCoachCodeFields } from "@/components/lessons-coach-code-fields";
 import { fieldHint, fieldInput, fieldLabel } from "@/components/ui/styles";
-import type { CoachCodeBook, SavedCode } from "@/lib/lessons/coach-code";
+import { type CoachCodeBook, type SavedCode, coachCode, nextCodeNo } from "@/lib/lessons/coach-code";
 import { type MemberType, NO_REPLACEMENT, generalType, instructorType } from "@/lib/membership/member-type";
 
 /** The two types on the approval card, each with the number the member will get. */
@@ -90,6 +90,9 @@ export function MemberTypeFields({
 }) {
   const [value, setValue] = useState(currentId);
   const selectRef = useRef<HTMLSelectElement>(null);
+  const onlyType = codeBook?.types.length === 1 ? codeBook.types[0] : null;
+  const nextNo = codeBook && onlyType ? nextCodeNo(codeBook.rows, onlyType.id) : null;
+  const nextCode = codeBook && onlyType && nextNo ? coachCode(codeBook.prefix, onlyType.code, nextNo) : null;
   const teaches = Boolean(types.find((type) => type.id === currentId)?.is_instructor);
   const chosen = Boolean(types.find((type) => type.id === value)?.is_instructor);
 
@@ -122,12 +125,12 @@ export function MemberTypeFields({
 
       {chosen && !teaches ? (
         <p aria-live="polite" className="text-sm text-ink">
-          บันทึกแล้วระบบจะเปิดหน้าผู้สอนให้บัญชีนี้ และเปลี่ยนเลขสมาชิกเป็นเลขผู้สอน (PEAGC-TP/GI)
+          บันทึกแล้วระบบจะเปิดหน้าผู้สอนให้บัญชีนี้ และเปลี่ยนเลขสมาชิกเป็นเลขผู้สอน{nextCode ? ` ${nextCode} (คนที่เคยเป็นผู้สอนได้เลขเดิม)` : ""}
         </p>
       ) : null}
 
       {chosen && teaches && instructor && codeBook ? (
-        <LessonsCoachCodeFields book={codeBook} coachId={instructor.coachId} disabled={disabled} key={`${instructor.saved.typeId}:${instructor.saved.no}`} saved={instructor.saved} />
+        <LessonsCoachCodeFields book={codeBook} coachId={instructor.coachId} disabled={disabled} key={`${instructor.saved.typeId}:${instructor.saved.no}`} required saved={instructor.saved} />
       ) : null}
 
       {!chosen && teaches ? (

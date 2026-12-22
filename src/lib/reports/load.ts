@@ -1,5 +1,7 @@
 import "server-only";
 
+import { projectReportRows } from "@/lib/hh69/project-figures";
+import { loadProjectFigures } from "@/lib/hh69/project-figures-load";
 import { classifyDbError, collectLoadErrors } from "@/lib/supabase/errors";
 import { fetchAllRows } from "@/lib/supabase/fetch-all";
 import type { createClient } from "@/lib/supabase/server";
@@ -98,7 +100,7 @@ async function loadRevenue(supabase: Client, clubId: string, period: { from: str
  * platform migration's `club_staff_names`; when that is missing the typed coach name is used.
  */
 /** lesson_slots.coach_id → lesson_coaches (track 1, 20261123093000_lessons_v2.sql). */
-async function loadCoachNames(supabase: Client, clubId: string, slots: SlotJoin[]): Promise<Record<string, string>> {
+async function loadCoachNames(supabase: Client, clubId: string, slots: { coach_id?: string | null }[]): Promise<Record<string, string>> {
   const ids = [...new Set(slots.map((slot) => slot.coach_id).filter((id): id is string => Boolean(id)))];
   if (!ids.length) return {};
   const { data, error } = await supabase.from("lesson_coaches").select("id, full_name, nickname").eq("club_id", clubId).in("id", ids);
@@ -120,7 +122,7 @@ export async function loadReportData(
   // Row lists page through fetchAllRows: one request returns at most 1,000 rows (Supabase's
   // default Max rows), and a year of bookings or payments can pass that and skew the totals.
   const noRows = { data: [], error: null };
-  const [payments, revenue, slots, bookings, events, registrations, activeMembers, pendingMembers, newMembers] = await Promise.all([
+  const [payments, revenue, slots, bookings, events, registrations, activeMembers, pendingMembers, newMembers, projects] = await Promise.all([
     paymentAccess
       ? fetchAllRows((from, to) =>
           supabase
@@ -176,6 +178,7 @@ export async function loadReportData(
       .is("archived_at", null)
       .gte("created_at", dayStart(period.from))
       .lte("created_at", dayEnd(period.to)),
+    loadProjectFigures(supabase, clubId, dayStart(period.from), dayEnd(period.to)),
   ]);
 
   const loadError = collectLoadErrors("admin.reports", [
@@ -183,6 +186,7 @@ export async function loadReportData(
     { error: revenue.error, label: "รายรับรายเดือน" },
     { error: slots.error, label: "รอบเรียน" },
     { error: bookings.error, label: "การจองเรียน" },
+    { error: projects.error, label: "คาบโครงการ" },
     { error: events.error, label: "กิจกรรม" },
     { error: registrations.error, label: "ผู้สมัครกิจกรรม" },
     { error: activeMembers.error ?? pendingMembers.error ?? newMembers.error, label: "จำนวนสมาชิก" },
@@ -190,12 +194,14 @@ export async function loadReportData(
 
   type PaymentJoin = { amount: number; event_registrations: { event_id: string; events: { name: string } | null } | null; slip_file_id: string | null; status: string };
   const slotRows = (slots.data ?? []) as SlotJoin[];
-  const coachNames = await loadCoachNames(supabase, clubId, slotRows);
+  // Classes of the lesson projects count next to the club's own rounds.
+  const project = projectReportRows(projects.data);
+  const coachNames = await loadCoachNames(supabase, clubId, [...slotRows, ...project.coachSlots]);
 
   return {
-    bookings: (bookings.data ?? []) as LessonBookingRow[],
+    bookings: [...((bookings.data ?? []) as LessonBookingRow[]), ...project.bookings],
     coachNames,
-    coachSlots: slotRows.map<CoachSlotRow>((row) => ({
+    coachSlots: [...slotRows.map<CoachSlotRow>((row) => ({
       coach_id: row.coach_id ?? null,
       coach_name: row.coach_name,
       end_time: row.end_time,
@@ -203,7 +209,7 @@ export async function loadReportData(
       program_coach_name: row.lesson_programs?.coach_name ?? null,
       start_time: row.start_time,
       status: row.status,
-    })),
+    })), ...project.coachSlots],
     events: (events.data ?? []) as EventRow[],
     loadError,
     members: { active: activeMembers.count ?? 0, new: newMembers.count ?? 0, pending: pendingMembers.count ?? 0 },
@@ -217,14 +223,14 @@ export async function loadReportData(
     })),
     registrations: (registrations.data ?? []) as RegistrationRow[],
     revenue: (revenue.data ?? []) as RevenuePaymentRow[],
-    slots: slotRows.map<LessonSlotRow>((row) => ({
+    slots: [...slotRows.map<LessonSlotRow>((row) => ({
       capacity: row.capacity,
       id: row.id,
       lesson_date: row.lesson_date,
       program_id: row.program_id,
       program_name: row.lesson_programs?.name ?? "คอร์ส",
       status: row.status,
-    })),
+    })), ...project.slots],
   };
 }
 

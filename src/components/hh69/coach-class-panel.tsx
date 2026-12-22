@@ -1,23 +1,48 @@
-import { Phone, X } from "lucide-react";
+import { ChevronDown, Phone, UserRoundX, X } from "lucide-react";
 import Link from "next/link";
 
 import { hh69CoachMarkAttendance } from "@/app/coach/actions";
+import { Hh69ClassNoteForm, Hh69ClassNoteText } from "@/components/hh69/class-note";
+import { CoachRequestForm, CoachRequestItem } from "@/components/lessons-coach-requests";
 import { SubmitButton } from "@/components/submit-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass } from "@/components/ui/styles";
 import { formatPhone, formatThaiDateLong, phoneHref } from "@/lib/display";
 import { hh69ApplicantName, hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
 import { lessonNumber } from "@/lib/hh69/class-learners";
+import type { ClassNote } from "@/lib/hh69/class-notes";
 import type { CoachClass } from "@/lib/hh69/coach-calendar";
 import { hh69CanMarkAttendance, hh69CheckinText, hh69OffScheduleName, hh69SeatLabels } from "@/lib/hh69/session-plan";
+import type { CoachRequestRow } from "@/lib/lessons/coach-requests";
 
 const marks = ["attended", "late", "absent"] as const;
 
 /**
  * A class opened from the instructor's calendar: who is in it, how to reach them, and มา / สาย / ขาด
- * once check-in is open. Nothing about the learners can be changed here.
+ * once check-in is open, a note for each of them, and before the class the request for leave or a
+ * stand-in. Who is in the class cannot be changed here.
  */
-export function Hh69CoachClassPanel({ checkinMinutes, closeHref, disabled, item, nowMs, returnTo }: { checkinMinutes: number; closeHref: string; disabled: boolean; item: CoachClass; nowMs: number; returnTo: string }) {
+export function Hh69CoachClassPanel({
+  ask,
+  checkinMinutes,
+  closeHref,
+  disabled,
+  item,
+  notes,
+  nowMs,
+  returnTo,
+}: {
+  /** null: someone else's schedule, or requests are not available */
+  ask: { coaches: { full_name: string; id: string; nickname: string | null }[]; names: ReadonlyMap<string, string>; pending: CoachRequestRow | undefined } | null;
+  checkinMinutes: number;
+  closeHref: string;
+  disabled: boolean;
+  item: CoachClass;
+  notes: ReadonlyMap<string, ClassNote>;
+  nowMs: number;
+  returnTo: string;
+}) {
+  const ahead = Date.parse(item.starts_at) > nowMs;
   const canMark = !disabled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs), checkinMinutes);
   const free = Math.max(0, item.capacity - item.learners.length);
   return (
@@ -82,12 +107,34 @@ export function Hh69CoachClassPanel({ checkinMinutes, closeHref, disabled, item,
                 ) : learner.seat_status !== "booked" ? (
                   <p className="mt-1 text-sm font-medium text-ink">{hh69SeatLabels[learner.seat_status]}</p>
                 ) : null}
+                <Hh69ClassNoteText note={notes.get(learner.seat_id)} />
+                {canMark ? <Hh69ClassNoteForm disabled={disabled} learner={name} note={notes.get(learner.seat_id)} returnTo={returnTo} seatId={learner.seat_id} /> : null}
               </li>
             );
           })}
           {free ? <li className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-ink-muted">ว่าง {free} ที่</li> : null}
         </ul>
       </section>
+      {ask && ahead ? (
+        <section aria-label="ขอลา / ให้คนอื่นสอนแทน" className="px-5 pb-6" id="class-request">
+          {ask.pending ? (
+            <div className="rounded-xl border border-warning/30 bg-warning-bg p-4">
+              <CoachRequestItem demo={disabled} from="class" names={ask.names} returnTo={returnTo} row={ask.pending} showSlot={false} />
+            </div>
+          ) : (
+            <details className="group/ask rounded-xl border border-line bg-white">
+              <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 text-base font-semibold text-brand-600 [&::-webkit-details-marker]:hidden">
+                <UserRoundX aria-hidden="true" className="size-5" />
+                สอนคาบนี้ไม่ได้ ขอลา / ให้คนอื่นสอนแทน
+                <ChevronDown aria-hidden="true" className="ml-auto size-5 shrink-0 transition group-open/ask:rotate-180" />
+              </summary>
+              <div className="px-4 pb-4 pt-1">
+                <CoachRequestForm coaches={ask.coaches} demo={disabled} projectClass={{ returnTo }} slotId={item.session_id} />
+              </div>
+            </details>
+          )}
+        </section>
+      ) : null}
     </>
   );
 }

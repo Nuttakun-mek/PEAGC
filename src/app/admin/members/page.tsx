@@ -1002,6 +1002,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   let statusMessage = baseMessage;
   if (baseMessage && params.status === "employee-code-taken" && params.ref) statusMessage = `${baseMessage} · ใช้อยู่โดย ${params.ref}`;
   if (params.status === "coach-code-failed" && params.ref) statusMessage = `${baseMessage}: ${coachCodeProblem(params.ref)}`;
+  if (params.status === "updated" && params.ref) statusMessage = `${baseMessage} · เลขสมาชิกใหม่ ${params.ref}`;
   if (params.status === "type-failed" && params.ref) statusMessage = `${baseMessage}: ${memberTypeProblem(params.ref)}`;
   if (params.status === "approved-type-failed") statusMessage = `อนุมัติ${reviewedName ? ` ${reviewedName} ` : ""}แล้ว แต่ยังไม่ได้เปลี่ยนประเภทสมาชิก: ${memberTypeProblem(params.ref ?? "")}`;
   if (params.status === "approved") {

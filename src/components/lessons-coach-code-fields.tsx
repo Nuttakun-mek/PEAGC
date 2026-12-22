@@ -9,7 +9,7 @@ import { COACH_CODE_NO_MAX, type CoachCodeBook, type SavedCode, coachCodeHint } 
  * Type and number of an instructor's code, inside the instructor form. Render it with a `key` of
  * the saved code, so the fields follow a save.
  */
-export function LessonsCoachCodeFields({ book, coachId, disabled, saved }: { book: CoachCodeBook; coachId?: string; disabled: boolean; saved: SavedCode }) {
+export function LessonsCoachCodeFields({ book, coachId, disabled, required = false, saved }: { book: CoachCodeBook; coachId?: string; disabled: boolean; /** an instructor with a login always has a number */ required?: boolean; saved: SavedCode }) {
   const hintId = useId();
   const numberRef = useRef<HTMLInputElement>(null);
   const savedType = saved.typeId ?? "";
@@ -44,7 +44,7 @@ export function LessonsCoachCodeFields({ book, coachId, disabled, saved }: { boo
         <label className="block min-w-0">
           <span className={fieldLabel}>ประเภทผู้สอน</span>
           <select className={fieldInput} defaultValue={savedType} disabled={disabled} name="coachTypeId" onChange={(event) => pickType(event.target.value)}>
-            <option value="">ยังไม่กำหนด</option>
+            {required && savedType ? null : <option value="">ยังไม่กำหนด</option>}
             {book.types.map((type) => (
               <option key={type.id} value={type.id}>
                 {type.code} · {type.name}

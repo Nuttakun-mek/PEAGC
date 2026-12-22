@@ -324,7 +324,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
         <section aria-labelledby="report-lessons-title" className={`${card} mt-6`}>
           <h2 className="flex items-center gap-2 text-h3 font-semibold text-ink" id="report-lessons-title">
             <appIcons.lessons className="size-5 text-brand-600" aria-hidden="true" />
-            คอร์สเรียน
+            คอร์สเรียนและโครงการ
           </h2>
           {lessons.length ? (
             <>
@@ -355,7 +355,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
                   <caption className="sr-only">ที่นั่งและการเข้าเรียนแยกตามคอร์ส</caption>
                   <thead className="border-b border-line">
                     <tr>
-                      <th className={th} scope="col">คอร์ส</th>
+                      <th className={th} scope="col">คอร์ส / โครงการ</th>
                       <th className={thNum} scope="col">รอบ</th>
                       <th className={thNum} scope="col">ที่นั่ง</th>
                       <th className={thNum} scope="col">จอง</th>

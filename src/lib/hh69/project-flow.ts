@@ -49,6 +49,8 @@ export type MyProjectLessonRow = {
   kind: string | null;
   location: string | null;
   makeup_granted?: boolean | null;
+  /** what the instructor wrote for the learner (from migration 20261222190000) */
+  note?: string | null;
   project: string;
   seat_id: string | null;
   seat_status: string | null;
@@ -58,7 +60,7 @@ export type MyProjectLessonRow = {
   starts_at: string | null;
 };
 
-export type MyProjectLesson = { coach: string | null; endsAt: string; /** on top of the course */ extra: boolean; id: string; index: number | null; location: string | null; makeup: boolean; /** absent, and staff gave a make-up for it */ makeupGranted: boolean; /** which class of the course it is for them, as staff see it (hh69.class_learners) */ number: number | null; startsAt: string; status: string };
+export type MyProjectLesson = { coach: string | null; endsAt: string; /** on top of the course */ extra: boolean; id: string; index: number | null; location: string | null; makeup: boolean; /** absent, and staff gave a make-up for it */ makeupGranted: boolean; /** from the instructor */ note: string | null; /** which class of the course it is for them, as staff see it (hh69.class_learners) */ number: number | null; startsAt: string; status: string };
 
 export type MyProject = {
   absent: number;
@@ -92,6 +94,7 @@ export function myProjects(rows: readonly MyProjectLessonRow[], nowMs: number): 
       location: row.location,
       makeup: row.kind === "makeup",
       makeupGranted: Boolean(row.makeup_granted),
+      note: row.note?.trim() || null,
       number: null,
       startsAt: row.starts_at,
       status: row.seat_status ?? "booked",

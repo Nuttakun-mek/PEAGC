@@ -40,7 +40,7 @@ const sessionMessages: Record<string, string> = {
   "makeup-created": "เปิดคาบสำรองแล้ว",
   "makeup-invalid": "กรุณาระบุวัน เวลาเริ่ม เวลาจบ และจำนวนที่นั่ง (1-20) ให้ถูกต้อง",
   "pick-learner": "กรุณาเลือกผู้เรียน",
-  "session-cancelled": "ยกเลิกคาบแล้ว ผู้เรียนในคาบได้สิทธิ์คืน",
+  "session-cancelled": "ยกเลิกคาบแล้ว ผู้เรียนได้สิทธิ์คืน คนที่เป็นสมาชิกได้รับแจ้งในแอป คนที่ยังไม่สมัครต้องโทรบอก",
   "sessions-failed": "ทำรายการไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
 };
 const successResults = new Set(["booked", "cancelled", "coach-set", "makeup-created", "makeup-granted", "makeup-withdrawn", "marked", "session-cancelled", "sessions-generated"]);

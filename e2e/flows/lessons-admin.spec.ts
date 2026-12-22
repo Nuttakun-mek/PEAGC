@@ -67,7 +67,7 @@ test("each tab offers its own add button; courses and packages are separate tabs
   await page.goto("/admin/lessons?tab=coaches");
   // Instructors come from the member list only.
   await expect(page.getByRole("button", { name: "เพิ่มผู้สอน" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "เลือกจากรายชื่อสมาชิก" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "ไปที่รายชื่อสมาชิก" })).toBeVisible();
   await expect(page.getByRole("button", { name: "เพิ่มสถานที่" })).toBeVisible();
 });
 

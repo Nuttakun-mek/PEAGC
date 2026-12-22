@@ -64,7 +64,7 @@ function CoachForm({ code, codeBook, coach, disabled }: { code?: CoachCodeRow; c
           </label>
         )}
       </div>
-      {codeBook ? (
+      {codeBook && !coach.member_id ? (
         <LessonsCoachCodeFields
           book={codeBook}
           coachId={coach.id}
@@ -158,11 +158,11 @@ export function LessonsAdminCoaches(props: CoachesProps) {
           </div>
           <Link className={`${buttonClass("secondary")} w-fit shrink-0`} href={`/admin/members${props.bypass ? "?bypass=admin" : ""}`}>
             <CoachIcon className="size-4" aria-hidden="true" />
-            เลือกจากรายชื่อสมาชิก
+            ไปที่รายชื่อสมาชิก
           </Link>
         </div>
         <p className="border-b border-line px-5 py-3 text-sm text-ink-muted">
-          เพิ่มหรือนำผู้สอนออกที่ รายชื่อสมาชิก &gt; แก้ไข &gt; ประเภทสมาชิก ชื่อและเบอร์โทรใช้ข้อมูลเดียวกับสมาชิก
+          เพิ่มหรือนำผู้สอนออก และแก้เลขผู้สอน ที่ รายชื่อสมาชิก &gt; แก้ไข &gt; ประเภทสมาชิก หน้านี้แก้ได้เฉพาะชื่อที่ใช้สอน สถานะ และประวัติย่อ
         </p>
         {props.coaches.length ? (
           <div className="divide-y divide-line">
@@ -217,7 +217,7 @@ export function LessonsAdminCoaches(props: CoachesProps) {
                     </div>
                     {coach.member_id ? (
                       <div className="flex flex-wrap items-center gap-3 rounded-lg border border-line bg-white p-4 text-sm text-ink-muted">
-                        <p className="min-w-0 flex-1">ชื่อ เบอร์โทร และการเลิกเป็นผู้สอน แก้ที่ข้อมูลสมาชิก</p>
+                        <p className="min-w-0 flex-1">ชื่อ เบอร์โทร เลขผู้สอน และการเลิกเป็นผู้สอน แก้ที่ข้อมูลสมาชิก</p>
                         <Link className={buttonClass("secondary", "sm")} href={`/admin/members?member=${coach.member_id}#member-${coach.member_id}`}>
                           เปิดข้อมูลสมาชิก
                         </Link>

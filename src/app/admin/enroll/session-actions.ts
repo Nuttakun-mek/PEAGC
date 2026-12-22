@@ -78,6 +78,18 @@ export async function hh69MarkDay(formData: FormData) {
   backToLessons(formData, error ? "failed" : String(data));
 }
 
+/** Another instructor for one class, from the calendar's class panel or the request queue. */
+export async function hh69SetClassCoach(formData: FormData) {
+  const sessionId = getString(formData, "sessionId");
+  const coachId = getString(formData, "coachId");
+  if (!isHh69Id(sessionId)) backToLessons(formData, "not-found");
+  if (!isHh69Id(coachId)) backToLessons(formData, "coach-not-found");
+  const db = await staffDb();
+  const { data, error } = await db.rpc("set_session_coach", { target_coach: coachId, target_session: sessionId });
+  if (error) logDbError("hh69.set_session_coach", error);
+  backToLessons(formData, error ? "failed" : String(data));
+}
+
 /** Make-up credit for an absence (give=1), or taking it back. */
 export async function hh69GrantMakeup(formData: FormData) {
   const cohortId = getString(formData, "cohortId");

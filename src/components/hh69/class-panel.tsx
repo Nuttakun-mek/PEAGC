@@ -1,14 +1,17 @@
 import { ChevronRight, Phone, X } from "lucide-react";
 import Link from "next/link";
+import type { ReactNode } from "react";
 
-import { hh69GrantMakeup, hh69MarkDay } from "@/app/admin/enroll/session-actions";
+import { hh69GrantMakeup, hh69MarkDay, hh69SetClassCoach } from "@/app/admin/enroll/session-actions";
 import { Hh69WaitPeople } from "@/components/hh69/admin-waits";
+import { Hh69ClassNoteText } from "@/components/hh69/class-note";
 import { SubmitButton } from "@/components/submit-button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { buttonClass } from "@/components/ui/styles";
+import { buttonClass, fieldInputClass } from "@/components/ui/styles";
 import { formatPhone, formatThaiDateLong, phoneHref } from "@/lib/display";
 import { hh69ApplicantName, hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
 import { type ClassLearner, lessonNumber } from "@/lib/hh69/class-learners";
+import type { ClassNote } from "@/lib/hh69/class-notes";
 import { type Hh69ApplicantMember, hh69MemberState } from "@/lib/hh69/project-flow";
 import { HH69_CHECKIN_MINUTES, hh69CanMarkAttendance, hh69CheckinText, hh69LiveSeats, hh69OffScheduleName } from "@/lib/hh69/session-plan";
 import type { Hh69ClassDetail } from "@/lib/hh69/sessions";
@@ -22,19 +25,22 @@ const marks = [
 ] as const;
 
 /**
- * A project class opened from the lesson calendar: who is in it, ticking them in and the make-up
- * for an absence, without leaving the calendar. Changing who is in it stays on the project's page.
+ * A project class opened from the lesson calendar: who is in it, ticking them in, the make-up for an
+ * absence and another instructor for this class, without leaving the calendar. Changing who is in it stays on the project's page.
  */
 export function Hh69ClassPanel({
   checkinMinutes = HH69_CHECKIN_MINUTES,
   closeHref,
   coachCode,
+  coaches = [],
   disabled,
   item,
   learners,
   members,
+  notes,
   nowMs,
   queue,
+  request,
   returnTo,
 }: {
   /** how long before the class check-in opens, as the project says */
@@ -42,15 +48,21 @@ export function Hh69ClassPanel({
   closeHref: string;
   /** the instructor's code, e.g. PEAGC-TP/GI-01 */
   coachCode?: string;
+  /** active instructors of the club, to put another one on this class */
+  coaches?: readonly { id: string; label: string }[];
   disabled: boolean;
   item: Hh69ClassDetail;
   /** by seat: which class of the course it is for each of them */
   learners?: ReadonlyMap<string, ClassLearner>;
   /** null: the matching could not be read */
   members: ReadonlyMap<string, Hh69ApplicantMember> | null;
+  /** by seat: what the instructor wrote */
+  notes?: ReadonlyMap<string, ClassNote>;
   nowMs: number;
   /** who waits for this class */
   queue?: WaitQueue;
+  /** a request for leave or a stand-in to decide, or "needs an instructor" */
+  request?: ReactNode;
   returnTo: string;
 }) {
   const seats = hh69LiveSeats(item.seats).sort((a, b) => hh69ApplicantName(a.booking).localeCompare(hh69ApplicantName(b.booking), "th"));
@@ -58,6 +70,8 @@ export function Hh69ClassPanel({
   const cancelled = item.status === "cancelled";
   const canMark = !disabled && !cancelled && hh69CanMarkAttendance(item.starts_at, new Date(nowMs), checkinMinutes);
   const free = Math.max(0, item.capacity - seats.length);
+  const others = coaches.filter((coach) => coach.id !== item.coach_id);
+  const canChangeCoach = !request && !cancelled && Date.parse(item.ends_at) > nowMs && others.length > 0;
 
   return (
     <>
@@ -83,6 +97,29 @@ export function Hh69ClassPanel({
         </div>
       </header>
       <div className="grid gap-4 px-5 py-5">
+        {request}
+        {canChangeCoach ? (
+          <details className="rounded-xl border border-line bg-white">
+            <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold text-brand-600">เปลี่ยนผู้สอนเฉพาะคาบนี้</summary>
+            <form action={hh69SetClassCoach} className="flex flex-col gap-2 px-4 pb-4 sm:flex-row">
+              <input name="sessionId" type="hidden" value={item.id} />
+              <input name="returnTo" type="hidden" value={returnTo} />
+              <select aria-label="ผู้สอนแทน" className={`${fieldInputClass("sm")} min-w-0 flex-1`} defaultValue="" name="coachId" required>
+                <option disabled value="">
+                  เลือกผู้สอน
+                </option>
+                {others.map((coach) => (
+                  <option key={coach.id} value={coach.id}>
+                    {coach.label}
+                  </option>
+                ))}
+              </select>
+              <SubmitButton className={buttonClass("secondary", "sm")} disabled={disabled}>
+                เปลี่ยน
+              </SubmitButton>
+            </form>
+          </details>
+        ) : null}
         {cancelled ? <StatusBadge tone="neutral">ยกเลิกแล้ว{item.cancel_reason ? `: ${item.cancel_reason}` : ""}</StatusBadge> : null}
         <section aria-labelledby="class-learners">
           <h3 className="text-h3 font-semibold text-ink" id="class-learners">
@@ -146,6 +183,7 @@ export function Hh69ClassPanel({
                       </SubmitButton>
                     </form>
                   ) : null}
+                  <Hh69ClassNoteText note={notes?.get(seat.id)} />
                 </li>
               );
             })}

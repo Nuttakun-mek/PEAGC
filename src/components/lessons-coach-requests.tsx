@@ -28,13 +28,16 @@ export function CoachRequestItem({
   demo,
   from,
   names,
+  returnTo,
   row,
   showSlot,
 }: {
   demo: boolean;
-  /** "list" on /coach, "slot" on the round page (where to come back after cancelling) */
-  from: "list" | "slot";
+  /** "list" on /coach, "slot" on the round page, "class" in the panel of a project class (where to come back after cancelling) */
+  from: "class" | "list" | "slot";
   names: ReadonlyMap<string, string>;
+  /** from "class": the page with the class open */
+  returnTo?: string;
   row: CoachRequestRow;
   showSlot: boolean;
 }) {
@@ -54,7 +57,7 @@ export function CoachRequestItem({
             {row.slot.title} · {formatThaiDateShort(row.slot.lesson_date)} <span className="tabular-nums">{formatTimeRange(row.slot.start_time, row.slot.end_time)}</span>
           </p>
         ) : (
-          <Link className="w-fit text-base font-semibold text-brand-600 underline-offset-4 hover:underline" href={`/coach/slots/${row.slot_id}${demo ? "?bypass=admin" : ""}`}>
+          <Link className="w-fit text-base font-semibold text-brand-600 underline-offset-4 hover:underline" href={row.session_id ? `/coach?date=${row.slot.lesson_date}&class=${row.session_id}` : `/coach/slots/${row.slot_id}${demo ? "?bypass=admin" : ""}`}>
             {row.slot.title} · {formatThaiDateShort(row.slot.lesson_date)} <span className="tabular-nums">{formatTimeRange(row.slot.start_time, row.slot.end_time)}</span>
           </Link>
         )
@@ -68,6 +71,7 @@ export function CoachRequestItem({
           <input name="requestId" type="hidden" value={row.id} />
           <input name="slotId" type="hidden" value={row.slot_id} />
           <input name="from" type="hidden" value={from} />
+          {returnTo ? <input name="returnTo" type="hidden" value={returnTo} /> : null}
           <SubmitButton className={buttonClass("secondary", "md")} disabled={demo} pendingText="กำลังยกเลิก...">
             <Undo2 className="size-4" aria-hidden="true" />
             ยกเลิกคำขอ
@@ -78,11 +82,19 @@ export function CoachRequestItem({
   );
 }
 
-/** Form on the round page: leave (reason required) or hand the round to another coach. */
-export function CoachRequestForm({ coaches, demo, slotId }: { coaches: readonly CoachOption[]; demo: boolean; slotId: string }) {
+/** Form on the round page, or in the panel of a project class: leave (reason required) or hand it to another coach. */
+export function CoachRequestForm({ coaches, demo, projectClass, slotId }: { coaches: readonly CoachOption[]; demo: boolean; /** slotId is a project class; come back to this page */ projectClass?: { returnTo: string }; slotId: string }) {
   return (
     <form action={requestCoachChange} className="grid gap-4">
-      <input name="slotId" type="hidden" value={slotId} />
+      {projectClass ? (
+        <>
+          <input name="sessionId" type="hidden" value={slotId} />
+          <input name="from" type="hidden" value="class" />
+          <input name="returnTo" type="hidden" value={projectClass.returnTo} />
+        </>
+      ) : (
+        <input name="slotId" type="hidden" value={slotId} />
+      )}
       <fieldset className="grid gap-2">
         <legend className={fieldLabel}>
           ต้องการ<span aria-hidden="true"> *</span>

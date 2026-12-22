@@ -21,17 +21,19 @@ export const lessonCronSteps = [
  * Run after the steps above, in schema hh69:
  *   sweep_waits             project groups with a free place and a queue: the place came free too
  *                           close to a class to give it out then, and that class is over now
+ *   queue_class_reminders   in-app reminder of tomorrow's project classes (once per seat); last, so a
+ *                           place the queue just got is included
  */
-export const projectCronSteps = ["sweep_waits"] as const;
+export const projectCronSteps = ["sweep_waits", "queue_class_reminders"] as const;
 
 export type LessonCronStep = (typeof lessonCronSteps | typeof projectCronSteps)[number];
 
 /**
  * Steps added by a later migration (20261126090000_lesson_requests_reminders.sql,
- * 20261222090000_hh69_self_service.sql): until it is applied the function does not exist, which is
+ * 20261222090000_hh69_self_service.sql, 20261222190000_project_class_care.sql): until it is applied the function does not exist, which is
  * reported as skipped instead of failing the run.
  */
-const laterMigrationSteps = new Set<LessonCronStep>(["queue_event_reminders", "sweep_waits"]);
+const laterMigrationSteps = new Set<LessonCronStep>(["queue_event_reminders", "sweep_waits", "queue_class_reminders"]);
 
 /** PGRST106: the hh69 schema itself is not there for the API. */
 const notInstalled = (error: NonNullable<RpcError>) => classifyDbError(error) === "schema-outdated" || error.code === "PGRST106";

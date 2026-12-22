@@ -1,6 +1,7 @@
 // Coach leave / swap requests ("ขอลา / สลับรอบกับผู้สอนคนอื่น (แอดมินอนุมัติ)", audit p.19), table
 // lesson_coach_requests (migration 20261126090000). Pure view logic for the admin queue, the slot
 // drawer badge, the calendar warning and the coach portal; tested in coach-requests.test.ts.
+import { hh69BangkokClock, hh69BangkokDate } from "../hh69/admin";
 import { addDays, lessonStartAt } from "./booking";
 import { lessonSampleData, sampleLessonIds } from "./sample-data";
 import type { LessonSlotRow } from "./types";
@@ -24,6 +25,8 @@ export type CoachRequestRow = {
   kind: CoachRequestKind;
   new_coach_id: string | null;
   reason: string | null;
+  /** set for a project class (hh69.sessions); `slot` and `slot_id` then describe that class */
+  session_id?: string | null;
   slot: CoachRequestSlot | null;
   slot_id: string;
   status: CoachRequestStatus;
@@ -31,7 +34,7 @@ export type CoachRequestRow = {
 };
 
 export const coachRequestColumns =
-  "id, slot_id, coach_id, kind, target_coach_id, reason, status, new_coach_id, decided_at, decision_note, created_at";
+  "id, slot_id, session_id, coach_id, kind, target_coach_id, reason, status, new_coach_id, decided_at, decision_note, created_at";
 export const coachRequestSlotColumns =
   "id, title, lesson_date, start_time, end_time, status, coach_id, coach_name, venue, capacity, seats_taken, waitlist_count, archived_at";
 
@@ -62,6 +65,40 @@ export function coachRequestStatusLabel(status: string | null | undefined) {
   return (status && coachRequestStatusLabels[status as CoachRequestStatus]) || "ไม่ทราบสถานะ";
 }
 
+/** hh69.request_classes row: the project class behind a request. */
+export type RequestClassRow = {
+  capacity: number;
+  coach_id: string | null;
+  coach_name: string | null;
+  ends_at: string;
+  location: string | null;
+  request_id: string;
+  session_id: string;
+  starts_at: string;
+  status: string;
+  taken: number;
+  title: string;
+};
+
+/** A project class in the shape of a round, so the queue, flags and forms treat both alike. */
+export function requestClassSlot(row: RequestClassRow): CoachRequestSlot {
+  return {
+    capacity: row.capacity,
+    coach_id: row.coach_id,
+    // Without an instructor the class carries a text for the learners ("รอผู้สอนแทน").
+    coach_name: row.coach_id ? row.coach_name : null,
+    end_time: hh69BangkokClock(row.ends_at),
+    id: row.session_id,
+    lesson_date: hh69BangkokDate(row.starts_at),
+    seats_taken: row.taken,
+    start_time: hh69BangkokClock(row.starts_at),
+    status: row.status === "cancelled" ? "cancelled" : "open",
+    title: row.title,
+    venue: row.location,
+    waitlist_count: 0,
+  };
+}
+
 type Names = ReadonlyMap<string, string>;
 
 const nameOf = (names: Names, id: string | null | undefined, fallback = "ผู้สอนอีกคน") => (id ? (names.get(id) ?? fallback) : fallback);
@@ -72,7 +109,8 @@ export function describeCoachRequest(row: Pick<CoachRequestRow, "kind" | "target
 }
 
 /** What happened to the round after the decision (coach portal and admin history). */
-export function coachRequestOutcome(row: Pick<CoachRequestRow, "decision_note" | "kind" | "new_coach_id" | "status">, names: Names) {
+export function coachRequestOutcome(row: Pick<CoachRequestRow, "decision_note" | "kind" | "new_coach_id" | "status"> & Partial<Pick<CoachRequestRow, "slot">>, names: Names) {
+  if (row.slot?.status === "cancelled" && !row.new_coach_id && row.status !== "cancelled") return "คาบนี้ถูกยกเลิกแล้ว ไม่ต้องสอน";
   if (row.status === "approved") {
     if (row.new_coach_id) return `${nameOf(names, row.new_coach_id)} สอนแทน`;
     return row.kind === "leave" ? "อนุมัติลาแล้ว ชมรมกำลังหาผู้สอนแทน" : "อนุมัติแล้ว";
