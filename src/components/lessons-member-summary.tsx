@@ -37,6 +37,7 @@ export async function LessonsMemberSummary({
   clubId,
   isBypass,
   memberId,
+  quietWhenEmpty = false,
   seen,
 }: {
   announcementAckVersion: number | null | undefined;
@@ -45,6 +46,8 @@ export async function LessonsMemberSummary({
   clubId: string | null | undefined;
   isBypass: boolean;
   memberId: string | null | undefined;
+  /** nothing at all when there is nothing to show (a project learner has their classes above) */
+  quietWhenEmpty?: boolean;
   /** staff looking at the page as this member: the answers of the member's own functions */
   seen?: Pick<MemberHomeData, "overview" | "queue">;
 }) {
@@ -80,6 +83,7 @@ export async function LessonsMemberSummary({
   const warning = v2 ? expiryWarnings(data.enrollments, rules.credit_expiry_warning_days, now)[0] : undefined;
   const showCredits = v2 && Boolean(overview) && (data.enrollments.length > 0 || (overview?.credits_available ?? 0) > 0);
   const pendingPackages = overview?.pending_packages ?? 0;
+  if (quietWhenEmpty && !offers.length && !next.length && !showCredits && !pendingPackages && !warning && !mustAck) return null;
 
   return (
     <MemberSection

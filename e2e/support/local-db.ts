@@ -40,6 +40,8 @@ export async function cleanup(client: pg.Client) {
       await client.query("delete from public.audit_logs where club_id = $1", [club]);
       // Courses, packages and rounds added from /admin/lessons (lessons-admin.spec.ts).
       await client.query("delete from public.lesson_slots where club_id = $1", [club]);
+      // Days closed with "งดเรียนทั้งวัน" (class-care.spec.ts), signed by the test admin; after the rounds that point at them.
+      await client.query("delete from public.lesson_closures where club_id = $1", [club]);
       // "เปิดจองทันที" writes the club's booking window, signed by the test admin.
       await client.query("delete from public.lesson_booking_settings where club_id = $1", [club]);
       await client.query("delete from public.lesson_packages where club_id = $1", [club]);

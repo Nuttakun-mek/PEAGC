@@ -89,7 +89,9 @@ test("one press approves an instructor: number, instructor page, list of instruc
   await signIn(page, admin);
   await page.goto("/admin/members");
   const { id } = await facts(pro.email);
-  const card = page.locator(`#member-${id} form[data-review]`);
+  // Pending rows open the review queue one applicant at a time.
+  await page.locator(`#member-${id}`).getByRole("link", { exact: true, name: "ตรวจ" }).click();
+  const card = page.locator(`#review-queue form[data-review][data-member="${id}"]`);
   await expect(card).toContainText("สมัครเป็นผู้สอน");
   await expect(card.getByRole("radio", { name: /ผู้สอน/ })).toBeChecked();
   await expect(card).toContainText("PEAGC-TP/GI-01");
@@ -148,7 +150,8 @@ test("edit form: a member becomes an instructor, and an instructor hands over th
   // An instructor whose data must be checked again stays one: the card starts on their type.
   await query("update public.members set status = 'pending_verification' where id = $1", [generalId]);
   await page.goto("/admin/members");
-  const card = page.locator(`#member-${generalId} form[data-review]`);
+  await page.locator(`#member-${generalId}`).getByRole("link", { exact: true, name: "ตรวจ" }).click();
+  const card = page.locator(`#review-queue form[data-review][data-member="${generalId}"]`);
   await expect(card.getByRole("radio", { name: /ผู้สอน เลข PEAGC-TP\/GI-02/ })).toBeChecked();
   await card.getByRole("button", { name: "ยืนยันและอนุมัติ" }).click();
   await page.locator("dialog[open]").getByRole("button", { name: "ตรวจแล้ว อนุมัติ" }).click();

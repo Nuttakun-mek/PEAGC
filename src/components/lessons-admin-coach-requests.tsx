@@ -251,7 +251,7 @@ export function CoachRequestPanelNotice({
         </p>
         <AssignCoachForm coaches={coaches} disabled={bypass} returnTo={returnTo} row={row} />
         <p className="text-sm text-ink-muted">
-          {row.session_id ? "หาผู้สอนไม่ได้ ยกเลิกคาบได้ในหน้าโครงการ (ลิงก์ด้านล่าง)" : 'หาผู้สอนไม่ได้ ใช้ปุ่ม "ยกเลิกรอบ" ด้านบน'} ผู้เรียนได้สิทธิ์คืนและได้รับแจ้งเตือน
+          {row.session_id ? 'หาผู้สอนไม่ได้ ใช้ปุ่ม "ยกเลิกคาบนี้" ด้านล่าง' : 'หาผู้สอนไม่ได้ ใช้ปุ่ม "ยกเลิกรอบ" ด้านบน'} ผู้เรียนได้สิทธิ์คืนและได้รับแจ้งเตือน
         </p>
       </div>
     );

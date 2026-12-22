@@ -130,7 +130,7 @@ test("staff approve: the member gets PEAGC-0100 and the lesson application is li
   const panel = page.locator("#lesson-applications");
   await expect(panel).toContainText(E2E.cohortTitle);
   await expect(panel).toContainText("จับคู่อัตโนมัติ");
-  await expect(panel).toContainText(`+${E2E.sessionCount} คาบ`);
+  await expect(panel).toContainText(`ได้ ${E2E.sessionCount} คาบ`);
 });
 
 test("the member sees their entitlement history", async ({ page }) => {
@@ -139,7 +139,7 @@ test("the member sees their entitlement history", async ({ page }) => {
   await page.goto("/member/lessons");
   const history = page.locator("#entitlements");
   await expect(history).toContainText("ได้รับสิทธิ์เรียน");
-  await expect(history).toContainText(`+${E2E.sessionCount} คาบ`);
+  await expect(history).toContainText(`ได้ ${E2E.sessionCount} คาบ`);
   await expect(history).toContainText("ผูกกับเลขสมาชิก");
 });
 
@@ -215,7 +215,9 @@ test("forgotten password: the member tells staff from the login page, staff answ
 
   // Each member row links straight to the reset card.
   const row = await memberRow();
-  await page.locator(`#member-${row.id}`).getByRole("link", { name: /รีเซ็ตรหัสผ่าน/ }).click();
+  const listRow = page.locator(`#member-${row.id}`);
+  await listRow.getByRole("button", { name: /ตัวเลือกเพิ่มเติม/ }).click(); // the row's other links are under "⋯"
+  await listRow.getByRole("link", { name: /รีเซ็ตรหัสผ่าน/ }).click();
   await expect(page.locator("#member-password")).toBeVisible();
 
   await signIn(visitor, applicant.email, temporary);

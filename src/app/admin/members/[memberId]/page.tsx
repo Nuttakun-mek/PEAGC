@@ -684,7 +684,8 @@ export default async function Member360Page({ params, searchParams }: PageProps)
 
   const suffix = access.isBypass ? "?bypass=admin" : "";
   const { member } = data;
-  const editHref = `/admin/members?q=${encodeURIComponent(member.member_code ?? member.full_name)}${access.isBypass ? "&bypass=admin" : ""}`;
+  // The edit view of this member (it used to be a search that showed the row in the list).
+  const editHref = `/admin/members?member=${encodeURIComponent(member.id)}${access.isBypass ? "&bypass=admin" : ""}`;
   const EditIcon = appIcons.edit;
 
   return (

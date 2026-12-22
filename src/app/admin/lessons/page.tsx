@@ -35,7 +35,7 @@ import { requireAdminArea } from "@/lib/auth/admin-area";
 import { getStaffClub } from "@/lib/auth/staff";
 import { defaultModuleState } from "@/lib/modules";
 import { getClubModules } from "@/lib/modules-server";
-import { hh69SchemaMissing } from "@/lib/hh69/admin";
+import { hh69ApplicantName, hh69SchemaMissing } from "@/lib/hh69/admin";
 import { Hh69AdminAutoRefresh } from "@/components/hh69/admin-auto-refresh";
 import { Hh69ClassPanel } from "@/components/hh69/class-panel";
 import { type ClassNote, loadClassNotes } from "@/lib/hh69/class-notes";
@@ -47,10 +47,10 @@ import type { Hh69ApplicantMember } from "@/lib/hh69/project-flow";
 import { hh69SessionResults } from "@/lib/hh69/session-plan";
 import { Hh69ProjectClassForm } from "@/components/hh69/admin-project-class";
 import { Hh69ScheduleNotice, Hh69WaitNotice } from "@/components/hh69/admin-schedule-notice";
-import { type Hh69ClassProject, hh69ClassProject, hh69LoadApplicantMembers, hh69LoadClassProject, hh69LoadCohorts, hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
+import { type Hh69ClassProject, hh69ClassProject, hh69LoadApplicantMembers, hh69LoadBookings, hh69LoadClassProject, hh69LoadCohorts, hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
 import { HH69_SAMPLE_COHORT_ID, hh69AdminSample } from "@/lib/hh69/admin-sample";
 import type { Hh69ScheduleStatus } from "@/lib/hh69/project-flow";
-import { type Hh69ClassDetail, hh69LoadClass, hh69LoadClubSessions, hh69LoadWaits } from "@/lib/hh69/sessions";
+import { type Hh69ClassDetail, hh69LoadClass, hh69LoadClubSessions, hh69LoadCredits, hh69LoadWaits } from "@/lib/hh69/sessions";
 import { type ClassLearner, lessonNumber, loadClassLearners } from "@/lib/hh69/class-learners";
 import { loadCheckinMinutes } from "@/lib/hh69/learner-rules";
 import { type WaitQueue, waitNotices, waitQueues, waitResult } from "@/lib/hh69/waits";
@@ -237,9 +237,9 @@ function bannerTone(status: string): BannerTone {
   const key = status.split(":")[0];
   // "program-missing", "slot-missing"…: a required field was empty.
   if (key.endsWith("-missing")) return "error";
-  if (["day-closed", "module-closed", "module-opened", "credits-adjusted", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn", "day-coach-assigned"].includes(key)) return "success";
+  if (["day-closed", "module-closed", "module-opened", "credits-adjusted", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn", "day-coach-assigned", "day-booked", "day-cancelled", "day-session-cancelled"].includes(key)) return "success";
   if (["slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
-  if (["coach-saved-code", "coach-type-in-use", "day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "day-coach-busy", "day-coach-not-found", "day-coach-same", "day-started", "rpc", "coach-is-member", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
+  if (["coach-saved-code", "coach-type-in-use", "day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "day-coach-busy", "day-coach-not-found", "day-full", "day-no-credit", "day-overlap", "day-already-in", "day-other-cohort", "day-not-booked", "day-pick-learner", "day-coach-same", "day-started", "rpc", "coach-is-member", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
   return toneForStatus(status);
 }
 
@@ -332,7 +332,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let daySlots: AdminLessonSlot[] = [];
   // ?class=<id> on the calendar: the panel of one project class.
   const classId = tab === "calendar" && !query.slot && isUuid(params.class) ? params.class : "";
-  let classPanel: { checkinMinutes?: number; coachCode?: string; item: Hh69ClassDetail; learners?: Map<string, ClassLearner>; members: Map<string, Hh69ApplicantMember> | null; notes?: Map<string, ClassNote> } | null = null;
+  let classPanel: { checkinMinutes?: number; coachCode?: string; item: Hh69ClassDetail; learners?: Map<string, ClassLearner>; members: Map<string, Hh69ApplicantMember> | null; notes?: Map<string, ClassNote>; takers?: { id: string; label: string }[] } | null = null;
   const forProject = tab === "create" && params.for === "project";
 
   if (bypass) {
@@ -459,15 +459,26 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
         const db = supabase.schema("hh69");
         const found = await hh69LoadClass(db, clubId, classId);
         if (found.data) {
-          const [matched, minutes, codes, learners, notes] = await Promise.all([
+          const [matched, minutes, codes, learners, notes, cohortBookings, credits] = await Promise.all([
             hh69LoadApplicantMembers(db, found.data.cohort_id),
             loadCheckinMinutes(db, [found.data.cohort_id]),
             found.data.coach_id ? loadCoachCodes(supabase, clubId) : new Map<string, string>(),
             loadClassLearners(db, [found.data.id]),
             loadClassNotes(db, [found.data.id]),
+            hh69LoadBookings(db, found.data.cohort_id),
+            hh69LoadCredits(db, found.data.cohort_id),
           ]);
           if (matched.error) logDbError("admin.lessons class members", matched.error);
-          classPanel = { checkinMinutes: minutes.get(found.data.cohort_id), coachCode: codes.get(found.data.coach_id ?? ""), item: found.data, learners, members: matched.error ? null : matched.data, notes };
+          // Who can be put in this class: active learners of the project with classes left, not in it already.
+          const inClass = new Set(found.data.seats.filter((seat) => seat.status !== "cancelled").map((seat) => seat.booking_id));
+          const takers =
+            cohortBookings.error || credits.error
+              ? undefined
+              : cohortBookings.data
+                  .filter((booking) => !booking.cancelled_at && !booking.anonymized_at && !inClass.has(booking.id) && (credits.data.get(booking.id)?.remaining ?? 0) > 0)
+                  .map((booking) => ({ id: booking.id, label: `${hh69ApplicantName(booking)} · เหลือ ${credits.data.get(booking.id)?.remaining ?? 0} คาบ` }))
+                  .sort((a, b) => a.label.localeCompare(b.label, "th"));
+          classPanel = { checkinMinutes: minutes.get(found.data.cohort_id), coachCode: codes.get(found.data.coach_id ?? ""), item: found.data, learners, members: matched.error ? null : matched.data, notes, takers };
         } else issues.push({ error: found.error, label: "รายชื่อในคาบ" });
       }
 
@@ -750,6 +761,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
                     ) : undefined
                   }
                   returnTo={lessonsAdminHref({ ...query, bypass, extra: { class: classPanel.item.id } })}
+                  takers={classPanel.takers}
                 />
               </LessonsAdminDrawer>
             ) : null}

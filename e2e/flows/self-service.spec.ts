@@ -131,7 +131,9 @@ test("everything is off until staff turn it on, and staff set every rule on the 
 
   await signIn(page, admin);
   await page.goto(`/admin/enroll/${cohortId}?tab=settings`);
+  // The rules are a folded section of the settings tab, saved with the rest by one button.
   const rules = page.locator("#learner-rules");
+  await rules.getByText("กติกาสำหรับผู้เรียน", { exact: true }).click();
   for (const name of [/^ย้ายกลุ่มและย้ายคาบเอง/, /^ยกเลิกคาบเอง/, /^รอคิวเมื่อเต็ม/]) {
     await expect(rules.getByRole("checkbox", { name })).not.toBeChecked();
     await rules.getByRole("checkbox", { name }).check();
@@ -140,8 +142,8 @@ test("everything is off until staff turn it on, and staff set every rule on the 
   await rules.locator('input[name="move_cutoff_hours"]').fill("20");
   await rules.locator('input[name="checkin_open_minutes"]').fill("45");
   await noSideScroll(page, "rules");
-  await rules.getByRole("button", { name: "บันทึกกติกา" }).click();
-  await expect(page.getByText("บันทึกกติกาสำหรับผู้เรียนแล้ว")).toBeVisible();
+  await Promise.all([page.waitForURL(/status=cohort-saved/), page.getByRole("button", { name: "บันทึกการตั้งค่า" }).click()]);
+  await expect(page.getByText("บันทึกการตั้งค่าแล้ว")).toBeVisible();
   expect(await query("select self_move_enabled, self_cancel_enabled, waitlist_enabled, move_scope, move_cutoff_hours::int, checkin_open_minutes::int, title from hh69.cohorts where id = $1", [cohortId])).toEqual([
     { checkin_open_minutes: 45, move_cutoff_hours: 20, move_scope: "same_period", self_cancel_enabled: true, self_move_enabled: true, title: TITLE, waitlist_enabled: true },
   ]);

@@ -19,24 +19,43 @@ import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69RegMode, t
 
 // ---------- tabs and links ----------
 
-/** Tabs of one project. */
-export const hh69AdminTabs = [
-  { key: "overview", label: "ภาพรวม" },
-  { key: "rounds", label: "กลุ่มเรียน" },
-  { key: "bookings", label: "ผู้สมัคร" },
-  { key: "sessions", label: "คาบเรียน" },
-  { key: "waits", label: "คิวและประวัติย้าย" },
+/**
+ * The views of one project (`?tab=`). Each belongs to one of the four tabs below; the views of a tab
+ * show as a second row of links under it.
+ */
+export const hh69AdminViews = [
+  { key: "overview", label: "สรุป" },
   { key: "credits", label: "ชั่วโมงเรียน" },
-  { key: "settings", label: "ตั้งค่าโครงการ" },
-  { key: "pdpa", label: "ข้อมูลส่วนบุคคล" },
+  { key: "rounds", label: "กลุ่มเรียนและจัดคู่" },
+  { key: "bookings", label: "ผู้สมัคร" },
+  { key: "waits", label: "คิวและประวัติย้าย" },
+  { key: "sessions", label: "คาบเรียน" },
+  { key: "settings", label: "ตั้งค่า" },
 ] as const;
 
-export type Hh69AdminTab = (typeof hh69AdminTabs)[number]["key"];
+export type Hh69AdminTab = (typeof hh69AdminViews)[number]["key"];
 
-/** Tab of a project page; "cohort" is the old name of the settings tab (links from before projects). */
+/** The four tabs of one project, each opening its first view. */
+export const hh69AdminTabs: readonly { key: string; label: string; views: readonly Hh69AdminTab[] }[] = [
+  { key: "overview", label: "ภาพรวม", views: ["overview", "credits"] },
+  { key: "people", label: "กลุ่มและผู้เรียน", views: ["rounds", "bookings", "waits"] },
+  { key: "sessions", label: "คาบเรียน", views: ["sessions"] },
+  { key: "settings", label: "ตั้งค่า", views: ["settings"] },
+];
+
+/** The tab a view sits under. */
+export function hh69AdminTabOf(view: Hh69AdminTab) {
+  return hh69AdminTabs.find((tab) => tab.views.includes(view)) ?? hh69AdminTabs[0];
+}
+
+/**
+ * View of a project page from `?tab=`. Links from before keep working: "cohort" (the old settings
+ * tab) and "pdpa" (now a section of ตั้งค่า) open ตั้งค่า, "people" opens its first view.
+ */
 export function parseHh69AdminTab(value: string | null | undefined): Hh69AdminTab {
-  if (value === "cohort") return "settings";
-  return hh69AdminTabs.some((tab) => tab.key === value) ? (value as Hh69AdminTab) : "overview";
+  if (value === "cohort" || value === "pdpa") return "settings";
+  if (value === "people") return "rounds";
+  return hh69AdminViews.some((view) => view.key === value) ? (value as Hh69AdminTab) : "overview";
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -473,14 +492,14 @@ const statusMessages: Record<string, string> = {
   "bypass-readonly": "โหมดทดลองบันทึกจริงไม่ได้",
   "cancel-failed": "ยกเลิกการจองไม่สำเร็จ",
   "cancel-reason-missing": "กรุณาระบุเหตุผลที่ยกเลิก",
-  "cohort-created": "สร้างโครงการแล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง แล้วเปิด \"เผยแพร่\" ที่แท็บตั้งค่าโครงการเมื่อพร้อมรับสมัคร",
+  "cohort-created": "สร้างโครงการแล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง แล้วเปิด \"เผยแพร่\" ที่แท็บตั้งค่าเมื่อพร้อมรับสมัคร",
   "cohort-created-published": "สร้างโครงการและเผยแพร่แล้ว ต่อไปเพิ่มกลุ่มเรียนด้านล่าง",
   "cohort-delete-failed": "ลบโครงการไม่สำเร็จ",
   "cohort-deleted": "ลบโครงการแล้ว",
   "cohort-duplicate-failed": "ทำสำเนาโครงการไม่สำเร็จ",
-  "cohort-duplicated": "ทำสำเนาโครงการแล้ว ยังไม่เผยแพร่ ตรวจช่วงเปิดรับ วันงดเรียน และกลุ่มเรียน แล้วเปิด \"เผยแพร่\" ที่แท็บตั้งค่าโครงการเมื่อพร้อม",
+  "cohort-duplicated": "ทำสำเนาโครงการแล้ว ยังไม่เผยแพร่ ตรวจช่วงเปิดรับ วันงดเรียน และกลุ่มเรียน แล้วเปิด \"เผยแพร่\" ที่แท็บตั้งค่าเมื่อพร้อม",
   "cohort-duplicated-test":
-    "สร้างโครงการทดสอบแล้ว และเผยแพร่ไว้ให้ลองสมัครผ่านลิงก์ของโครงการนี้ได้ทันที ลิงก์หลัก /enroll จะไม่พาคนมาที่นี่ ทดสอบเสร็จแล้วลบได้ทั้งโครงการพร้อมการสมัครทดสอบที่แท็บตั้งค่าโครงการ",
+    "สร้างโครงการทดสอบแล้ว และเผยแพร่ไว้ให้ลองสมัครผ่านลิงก์ของโครงการนี้ได้ทันที ลิงก์หลัก /enroll จะไม่พาคนมาที่นี่ ทดสอบเสร็จแล้วลบได้ทั้งโครงการพร้อมการสมัครทดสอบที่แท็บตั้งค่า",
   "cohort-first-date-invalid": "วันเรียนครั้งแรกไม่ถูกต้อง เลือกจากปฏิทินใหม่",
   "cohort-has-bookings": "ลบโครงการนี้ไม่ได้ เพราะมีประวัติการสมัครอยู่ (รวมที่ยกเลิกแล้ว) ให้ปิดรับสมัครหรือเลิกเผยแพร่แทน",
   "cohort-max-invalid": "จำนวนกลุ่มเรียนที่สมัครได้ต่อคนต้องเป็น 1–5",
@@ -488,7 +507,7 @@ const statusMessages: Record<string, string> = {
   "cohort-not-found": "ไม่พบโครงการนี้",
   "cohort-page-title-missing": "กรุณากรอกชื่อหน้าสมัคร",
   "cohort-save-failed": "บันทึกโครงการไม่สำเร็จ",
-  "cohort-saved": "บันทึกโครงการแล้ว",
+  "cohort-saved": "บันทึกการตั้งค่าแล้ว มีผลทันที",
   "cohort-sessions-invalid": `จำนวนครั้งที่เรียนต้องเป็น 1–${HH69_MAX_SESSION_COUNT} ครั้ง`,
   "cohort-skip-invalid": "วันงดเรียนไม่ถูกต้อง เลือกจากปฏิทินใหม่",
   "cohort-skip-too-many": `ใส่วันงดเรียนได้ไม่เกิน ${HH69_MAX_SKIP_DATES} วัน`,
@@ -569,7 +588,7 @@ export function hh69AdminStatusText(status: string, shared: Record<string, strin
     case "cohort-deleted-test":
       return Number.isInteger(count) ? `ลบโครงการทดสอบแล้ว พร้อมการสมัครทดสอบ ${count} รายการ` : null;
     case "cohort-saved-terms":
-      return Number.isInteger(count) ? `บันทึกโครงการแล้ว ข้อกำหนดเป็นฉบับที่ ${count} คนที่กำลังกรอกอยู่ต้องกดรับทราบใหม่` : null;
+      return Number.isInteger(count) ? `บันทึกการตั้งค่าแล้ว ข้อกำหนดเป็นฉบับที่ ${count} คนที่กำลังกรอกอยู่ต้องกดรับทราบใหม่` : null;
     default:
       return null;
   }

@@ -63,7 +63,7 @@ function LinkTick({ checked, disabled, label, name, value }: { checked: boolean;
 }
 
 /**
- * Under a member who is waiting: what they typed beside what the club already has for the same
+ * For a member who is waiting (the review queue, or their edit view): what they typed beside what the club already has for the same
  * employee code, and one button that approves and links whatever is ticked. Sources that are the
  * same person (code and name) come ticked; anything else staff tick themselves.
  */
@@ -71,6 +71,7 @@ export function MemberReviewCard({
   disabled,
   list,
   member,
+  next,
   nextInstructorCode,
   nextMemberCode,
   review,
@@ -91,6 +92,8 @@ export function MemberReviewCard({
     phone: string | null;
     user_id?: string | null;
   };
+  /** the applicant the queue opens after this one is approved; none = the first still waiting */
+  next?: string | null;
   /** the number an instructor would get, e.g. PEAGC-TP/GI-02 */
   nextInstructorCode: string | null;
   nextMemberCode: string | null;
@@ -111,10 +114,11 @@ export function MemberReviewCard({
   );
 
   return (
-    <form action={approveMember} className="mt-3 grid gap-3 rounded-xl border border-line bg-canvas p-3 sm:p-4" data-review={verdict}>
+    <form action={approveMember} className="mt-3 grid gap-3 rounded-xl border border-line bg-canvas p-3 sm:p-4" data-member={member.id} data-review={verdict}>
       <input name="memberId" type="hidden" value={member.id} />
       <input name="reviewed" type="hidden" value="1" />
       <input name="list" type="hidden" value={list} />
+      {next ? <input name="next" type="hidden" value={next} /> : null}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <StatusBadge tone={verdictTones[verdict]}>{reviewVerdictLabels[verdict]}</StatusBadge>
         {asksToTeach ? <StatusBadge tone="info">สมัครเป็นผู้สอน</StatusBadge> : null}
@@ -209,12 +213,12 @@ export function MemberReviewCard({
           </div>
         </MoreSettings>
         {verdict === "ready" ? (
-          <SubmitButton className={`${buttonClass("primary")} w-full md:w-auto`} disabled={disabled} pendingText="กำลังอนุมัติ...">
+          <SubmitButton className={`${buttonClass("primary")} w-full max-md:h-11 md:w-auto`} disabled={disabled} pendingText="กำลังอนุมัติ...">
             {approveLabel}
           </SubmitButton>
         ) : (
           <ConfirmSubmitButton
-            className={`${buttonClass("primary")} w-full md:w-auto`}
+            className={`${buttonClass("primary")} w-full max-md:h-11 md:w-auto`}
             confirmLabel="ตรวจแล้ว อนุมัติ"
             disabled={disabled}
             message={`${issues.length ? issues.join(" · ") : reviewVerdictLabels[verdict]} อนุมัติแล้วเข้าใช้งานได้ทันที`}

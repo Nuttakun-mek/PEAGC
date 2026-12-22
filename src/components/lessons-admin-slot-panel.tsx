@@ -173,7 +173,7 @@ function RosterRow({ props, row, waitlistRank }: { props: SlotPanelProps; row: L
         <AttendanceButtons disabled={disabled} returnTo={props.returnTo} row={row} />
         {canMove || canRemove ? (
           <details className="group/more w-full">
-            <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-brand-600 hover:bg-brand-50">
+            <summary className="inline-flex h-11 cursor-pointer sm:h-9 list-none items-center gap-1.5 rounded-lg px-2 text-sm font-semibold text-brand-600 hover:bg-brand-50">
               <RescheduleIcon className="size-4" aria-hidden="true" />
               {canMove ? "ย้ายไปรอบอื่น / นำออก" : "นำออก"}
               <ChevronDown className="size-4 transition group-open/more:rotate-180" aria-hidden="true" />

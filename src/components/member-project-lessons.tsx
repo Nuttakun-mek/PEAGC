@@ -128,7 +128,7 @@ export function MemberProjectLessons({ bypass = false, projects }: { bypass?: bo
         })}
       </ul>
       <Link className="mt-3 inline-flex min-h-11 items-center text-base font-semibold text-brand-600 underline-offset-4 hover:underline" href={`/member/classes${bypass ? "?bypass=member" : ""}`}>
-        ดูคาบว่างรายวัน
+        ดูที่ว่างของทุกกลุ่ม
       </Link>
       {allOpen ? null : <p className="mt-1 text-sm text-ink-muted">ถ้ามาไม่ได้หรือต้องการเปลี่ยนกลุ่ม ติดต่อเจ้าหน้าที่ชมรม</p>}
     </MemberSection>

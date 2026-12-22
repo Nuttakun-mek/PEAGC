@@ -889,7 +889,8 @@ export async function MemberHome({
               </div>
             ) : null}
 
-            {modules.lessons || modules.events ? (
+            {/* A learner of a project already sees their next class above: no empty "next" card as well. */}
+            {(modules.lessons || modules.events) && (nextItems.length || !myProjects.length) ? (
               <MemberSection icon={CalendarIcon} id="next-session" title="นัดครั้งถัดไป">
                 {nextItems.length ? (
                   <ul className="divide-y divide-line">
@@ -1042,6 +1043,7 @@ export async function MemberHome({
               clubId={clubId}
               isBypass={access.isBypass}
               memberId={memberId}
+              quietWhenEmpty={myProjects.length > 0}
               seen={viewer?.data}
             />
           ) : null}

@@ -1,20 +1,16 @@
 import Link from "next/link";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import type { PostgrestError } from "@supabase/supabase-js";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 
-import { hh69DeleteCohort } from "@/app/admin/enroll/actions";
-import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
-import { Hh69AdminAnonymizeForm } from "@/components/hh69/admin-anonymize-form";
-import { Hh69AdminCohortForm } from "@/components/hh69/admin-cohort-form";
 import { Hh69AdminBookings, Hh69AdminOverview } from "@/components/hh69/admin-overview";
 import { Hh69AdminNotices, Hh69AdminProjectHeader, Hh69AdminProjectTabs } from "@/components/hh69/admin-project";
 import { Hh69AdminCredits } from "@/components/hh69/admin-credits";
-import { Hh69AdminLearnerRules } from "@/components/hh69/admin-learner-rules";
 import { Hh69AdminRounds } from "@/components/hh69/admin-rounds";
 import { Hh69AdminSessions } from "@/components/hh69/admin-sessions";
+import { Hh69AdminSettings } from "@/components/hh69/admin-settings";
 import { Hh69AdminWaits } from "@/components/hh69/admin-waits";
-import { hh69SectionTitle } from "@/components/hh69/admin-ui";
 import { buttonClass, card } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
 import { requireAdminArea } from "@/lib/auth/admin-area";
@@ -70,8 +66,11 @@ type Issue = { error: PostgrestError | null; label: string };
 const text = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
 
 /**
- * /admin/enroll/<cohort id> — one project (โครงการ) and everything that belongs to it: ภาพรวม,
- * กลุ่มเรียน, ผู้สมัคร, ตั้งค่าโครงการ and the PDPA clean-up. Nothing here touches another project.
+ * /admin/enroll/<cohort id> — one project (โครงการ) and everything that belongs to it, in four tabs:
+ * ภาพรวม (summary, hours), กลุ่มและผู้เรียน (groups and pairing, applicants, queue and moves),
+ * คาบเรียน, and ตั้งค่า (one save for the project and its learner rules, the PDPA clean-up, delete).
+ * `?tab=` names the view; old links (pdpa, cohort) open the tab that holds them now. Nothing here
+ * touches another project.
  */
 export default async function Hh69ProjectPage({ params, searchParams }: Hh69ProjectPageProps) {
   const [{ cohortId }, query] = await Promise.all([params, searchParams]);
@@ -83,6 +82,10 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
     searchParams: { bypass: text(query.bypass) },
   });
   await requireAdminArea("lessons", access);
+  // The old ข้อมูลส่วนบุคคล tab is a section of ตั้งค่า now: open it there.
+  if (text(query.tab) === "pdpa" && isHh69Id(cohortId)) {
+    redirect(hh69AdminHref({ bypass: access.isBypass, cohort: cohortId, hash: "pdpa", status: text(query.status), tab: "settings" }));
+  }
 
   const bypass = access.isBypass;
   const now = hh69Now();
@@ -142,7 +145,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         tab === "overview" || tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadRounds(db, id) : null,
         tab === "overview" || tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadBookings(db, id) : null,
         tab === "rounds" || tab === "bookings" || sessionTabs ? hh69LoadApplicantMembers(db, id) : null,
-        tab === "settings" || tab === "pdpa" ? hh69CountBookings(db, id) : null,
+        tab === "settings" ? hh69CountBookings(db, id) : null,
         hh69LoadSlugs(db),
       ]);
       slugs = slugResult.data;
@@ -271,7 +274,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             phase={phase}
             rounds={rounds}
             roundsHref={href("rounds")}
-            settingsHref={href("settings")}
+            settingsHref={href("settings", { hash: "window" })}
             updatedLabel={updatedLabel}
           />
         ) : null}
@@ -337,108 +340,16 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         {tab === "credits" ? <Hh69AdminCredits bookings={bookings} credits={credits} members={members} rounds={rounds} /> : null}
 
         {tab === "settings" ? (
-          <>
-            <section className={`mt-6 ${card}`}>
-              <h2 className={hh69SectionTitle}>ตั้งค่าโครงการ</h2>
-              <p className="mb-4 mt-1 text-sm text-ink-muted">ทุกอย่างในหน้านี้ใช้กับโครงการ &quot;{project.title}&quot; เท่านั้น ไม่กระทบโครงการอื่น</p>
-              {/* Keyed by updated_at too, so the form (holiday date boxes included) starts fresh after each save. */}
-              <Hh69AdminCohortForm cohort={project} disabled={bypass} key={`${project.id}:${project.updated_at}`} origin={origin} returnTo={returnTo} />
-            </section>
-
-            {learnerRules ? (
-              <Hh69AdminLearnerRules cohortId={project.id} disabled={bypass} loaded={learnerRules} returnTo={href("settings", { hash: "learner-rules" })} status={status} />
-            ) : null}
-
-            <section className="mt-6 grid gap-3 rounded-xl border border-danger/30 bg-white p-5 shadow-card">
-              <h2 className={hh69SectionTitle}>{project.is_test ? "ลบโครงการทดสอบ" : "ลบโครงการ"}</h2>
-              {project.is_test ? (
-                <form action={hh69DeleteCohort} className="grid gap-3 sm:flex sm:items-center sm:justify-between">
-                  <input name="cohortId" type="hidden" value={project.id} />
-                  <input name="returnTo" type="hidden" value={returnTo} />
-                  <p className="text-sm text-ink-muted">
-                    {countsFailed
-                      ? "ทดสอบเสร็จแล้วลบได้ทั้งโครงการ พร้อมกลุ่มเรียนและการสมัครทดสอบทั้งหมด กู้คืนไม่ได้"
-                      : counts.total
-                        ? `ทดสอบเสร็จแล้วลบได้ทั้งโครงการ พร้อมกลุ่มเรียนและการสมัครทดสอบ ${counts.total} รายการ (รวมที่ยกเลิกแล้ว) กู้คืนไม่ได้`
-                        : "ทดสอบเสร็จแล้วลบได้ทั้งโครงการ พร้อมกลุ่มเรียนทั้งหมด (ยังไม่มีการสมัคร) กู้คืนไม่ได้"}
-                  </p>
-                  <ConfirmSubmitButton
-                    className={buttonClass("danger", "md")}
-                    confirmLabel="ลบโครงการทดสอบ"
-                    details={
-                      <p>
-                        {project.title}
-                        <br />
-                        {`ลิงก์ /enroll/${project.slug} จะใช้ไม่ได้ กลุ่มเรียนและการสมัครทุกรายการของโครงการนี้จะถูกลบ`}
-                      </p>
-                    }
-                    disabled={bypass}
-                    message="ลบโครงการทดสอบนี้พร้อมการสมัครทดสอบทั้งหมด"
-                    title="ลบโครงการทดสอบ"
-                  >
-                    <Trash2 aria-hidden="true" className="size-4" />
-                    ลบโครงการทดสอบ
-                  </ConfirmSubmitButton>
-                </form>
-              ) : countsFailed ? (
-                <p className="text-sm text-ink-muted">ตรวจจำนวนการสมัครไม่สำเร็จ ลองโหลดหน้าใหม่</p>
-              ) : counts.total ? (
-                <p className="text-sm text-ink-muted">
-                  {`ลบไม่ได้ เพราะมีประวัติการสมัคร ${counts.total} รายการ (รวมที่ยกเลิกแล้ว) ถ้าไม่ใช้แล้วให้เลิกเผยแพร่หรือปิดรับสมัคร และลบข้อมูลส่วนบุคคลที่แท็บ "ข้อมูลส่วนบุคคล" เมื่อจบโครงการ`}
-                </p>
-              ) : (
-                <form action={hh69DeleteCohort} className="grid gap-3 sm:flex sm:items-center sm:justify-between">
-                  <input name="cohortId" type="hidden" value={project.id} />
-                  <input name="returnTo" type="hidden" value={returnTo} />
-                  <p className="text-sm text-ink-muted">โครงการนี้ยังไม่มีคนสมัคร ลบได้ทั้งโครงการพร้อมกลุ่มเรียนทั้งหมด กู้คืนไม่ได้</p>
-                  <ConfirmSubmitButton
-                    className={buttonClass("danger", "md")}
-                    confirmLabel="ลบโครงการ"
-                    details={
-                      <p>
-                        {project.title}
-                        <br />
-                        ลิงก์ {`/enroll/${project.slug}`} จะใช้ไม่ได้ และกลุ่มเรียนทั้งหมดของโครงการนี้จะถูกลบ
-                      </p>
-                    }
-                    disabled={bypass}
-                    message="ลบโครงการนี้"
-                    title="ลบโครงการ"
-                  >
-                    <Trash2 aria-hidden="true" className="size-4" />
-                    ลบโครงการ
-                  </ConfirmSubmitButton>
-                </form>
-              )}
-            </section>
-          </>
-        ) : null}
-
-        {tab === "pdpa" ? (
-          <section className={`mt-6 ${card} grid gap-4`}>
-            <div>
-              <h2 className={hh69SectionTitle}>ลบข้อมูลส่วนบุคคลของโครงการนี้</h2>
-              <p className="mt-1 text-sm text-ink-muted">
-                เมื่อจบโครงการแล้ว ลบชื่อ นามสกุล ชื่อเล่น รหัสพนักงาน หมายเลขสมาชิก เบอร์โทร และ LINE ID ของผู้สมัครทุกคนใน &quot;{project.title}&quot;
-                เหลือเลขที่การจอง เวลาจอง และจำนวนที่นั่งไว้ดูสถิติ กู้คืนไม่ได้ ควร Export Excel ที่แท็บผู้สมัครเก็บไว้ก่อนถ้ายังต้องใช้
-              </p>
-            </div>
-            <dl className="grid grid-cols-2 gap-3 sm:w-fit sm:grid-cols-[repeat(2,12rem)]">
-              <div className="rounded-lg bg-canvas px-4 py-3">
-                <dt className="text-sm text-ink-muted">การสมัครทั้งหมด</dt>
-                <dd className="text-h2 font-semibold tabular-nums text-ink">{counts.total}</dd>
-              </div>
-              <div className="rounded-lg bg-canvas px-4 py-3">
-                <dt className="text-sm text-ink-muted">ยังมีข้อมูลส่วนบุคคล</dt>
-                <dd className="text-h2 font-semibold tabular-nums text-ink">{counts.remaining}</dd>
-              </div>
-            </dl>
-            {counts.remaining > 0 ? (
-              <Hh69AdminAnonymizeForm cohortId={project.id} disabled={bypass} remaining={counts.remaining} returnTo={returnTo} title={project.title} />
-            ) : (
-              <p className="text-sm font-medium text-success">{counts.total ? "ลบข้อมูลส่วนบุคคลของโครงการนี้ครบแล้ว" : "โครงการนี้ยังไม่มีการสมัคร"}</p>
-            )}
-          </section>
+          <Hh69AdminSettings
+            counts={counts}
+            countsFailed={countsFailed}
+            disabled={bypass}
+            learnerRules={learnerRules}
+            origin={origin}
+            project={project}
+            returnTo={returnTo}
+            status={status}
+          />
         ) : null}
       </div>
     </main>

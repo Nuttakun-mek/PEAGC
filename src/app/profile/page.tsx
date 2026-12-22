@@ -121,7 +121,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   return (
     <main className="min-h-screen bg-canvas px-4 py-5 text-ink sm:py-8">
       <div className="mx-auto w-full max-w-3xl">
-        <Link className="inline-flex h-9 items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline" href={backHref}>
+        <Link className="inline-flex h-11 items-center sm:h-9 gap-1.5 text-sm font-semibold text-brand-600 hover:underline" href={backHref}>
           <ArrowLeft className="size-4" aria-hidden="true" />
           หน้าสมาชิก
         </Link>

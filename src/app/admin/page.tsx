@@ -439,7 +439,7 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
         </section>
 
         <section aria-labelledby="modules-title" className="mt-5 flex flex-col gap-3 rounded-xl border border-line bg-white p-4 shadow-card sm:flex-row sm:items-center sm:justify-between">
-          <h2 className="text-sm font-semibold text-ink" id="modules-title">โมดูลที่เปิดให้สมาชิกใช้</h2>
+          <h2 className="text-sm font-semibold text-ink" id="modules-title">เมนูที่เปิดให้สมาชิกใช้</h2>
           <div className="flex flex-wrap items-center gap-2">
             {moduleCatalog.map((item) => (
               <StatusBadge key={item.key} kind="module" status={moduleState[item.key] ? "on" : "off"}>

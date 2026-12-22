@@ -59,8 +59,8 @@ export function MembersBulkApproveBar({ disabled, formId, ready, total }: { disa
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-warning-bg/60 px-5 py-3">
-      <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-warning-bg/60 px-4 py-3 sm:px-5">
+      <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-medium text-ink md:min-h-0">
         <input
           className="size-5 accent-brand-600"
           disabled={disabled}
@@ -72,7 +72,7 @@ export function MembersBulkApproveBar({ disabled, formId, ready, total }: { disa
       </label>
       <div className="flex flex-wrap items-center gap-3">
         {ready > 0 && ready < total ? (
-          <button className={buttonClass("secondary", "sm")} disabled={disabled} onClick={selectReady} type="button">
+          <button className={`${buttonClass("secondary", "sm")} max-md:h-11`} disabled={disabled} onClick={selectReady} type="button">
             เลือกเฉพาะที่ข้อมูลตรงกัน (<span className="tabular-nums">{ready}</span>)
           </button>
         ) : null}
@@ -80,7 +80,7 @@ export function MembersBulkApproveBar({ disabled, formId, ready, total }: { disa
           เลือกแล้ว <span className="font-semibold tabular-nums text-ink">{selected}</span> คน
         </span>
         <ConfirmSubmitButton
-          className={buttonClass("primary", "sm")}
+          className={`${buttonClass("primary", "sm")} max-md:h-11`}
           confirmLabel="อนุมัติ"
           disabled={disabled || selected === 0}
           message={`อนุมัติสมาชิกที่เลือก ${selected} คน ทุกคนได้เลขสมาชิกและเข้าใช้งานได้ทันที ระบบเชื่อมข้อมูลเดิมให้เฉพาะที่รหัสพนักงานและชื่อตรงกัน`}

@@ -122,7 +122,7 @@ export function Hh69AdminWaits({ cohortId, disabled, moves, queues, ready, statu
                 ))}
               </ul>
             ) : (
-              <p className={`${card} mt-3 text-sm text-ink-muted`}>{now.length ? "ไม่มีคิวอื่น" : "ยังไม่มีใครรอคิว เปิดหรือปิดคิวรอได้ที่แท็บตั้งค่าโครงการ"}</p>
+              <p className={`${card} mt-3 text-sm text-ink-muted`}>{now.length ? "ไม่มีคิวอื่น" : "ยังไม่มีใครรอคิว เปิดหรือปิดคิวรอได้ที่แท็บตั้งค่า หัวข้อกติกาสำหรับผู้เรียน"}</p>
             )}
           </section>
 

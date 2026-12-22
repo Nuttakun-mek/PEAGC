@@ -15,7 +15,9 @@ import {
   type Hh69ProjectTotals,
   hh69AdminStatusText,
   hh69AdminStatusTone,
+  hh69AdminTabOf,
   hh69AdminTabs,
+  hh69AdminViews,
   hh69ScheduleLabel,
 } from "@/lib/hh69/admin";
 import { hh69Schedule } from "@/lib/hh69/series";
@@ -93,27 +95,54 @@ export function Hh69AdminProjectHeader({
   );
 }
 
-/** Tabs of one project. */
+/**
+ * The four tabs of one project, and under a tab with more than one view (ภาพรวม, กลุ่มและผู้เรียน)
+ * a second row of links to its views. Old `?tab=` links land on the view they always opened.
+ */
 export function Hh69AdminProjectTabs({ hrefFor, tab }: { hrefFor: (tab: Hh69AdminTab) => string; tab: Hh69AdminTab }) {
+  const current = hh69AdminTabOf(tab);
+  const views = current.views.length > 1 ? hh69AdminViews.filter((view) => current.views.includes(view.key)) : [];
   return (
-    <nav aria-label="ส่วนของโครงการ" className="-mx-4 mt-5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-      <ul className="flex min-w-max gap-1 border-b border-line">
-        {hh69AdminTabs.map((item) => {
-          const active = item.key === tab;
-          return (
-            <li key={item.key}>
-              <Link
-                aria-current={active ? "page" : undefined}
-                className={`-mb-px inline-flex h-11 items-center whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition ${active ? "border-brand-600 text-brand-600" : "border-transparent text-ink-muted hover:border-line hover:text-brand-600"}`}
-                href={hrefFor(item.key)}
-              >
-                {item.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <>
+      <nav aria-label="ส่วนของโครงการ" className="-mx-4 mt-5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+        <ul className="flex min-w-max gap-1 border-b border-line">
+          {hh69AdminTabs.map((item) => {
+            const active = item.key === current.key;
+            return (
+              <li key={item.key}>
+                <Link
+                  aria-current={active ? "page" : undefined}
+                  className={`-mb-px inline-flex h-11 items-center whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition ${active ? "border-brand-600 text-brand-600" : "border-transparent text-ink-muted hover:border-line hover:text-brand-600"}`}
+                  href={hrefFor(item.views[0])}
+                >
+                  {item.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
+      {views.length ? (
+        <nav aria-label={`มุมมองของ${current.label}`} className="mt-3">
+          <ul className="flex flex-wrap gap-2">
+            {views.map((view) => {
+              const active = view.key === tab;
+              return (
+                <li key={view.key}>
+                  <Link
+                    aria-current={active ? "page" : undefined}
+                    className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold transition ${active ? "border-brand-600 bg-brand-50 text-brand-700" : "border-line bg-white text-ink-muted hover:border-brand-600 hover:text-brand-600"}`}
+                    href={hrefFor(view.key)}
+                  >
+                    {view.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      ) : null}
+    </>
   );
 }
 

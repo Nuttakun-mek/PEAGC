@@ -29,10 +29,10 @@ const icons: Record<ModuleKey, (typeof appIcons)[keyof typeof appIcons]> = {
 };
 
 const statusMessages: Record<string, string> = {
-  "invalid-module": "ไม่พบโมดูลที่เลือก",
-  "module-closed": "ปิดโมดูลแล้ว สมาชิกจะไม่เห็นเมนูนี้ ผู้ดูแลยังเตรียมข้อมูลได้ตามปกติ",
-  "module-opened": "เปิดโมดูลให้สมาชิกใช้แล้ว",
-  "module-update-failed": "บันทึกไม่สำเร็จ เฉพาะเจ้าของระบบหรือผู้ดูแลชมรมที่เปิด/ปิดโมดูลได้",
+  "invalid-module": "ไม่พบเมนูที่เลือก",
+  "module-closed": "ปิดเมนูนี้แล้ว สมาชิกจะไม่เห็น ผู้ดูแลยังเตรียมข้อมูลได้ตามปกติ",
+  "module-opened": "เปิดเมนูนี้ให้สมาชิกใช้แล้ว",
+  "module-update-failed": "บันทึกไม่สำเร็จ เฉพาะเจ้าของระบบหรือผู้ดูแลชมรมที่เปิดหรือปิดเมนูได้",
 };
 
 /** "/admin/lessons" → the menu name of that page, e.g. "ปฏิทินและเช็กชื่อ". */
@@ -70,9 +70,21 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
     <main className="min-h-screen px-4 py-6 text-ink">
       <section className="mx-auto w-full max-w-7xl">
         <PageHeader
-          description="เลือกว่าสมาชิกเห็นเมนูไหนบ้าง โมดูลที่ปิด สมาชิกจะไม่เห็น แต่ผู้ดูแลยังเตรียมข้อมูลล่วงหน้าได้"
-          title="เปิด/ปิดโมดูล"
+          description="เมนูที่สมาชิกเห็น การรับสมาชิกและค่าบำรุง และบัญชีรับเงิน"
+          title="ตั้งค่าชมรม"
         />
+
+        <nav aria-label="ในหน้านี้" className="mt-4 flex gap-2 overflow-x-auto pb-1">
+          {[
+            ["#menus", "เมนูที่สมาชิกเห็น"],
+            ["#membership", "การรับสมาชิกและค่าบำรุง"],
+            ["#payment-settings", "บัญชีรับเงิน"],
+          ].map(([href, label]) => (
+            <a className="inline-flex h-11 shrink-0 items-center rounded-full border border-line bg-white px-4 text-sm font-semibold text-ink-muted transition hover:border-brand-600 hover:text-brand-600" href={href} key={href}>
+              {label}
+            </a>
+          ))}
+        </nav>
 
         {statusMessage ? (
           <StatusBanner className="mt-5" floating tone={params.status === "module-closed" ? "warning" : toneForStatus(params.status)}>
@@ -86,11 +98,14 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
           </StatusBanner>
         ) : !canManage ? (
           <StatusBanner className="mt-5" tone="info">
-            ดูได้อย่างเดียว เฉพาะเจ้าของระบบหรือผู้ดูแลชมรมที่เปิด/ปิดโมดูลได้
+            ดูได้อย่างเดียว เฉพาะเจ้าของระบบหรือผู้ดูแลชมรมที่แก้หน้านี้ได้
           </StatusBanner>
         ) : null}
 
-        <ul className="mt-6 grid gap-3">
+        <section aria-labelledby="menus-title" className="mt-6 scroll-mt-20" id="menus">
+        <h2 className="text-h2 font-semibold text-ink" id="menus-title">เมนูที่สมาชิกเห็น</h2>
+        <p className="mt-1 text-sm text-ink-muted">เมนูที่ปิด สมาชิกจะไม่เห็น แต่เจ้าหน้าที่ยังเตรียมข้อมูลล่วงหน้าได้</p>
+        <ul className="mt-3 grid gap-3">
           {moduleCatalog.map((item) => {
             const Icon = icons[item.key];
             const enabled = modules[item.key];
@@ -110,7 +125,7 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-h3 font-semibold text-ink">{item.label}</h2>
+                      <h3 className="text-h3 font-semibold text-ink">{item.label}</h3>
                       <StatusBadge kind="module" status={enabled ? "on" : "off"}>
                         {enabled ? "สมาชิกใช้ได้" : "ปิดสำหรับสมาชิก"}
                       </StatusBadge>
@@ -141,12 +156,13 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
           })}
           <li className="flex flex-col gap-1 rounded-xl border border-line bg-canvas p-5 text-sm text-ink-muted">
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-h3 font-semibold text-ink">ส่วนหลัก</h2>
+              <h3 className="text-h3 font-semibold text-ink">ส่วนหลัก</h3>
               <StatusBadge tone="success">เปิดตลอด</StatusBadge>
             </div>
             <p>บัญชีสมาชิก การยืนยันกับฐานสมาชิกสมาคม และข้อมูลส่วนตัว ปิดไม่ได้</p>
           </li>
         </ul>
+        </section>
 
         <MembershipSettingsCard canManage={canManage} clubId={access.clubId} isBypass={access.isBypass} status={params.status} />
 

@@ -227,7 +227,7 @@ export function Hh69AdminRounds({
           โครงการนี้เรียน <strong className="tabular-nums">{schedule.session_count}</strong> ครั้ง · <strong>กลุ่มเรียน</strong> 1 กลุ่ม = วันและเวลาที่มาเรียนทุกสัปดาห์
           เช่น &quot;ทุกวันจันทร์ 17:00–18:30 น.&quot; (สัปดาห์ละครั้ง) หรือ &quot;ทุกวันจันทร์และวันพฤหัสบดี&quot; (สัปดาห์ละ 2 ครั้ง จบเร็วขึ้นครึ่งหนึ่ง)
           ผู้สมัครเลือกกลุ่ม แล้วได้ที่นั่งครบทั้ง {schedule.session_count} ครั้ง
-          {schedule.skip_dates.length ? ` · มีวันงดเรียน ${schedule.skip_dates.length} วัน (ตั้งที่แท็บตั้งค่าโครงการ)` : ""}
+          {schedule.skip_dates.length ? ` · มีวันงดเรียน ${schedule.skip_dates.length} วัน (ตั้งที่แท็บตั้งค่า)` : ""}
         </span>
       </p>
 

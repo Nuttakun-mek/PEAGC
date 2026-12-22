@@ -112,6 +112,7 @@ export async function hh69CancelSeat(formData: FormData) {
   const db = await staffDb();
   const { data, error } = await db.rpc("cancel_seat", { target_seat: seatId, why: getString(formData, "reason").slice(0, 300) || null });
   if (error) logDbError("hh69.cancel_seat", error);
+  if (formData.has("returnTo")) backToLessons(formData, error ? "failed" : String(data));
   back(cohortId, error ? "sessions-failed" : String(data), week);
 }
 
@@ -122,10 +123,14 @@ export async function hh69BookSeat(formData: FormData) {
   const bookingId = getString(formData, "bookingId");
   const week = getString(formData, "week");
   if (!isHh69Id(cohortId) || !isHh69Id(sessionId)) redirect(`${HH69_ADMIN_PATH}?status=not-found`);
-  if (!isHh69Id(bookingId)) back(cohortId, "pick-learner", week);
+  if (!isHh69Id(bookingId)) {
+    if (formData.has("returnTo")) backToLessons(formData, "pick-learner");
+    back(cohortId, "pick-learner", week);
+  }
   const db = await staffDb();
   const { data, error } = await db.rpc("book_seat", { target_booking: bookingId, target_session: sessionId });
   if (error) logDbError("hh69.book_seat", error);
+  if (formData.has("returnTo")) backToLessons(formData, error ? "failed" : String(data));
   back(cohortId, error ? "sessions-failed" : String(data), week);
 }
 
@@ -138,6 +143,7 @@ export async function hh69CancelSession(formData: FormData) {
   const db = await staffDb();
   const { error } = await db.rpc("cancel_session", { target_session: sessionId, why: getString(formData, "reason").slice(0, 300) || null });
   if (error) logDbError("hh69.cancel_session", error);
+  if (formData.has("returnTo")) backToLessons(formData, error ? "failed" : "session-cancelled");
   back(cohortId, error ? "sessions-failed" : "session-cancelled", week);
 }
 

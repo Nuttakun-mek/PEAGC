@@ -76,7 +76,7 @@ test("staff close and open course booking for members on the courses page; the c
   await page.goto("/admin/lessons?tab=courses");
   const menu = (name: string) => page.locator("aside, nav").getByRole("link", { name }).first();
   const section = page.locator("#member-booking");
-  for (const [from, to, confirm] of [["เปิดอยู่", "ปิดอยู่", "ปิดโมดูล"], ["ปิดอยู่", "เปิดอยู่", "เปิดโมดูล"]]) {
+  for (const [from, to, confirm] of [["เปิดอยู่", "ปิดอยู่", "ปิดเมนูนี้"], ["ปิดอยู่", "เปิดอยู่", "เปิดเมนูนี้"]]) {
     await expect(section).toContainText(from);
     await section.getByRole("switch").click();
     await page.getByRole("button", { name: confirm }).click();

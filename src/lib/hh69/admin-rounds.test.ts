@@ -17,6 +17,8 @@ import {
   hh69SchemaMissing,
   hh69SlugProblem,
   hh69WithStatus,
+  hh69AdminTabOf,
+  hh69AdminTabs,
   parseHh69AdminTab,
 } from "./admin";
 
@@ -104,6 +106,17 @@ describe("admin links", () => {
     expect(parseHh69AdminTab("cohort")).toBe("settings");
     expect(parseHh69AdminTab("nope")).toBe("overview");
     expect(parseHh69AdminTab(undefined)).toBe("overview");
+  });
+
+  it("keeps the old tab links of the eight-tab page", () => {
+    // ข้อมูลส่วนบุคคล is a section of ตั้งค่า now; the rest are views under the four tabs.
+    expect(parseHh69AdminTab("pdpa")).toBe("settings");
+    expect(parseHh69AdminTab("people")).toBe("rounds");
+    for (const view of ["rounds", "bookings", "waits", "credits", "sessions", "settings"] as const) expect(parseHh69AdminTab(view)).toBe(view);
+    expect(hh69AdminTabOf("waits").key).toBe("people");
+    expect(hh69AdminTabOf("credits").key).toBe("overview");
+    expect(hh69AdminTabOf("settings").key).toBe("settings");
+    expect(hh69AdminTabs).toHaveLength(4);
   });
 
   it("only returns to the list, /new or a project page, and replaces the status", () => {

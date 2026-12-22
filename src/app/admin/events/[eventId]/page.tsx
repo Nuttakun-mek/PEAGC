@@ -818,7 +818,7 @@ export default async function EventOperationsPage({ params, searchParams }: Page
                             <input name="eventId" type="hidden" value={event.id} />
                             <input name="registrationId" type="hidden" value={row.id} />
                             <label className="sr-only" htmlFor={`move-${row.id}`}>ย้าย {playerName(row)} ไปก๊วน</label>
-                            <select className="h-9 rounded-lg border border-line bg-white px-2 text-ink outline-none focus:border-brand-600" defaultValue="" id={`move-${row.id}`} name="groupId">
+                            <select className="h-11 rounded-lg sm:h-9 border border-line bg-white px-2 text-ink outline-none focus:border-brand-600" defaultValue="" id={`move-${row.id}`} name="groupId">
                               <option value="">นำออก</option>
                               {openGroups
                                 .filter((target) => target.id !== group.id)

@@ -221,7 +221,7 @@ export function Hh69SkipDatesField({ defaultDates, disabled, max }: { defaultDat
               {message}
             </p>
           ) : null}
-          <span className={fieldHint}>กด &quot;บันทึกโครงการ&quot; เพื่อใช้วันงดเรียนนี้กับทุกกลุ่มเรียน</span>
+          <span className={fieldHint}>บันทึกแล้วทุกกลุ่มเรียนงดเรียนวันเหล่านี้</span>
         </div>
       </div>
     </div>

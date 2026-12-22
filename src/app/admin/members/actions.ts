@@ -122,7 +122,9 @@ async function setMemberType(supabase: Client, { clubId, formData, memberId, typ
 }
 
 function redirectMembers(status: string, memberId?: string, filter?: string, extra?: Record<string, string>): never {
-  const params = new URLSearchParams({ status });
+  // The list (search, filters, page) first: the answer's own keys below win over it.
+  const params = new URLSearchParams(extra);
+  params.set("status", status);
 
   if (memberId) {
     params.set("member", memberId);
@@ -130,11 +132,21 @@ function redirectMembers(status: string, memberId?: string, filter?: string, ext
   if (filter) {
     params.set("filter", filter);
   }
-  for (const [key, value] of Object.entries(extra ?? {})) {
-    params.set(key, value);
-  }
 
   redirect(`/admin/members?${params.toString()}${memberId ? `#member-${memberId}` : ""}`);
+}
+
+/** Annotated where used (`const back: MembersRedirect`), so TypeScript knows the call does not return. */
+type MembersRedirect = (status: string, memberId?: string, filter?: string, extra?: Record<string, string>) => never;
+
+/**
+ * redirectMembers that keeps the list the form came from (its hidden `list` field: search,
+ * filters, page), so "รายชื่อสมาชิก" on the edit view goes back to the same list after a save.
+ */
+function keepingList(formData: FormData): MembersRedirect {
+  const filters = parseMemberListParams(Object.fromEntries(new URLSearchParams(getString(formData, "list"))));
+  const list = Object.fromEntries(new URLSearchParams(memberListHref(filters, { page: filters.page })));
+  return (status, memberId, filter, extra) => redirectMembers(status, memberId, filter, { ...list, ...extra });
 }
 
 async function requireAdminClub() {
@@ -266,28 +278,29 @@ function archiveFields(status: string, previousArchivedAt: string | null | undef
 }
 
 export async function createMember(formData: FormData) {
+  const back: MembersRedirect = keepingList(formData);
   const { clubId, supabase, userId } = await requireAdminClub();
   const parsed = getMemberPayload(formData, clubId, userId);
 
   if (!parsed.payload) {
-    redirectMembers(parsed.error);
+    back(parsed.error);
   }
   const { payload } = parsed;
   if (hasCorruptedMemberText(payload)) {
-    redirectMembers("text-corrupted");
+    back("text-corrupted");
   }
 
   if (payload.status !== "archived") {
     const owner = await findEmployeeCodeOwner(supabase, clubId, payload.employee_code);
     if (owner) {
-      redirectMembers("employee-code-taken", owner.id, undefined, { ref: ownerRef(owner) });
+      back("employee-code-taken", owner.id, undefined, { ref: ownerRef(owner) });
     }
   }
 
   const memberCode = await resolveMemberCode(supabase, clubId, getString(formData, "memberCode"));
 
   if (memberCode.error || !memberCode.code) {
-    redirectMembers(memberCode.error ?? "member-code-generate-failed");
+    back(memberCode.error ?? "member-code-generate-failed");
   }
 
   payload.member_code = memberCode.code;
@@ -306,7 +319,7 @@ export async function createMember(formData: FormData) {
 
   if (error || !member) {
     logDbError("members.create", error);
-    redirectMembers(uniqueViolationStatus(error, "member-code-taken") ?? failureStatus("create-failed", error));
+    back(uniqueViolationStatus(error, "member-code-taken") ?? failureStatus("create-failed", error));
   }
 
   await supabase.from("audit_logs").insert({
@@ -319,25 +332,26 @@ export async function createMember(formData: FormData) {
     metadata: { source: "admin.members" },
   });
 
-  redirectMembers("created", member.id);
+  back("created", member.id);
 }
 
 export async function updateMember(formData: FormData) {
+  const back: MembersRedirect = keepingList(formData);
   const memberId = getString(formData, "memberId");
 
   if (!memberId) {
-    redirectMembers("missing-required");
+    back("missing-required");
   }
 
   const { clubId, supabase, userId } = await requireAdminClub();
   const parsed = getMemberPayload(formData, clubId, userId);
 
   if (!parsed.payload) {
-    redirectMembers(parsed.error, memberId);
+    back(parsed.error, memberId);
   }
   const { payload } = parsed;
   if (hasCorruptedMemberText(payload)) {
-    redirectMembers("text-corrupted", memberId);
+    back("text-corrupted", memberId);
   }
 
   const { data: before } = await supabase
@@ -348,20 +362,20 @@ export async function updateMember(formData: FormData) {
     .maybeSingle();
 
   if (!before) {
-    redirectMembers("update-not-found", memberId);
+    back("update-not-found", memberId);
   }
 
   if (payload.status !== "archived") {
     const owner = await findEmployeeCodeOwner(supabase, clubId, payload.employee_code, memberId);
     if (owner) {
-      redirectMembers("employee-code-taken", memberId, undefined, { ref: ownerRef(owner) });
+      back("employee-code-taken", memberId, undefined, { ref: ownerRef(owner) });
     }
   }
 
   const memberCode = await resolveMemberCode(supabase, clubId, getString(formData, "memberCode"), before.member_code);
 
   if (memberCode.error || !memberCode.code) {
-    redirectMembers(memberCode.error ?? "member-code-generate-failed", memberId);
+    back(memberCode.error ?? "member-code-generate-failed", memberId);
   }
 
   payload.member_code = memberCode.code;
@@ -370,7 +384,7 @@ export async function updateMember(formData: FormData) {
   const wantedType = payload.member_type_id ?? before.member_type_id ?? generalType(types)?.id ?? null;
   const typeCrosses = Boolean(wantedType) && isTeacher(wantedType) !== isTeacher(before.member_type_id);
   if (isTeacher(before.member_type_id) && payload.status === "archived") {
-    redirectMembers("instructor-archive-blocked", memberId);
+    back("instructor-archive-blocked", memberId);
   }
   payload.member_type_id = typeCrosses ? before.member_type_id : wantedType;
 
@@ -384,10 +398,10 @@ export async function updateMember(formData: FormData) {
 
   if (error) {
     logDbError("members.update", error);
-    redirectMembers(uniqueViolationStatus(error, "member-code-taken") ?? failureStatus("update-failed", error), memberId);
+    back(uniqueViolationStatus(error, "member-code-taken") ?? failureStatus("update-failed", error), memberId);
   }
   if (!saved) {
-    redirectMembers("update-not-found", memberId);
+    back("update-not-found", memberId);
   }
 
   await supabase.from("audit_logs").insert({
@@ -403,10 +417,10 @@ export async function updateMember(formData: FormData) {
 
   if (typeCrosses && wantedType) {
     const problem = await setMemberType(supabase, { clubId, formData, memberId, typeId: wantedType, userId });
-    if (problem) redirectMembers("type-failed", memberId, undefined, { ref: problem });
+    if (problem) back("type-failed", memberId, undefined, { ref: problem });
     // The number changed with the type: say which one it is now.
     const { data: now } = await supabase.from("members").select("member_code").eq("club_id", clubId).eq("id", memberId).maybeSingle();
-    redirectMembers("updated", memberId, undefined, now?.member_code ? { ref: String(now.member_code) } : undefined);
+    back("updated", memberId, undefined, now?.member_code ? { ref: String(now.member_code) } : undefined);
   }
 
   // An instructor's number is their instructor code: saved on the instructor, the database then
@@ -416,22 +430,26 @@ export async function updateMember(formData: FormData) {
     const problem = coach
       ? await saveCoachCode(supabase, { clubId, coachId: coach.id, formData, saved: { no: coach.code_no, typeId: coach.type_id }, source: "admin.members", userId })
       : "not-found";
-    if (problem) redirectMembers("coach-code-failed", memberId, undefined, { ref: problem });
+    if (problem) back("coach-code-failed", memberId, undefined, { ref: problem });
   }
 
-  redirectMembers("updated", memberId, payload.status === "archived" ? "archived" : undefined);
+  back("updated", memberId, payload.status === "archived" ? "archived" : undefined);
 }
 
 /**
- * After the review card: the same list (search, filters, page), the row in place and nothing opened.
- * Only "แก้ไข" opens the edit panel (`member=`). An approved member leaves the รอตรวจ list, so there
- * the page returns to the top of the list, where the next one is.
+ * After the review card: the same list (search, filters, page) with the review queue open.
+ * Approved → the next applicant (`next` from the card, else the first still waiting); refused →
+ * the same applicant again, so it can be put right. `row` marks the member just reviewed. An
+ * approved member leaves the รอตรวจ list, so there the list goes back to its first page.
  */
 function backToReview(formData: FormData, memberId: string, status: string, extra: Record<string, string> = {}): never {
   const filters = parseMemberListParams(Object.fromEntries(new URLSearchParams(getString(formData, "list"))));
-  const leavesList = status.startsWith("approved") && (filters.lifecycle === "pending" || filters.reason !== "all");
-  const query = memberListHref(filters, { page: leavesList ? 1 : filters.page }, { row: memberId, status, ...extra });
-  redirect(`/admin/members${query}#${leavesList ? "member-list-title" : `member-${memberId}`}`);
+  const approved = status.startsWith("approved");
+  const next = getString(formData, "next");
+  const review = approved ? (/^[0-9a-f-]{36}$/i.test(next) && next !== memberId ? next : "next") : memberId;
+  const leavesList = approved && (filters.lifecycle === "pending" || filters.reason !== "all");
+  const query = memberListHref(filters, { page: leavesList ? 1 : filters.page }, { review, row: memberId, status, ...extra });
+  redirect(`/admin/members${query}#review-queue`);
 }
 
 /** Classes that came with the lesson applications now linked to this member. */
@@ -566,10 +584,11 @@ const openRegistrationStatuses = ["registered", "pending_payment", "payment_revi
  * lesson seat or event registration, which would otherwise be orphaned.
  */
 export async function archiveMember(formData: FormData) {
+  const back: MembersRedirect = keepingList(formData);
   const memberId = getString(formData, "memberId");
 
   if (!memberId) {
-    redirectMembers("missing-required");
+    back("missing-required");
   }
 
   const { clubId, supabase, userId } = await requireAdminClub();
@@ -581,10 +600,10 @@ export async function archiveMember(formData: FormData) {
     .maybeSingle();
 
   if (!before) {
-    redirectMembers("update-not-found", memberId);
+    back("update-not-found", memberId);
   }
   if (await isInstructor(supabase, memberId)) {
-    redirectMembers("instructor-archive-blocked", memberId);
+    back("instructor-archive-blocked", memberId);
   }
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
@@ -605,10 +624,10 @@ export async function archiveMember(formData: FormData) {
 
   if (lessonError || eventError) {
     logDbError("members.archive.check", lessonError ?? eventError);
-    redirectMembers(failureStatus("archive-failed", lessonError ?? eventError), memberId);
+    back(failureStatus("archive-failed", lessonError ?? eventError), memberId);
   }
   if ((lessonCount ?? 0) > 0 || (eventCount ?? 0) > 0) {
-    redirectMembers("member-archive-blocked", memberId);
+    back("member-archive-blocked", memberId);
   }
 
   const { data: saved, error } = await supabase
@@ -621,7 +640,7 @@ export async function archiveMember(formData: FormData) {
 
   if (error || !saved) {
     logDbError("members.archive", error);
-    redirectMembers(failureStatus("archive-failed", error), memberId);
+    back(failureStatus("archive-failed", error), memberId);
   }
 
   await supabase.from("audit_logs").insert({
@@ -634,14 +653,15 @@ export async function archiveMember(formData: FormData) {
     metadata: { source: "admin.members" },
   });
 
-  redirectMembers("member-archived");
+  back("member-archived");
 }
 
 export async function restoreMember(formData: FormData) {
+  const back: MembersRedirect = keepingList(formData);
   const memberId = getString(formData, "memberId");
 
   if (!memberId) {
-    redirectMembers("missing-required");
+    back("missing-required");
   }
 
   const { clubId, supabase, userId } = await requireAdminClub();
@@ -653,7 +673,7 @@ export async function restoreMember(formData: FormData) {
     .maybeSingle();
   const restoreOwner = await findEmployeeCodeOwner(supabase, clubId, archived?.employee_code ?? null, memberId);
   if (restoreOwner) {
-    redirectMembers("employee-code-taken", memberId, "archived", { ref: ownerRef(restoreOwner) });
+    back("employee-code-taken", memberId, "archived", { ref: ownerRef(restoreOwner) });
   }
 
   const { data: saved, error } = await supabase
@@ -666,7 +686,7 @@ export async function restoreMember(formData: FormData) {
 
   if (error || !saved) {
     logDbError("members.restore", error);
-    redirectMembers(uniqueViolationStatus(error, "restore-failed") ?? failureStatus("restore-failed", error), memberId, "archived");
+    back(uniqueViolationStatus(error, "restore-failed") ?? failureStatus("restore-failed", error), memberId, "archived");
   }
 
   await supabase.from("audit_logs").insert({
@@ -679,7 +699,7 @@ export async function restoreMember(formData: FormData) {
     metadata: { source: "admin.members" },
   });
 
-  redirectMembers("member-restored", memberId);
+  back("member-restored", memberId);
 }
 
 // ---------- membership lifecycle (phase 2) ----------
@@ -784,14 +804,15 @@ const lifecycleTargets: Record<string, { action: string; status: string }> = {
 
 /** ระงับ / คืนสิทธิ์ / พ้นสภาพ with a reason (stored on the member and in audit_logs). */
 export async function changeMemberLifecycle(formData: FormData) {
+  const back: MembersRedirect = keepingList(formData);
   const memberId = getString(formData, "memberId");
   const change = lifecycleTargets[getString(formData, "change")];
   const reason = getString(formData, "reason").slice(0, 300);
   if (!memberId || !change) {
-    redirectMembers("missing-required", memberId || undefined);
+    back("missing-required", memberId || undefined);
   }
   if (!reason) {
-    redirectMembers("lifecycle-needs-reason", memberId);
+    back("lifecycle-needs-reason", memberId);
   }
 
   const { clubId, supabase, userId } = await requireAdminClub();
@@ -802,7 +823,7 @@ export async function changeMemberLifecycle(formData: FormData) {
     .eq("id", memberId)
     .maybeSingle();
   if (!before || before.archived_at) {
-    redirectMembers("update-not-found", memberId);
+    back("update-not-found", memberId);
   }
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
@@ -820,7 +841,7 @@ export async function changeMemberLifecycle(formData: FormData) {
   if (error || !saved) {
     logDbError("members.lifecycle", error);
     // The old status check (before the migration) rejects the new values.
-    redirectMembers(error?.code === "23514" ? "db-outdated" : failureStatus("update-failed", error), memberId);
+    back(error?.code === "23514" ? "db-outdated" : failureStatus("update-failed", error), memberId);
   }
 
   await recordAudit(supabase, {
@@ -834,17 +855,18 @@ export async function changeMemberLifecycle(formData: FormData) {
     metadata: { reason, source: "admin.members" },
   });
 
-  redirectMembers(`lifecycle-${getString(formData, "change")}`, memberId);
+  back(`lifecycle-${getString(formData, "change")}`, memberId);
 }
 
 /** Set the membership end date by hand (e.g. fee paid in cash), with a reason. */
 export async function setMembershipExpiry(formData: FormData) {
+  const back: MembersRedirect = keepingList(formData);
   const memberId = getString(formData, "memberId");
   const expiresAt = getString(formData, "membershipExpiresAt");
   const reason = getString(formData, "reason").slice(0, 300);
-  if (!memberId) redirectMembers("missing-required");
-  if (expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) redirectMembers("expiry-invalid", memberId);
-  if (!reason) redirectMembers("lifecycle-needs-reason", memberId);
+  if (!memberId) back("missing-required");
+  if (expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) back("expiry-invalid", memberId);
+  if (!reason) back("lifecycle-needs-reason", memberId);
 
   const { clubId, supabase, userId } = await requireAdminClub();
   const { data: before } = await supabase
@@ -853,7 +875,7 @@ export async function setMembershipExpiry(formData: FormData) {
     .eq("club_id", clubId)
     .eq("id", memberId)
     .maybeSingle();
-  if (!before) redirectMembers("update-not-found", memberId);
+  if (!before) back("update-not-found", memberId);
 
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
   const update: Record<string, unknown> = { membership_expires_at: expiresAt || null, updated_by: userId };
@@ -865,7 +887,7 @@ export async function setMembershipExpiry(formData: FormData) {
   const { error } = await supabase.from("members").update(update).eq("club_id", clubId).eq("id", memberId);
   if (error) {
     logDbError("members.set_expiry", error);
-    redirectMembers(failureStatus("update-failed", error), memberId);
+    back(failureStatus("update-failed", error), memberId);
   }
   await recordAudit(supabase, {
     action: "member.expiry_set",
@@ -877,7 +899,7 @@ export async function setMembershipExpiry(formData: FormData) {
     entityType: "members",
     metadata: { reason, source: "admin.members" },
   });
-  redirectMembers("expiry-saved", memberId);
+  back("expiry-saved", memberId);
 }
 
 /** PDPA deletion request: archive the member (and close the request) or decline with a note. */

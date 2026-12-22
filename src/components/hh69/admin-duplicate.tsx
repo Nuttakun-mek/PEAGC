@@ -20,7 +20,7 @@ const kinds: { description: string; key: Hh69CopyKind; label: string }[] = [
     label: "โครงการทดสอบ",
   },
   {
-    description: "ตั้งต้นโครงการถัดไปจากการตั้งค่านี้ ยังไม่เผยแพร่จนกว่าจะเปิดที่แท็บตั้งค่าโครงการ",
+    description: "ตั้งต้นโครงการถัดไปจากการตั้งค่านี้ ยังไม่เผยแพร่จนกว่าจะเปิดที่แท็บตั้งค่า",
     key: "copy",
     label: "โครงการใหม่",
   },
@@ -34,20 +34,26 @@ const kinds: { description: string; key: Hh69CopyKind; label: string }[] = [
 export function Hh69AdminDuplicateButton({
   cohortId,
   cohortTitle,
+  defaultKind = "test",
   disabled,
+  label = "ทำสำเนา",
   returnTo,
   suggestions,
 }: {
   cohortId: string;
   cohortTitle: string;
+  /** what the copy is for until staff choose: a test project on a project page, a new one on the new-project page */
+  defaultKind?: Hh69CopyKind;
   disabled: boolean;
+  /** text of the button that opens the dialog */
+  label?: string;
   returnTo: string;
   suggestions: Record<Hh69CopyKind, Suggestion>;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
-  const [kind, setKind] = useState<Hh69CopyKind>("test");
-  const [title, setTitle] = useState(suggestions.test.title);
-  const [slug, setSlug] = useState(suggestions.test.slug);
+  const [kind, setKind] = useState<Hh69CopyKind>(defaultKind);
+  const [title, setTitle] = useState(suggestions[defaultKind].title);
+  const [slug, setSlug] = useState(suggestions[defaultKind].slug);
   const [firstDate, setFirstDate] = useState("");
   const [edited, setEdited] = useState({ slug: false, title: false });
 
@@ -61,7 +67,7 @@ export function Hh69AdminDuplicateButton({
     <>
       <button className={`${buttonClass("secondary", "md")} shrink-0`} disabled={disabled} onClick={() => dialogRef.current?.showModal()} type="button">
         <CopyPlus aria-hidden="true" className="size-4" />
-        ทำสำเนา
+        {label}
       </button>
       <dialog
         aria-labelledby="hh69-duplicate-title"

@@ -2,12 +2,14 @@ import { ChevronRight, Phone, X } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { hh69GrantMakeup, hh69MarkDay, hh69SetClassCoach } from "@/app/admin/enroll/session-actions";
+import { hh69BookSeat, hh69CancelSeat, hh69CancelSession, hh69GrantMakeup, hh69MarkDay, hh69SetClassCoach } from "@/app/admin/enroll/session-actions";
+import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
+import { LessonsAdminDialog } from "@/components/lessons-admin-dialog";
 import { Hh69WaitPeople } from "@/components/hh69/admin-waits";
 import { Hh69ClassNoteText } from "@/components/hh69/class-note";
 import { SubmitButton } from "@/components/submit-button";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { buttonClass, fieldInputClass } from "@/components/ui/styles";
+import { buttonClass, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { formatPhone, formatThaiDateLong, phoneHref } from "@/lib/display";
 import { hh69ApplicantName, hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
 import { type ClassLearner, lessonNumber } from "@/lib/hh69/class-learners";
@@ -26,7 +28,8 @@ const marks = [
 
 /**
  * A project class opened from the lesson calendar: who is in it, ticking them in, the make-up for an
- * absence and another instructor for this class, without leaving the calendar. Changing who is in it stays on the project's page.
+ * absence, another instructor for this class, adding a learner, cancelling a seat or the whole class,
+ * without leaving the calendar.
  */
 export function Hh69ClassPanel({
   checkinMinutes = HH69_CHECKIN_MINUTES,
@@ -42,6 +45,7 @@ export function Hh69ClassPanel({
   queue,
   request,
   returnTo,
+  takers,
 }: {
   /** how long before the class check-in opens, as the project says */
   checkinMinutes?: number;
@@ -64,6 +68,8 @@ export function Hh69ClassPanel({
   /** a request for leave or a stand-in to decide, or "needs an instructor" */
   request?: ReactNode;
   returnTo: string;
+  /** learners of the project with classes left who are not in this one; undefined: not loaded */
+  takers?: readonly { id: string; label: string }[];
 }) {
   const seats = hh69LiveSeats(item.seats).sort((a, b) => hh69ApplicantName(a.booking).localeCompare(hh69ApplicantName(b.booking), "th"));
   const day = hh69BangkokDate(item.starts_at) ?? "";
@@ -72,6 +78,8 @@ export function Hh69ClassPanel({
   const free = Math.max(0, item.capacity - seats.length);
   const others = coaches.filter((coach) => coach.id !== item.coach_id);
   const canChangeCoach = !request && !cancelled && Date.parse(item.ends_at) > nowMs && others.length > 0;
+  // Who is in it can change until the class starts.
+  const canChangeSeats = !cancelled && Date.parse(item.starts_at) > nowMs;
 
   return (
     <>
@@ -183,11 +191,55 @@ export function Hh69ClassPanel({
                       </SubmitButton>
                     </form>
                   ) : null}
+                  {canChangeSeats && seat.status === "booked" ? (
+                    <form action={hh69CancelSeat} className="mt-1">
+                      <input name="cohortId" type="hidden" value={item.cohort_id} />
+                      <input name="seatId" type="hidden" value={seat.id} />
+                      <input name="returnTo" type="hidden" value={returnTo} />
+                      <ConfirmSubmitButton
+                        aria-label={`ยกเลิกที่นั่ง: ${name}`}
+                        className={buttonClass("ghost", "sm")}
+                        confirmLabel="ยกเลิกที่นั่ง"
+                        disabled={disabled}
+                        message={`ยกเลิกที่นั่งของ ${name} ในคาบนี้ ผู้เรียนจะได้สิทธิ์คืน 1 คาบ และที่นั่งจะว่างให้คนอื่นในโครงการ`}
+                        title="ยกเลิกที่นั่ง"
+                      >
+                        ยกเลิกที่นั่ง
+                      </ConfirmSubmitButton>
+                    </form>
+                  ) : null}
                   <Hh69ClassNoteText note={notes?.get(seat.id)} />
                 </li>
               );
             })}
-            {free && !cancelled ? <li className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-ink-muted">ว่าง {free} ที่</li> : null}
+            {free && !cancelled ? (
+              <li className="rounded-xl border border-dashed border-line px-4 py-3 text-sm text-ink-muted">
+                ว่าง {free} ที่
+                {canChangeSeats && takers ? (
+                  <form action={hh69BookSeat} className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end">
+                    <input name="cohortId" type="hidden" value={item.cohort_id} />
+                    <input name="sessionId" type="hidden" value={item.id} />
+                    <input name="returnTo" type="hidden" value={returnTo} />
+                    <label className="block min-w-0 flex-1">
+                      <span className={fieldLabel}>เพิ่มผู้เรียนที่ยังมีคาบเหลือ</span>
+                      <select className={fieldInputClass("md")} defaultValue="" disabled={disabled || takers.length === 0} name="bookingId" required>
+                        <option disabled value="">
+                          {takers.length ? "เลือกผู้เรียน" : "ไม่มีผู้เรียนที่ยังมีคาบเหลือ"}
+                        </option>
+                        {takers.map((taker) => (
+                          <option key={taker.id} value={taker.id}>
+                            {taker.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <SubmitButton className={buttonClass("secondary", "md")} disabled={disabled || takers.length === 0} pendingText="กำลังเพิ่ม...">
+                      เพิ่ม
+                    </SubmitButton>
+                  </form>
+                ) : null}
+              </li>
+            ) : null}
           </ul>
         </section>
         {queue ? (
@@ -198,11 +250,28 @@ export function Hh69ClassPanel({
             <Hh69WaitPeople disabled={disabled} queue={queue} returnTo={returnTo} />
           </section>
         ) : null}
+        {canChangeSeats ? (
+          <LessonsAdminDialog title="ยกเลิกคาบนี้" trigger="ยกเลิกคาบนี้" triggerClassName={buttonClass("danger", "md")}>
+            <form action={hh69CancelSession} className="grid gap-4">
+              <input name="cohortId" type="hidden" value={item.cohort_id} />
+              <input name="sessionId" type="hidden" value={item.id} />
+              <input name="returnTo" type="hidden" value={returnTo} />
+              <p className="text-ink-muted">ผู้เรียน {seats.length} คนในคาบนี้ได้สิทธิ์คืนคนละ 1 คาบ ผู้เรียนที่เป็นสมาชิกและผู้สอนได้รับแจ้งในแอป</p>
+              <label className="block">
+                <span className={fieldLabel}>เหตุผล (ไม่บังคับ)</span>
+                <input className={fieldInputClass("md")} disabled={disabled} maxLength={300} name="reason" placeholder="เช่น ฝนตก" />
+              </label>
+              <SubmitButton className={buttonClass("danger")} disabled={disabled} pendingText="กำลังยกเลิก...">
+                ยืนยันยกเลิกคาบ
+              </SubmitButton>
+            </form>
+          </LessonsAdminDialog>
+        ) : null}
         <Link
           className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-brand-600 hover:underline"
           href={`/admin/enroll/${item.cohort_id}?tab=sessions&week=${mondayOf(day)}#session-${item.id}`}
         >
-          เพิ่มคน ยกเลิกที่นั่ง หรือยกเลิกคาบ ในหน้าโครงการ
+          ดูคาบนี้ในหน้าโครงการ
           <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
         </Link>
       </div>

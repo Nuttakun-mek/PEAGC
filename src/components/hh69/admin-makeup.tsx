@@ -7,16 +7,18 @@ import { CreateDrawer } from "@/components/create-drawer";
 import { SubmitButton } from "@/components/submit-button";
 import { DateField, TimeRangeField } from "@/components/ui/date-fields";
 import { buttonClass, fieldInput, fieldLabel } from "@/components/ui/styles";
-import { hh69DateChip } from "@/lib/hh69/when";
 import type { Hh69Coach } from "@/lib/hh69/sessions";
 
-/** "+ คาบสำรอง" of one day in the class schedule: the make-up form in the side panel, on that day. */
-export function Hh69MakeupButton({ coaches, cohortId, day, version }: { coaches: Hh69Coach[]; cohortId: string; day: string; version: number }) {
+/**
+ * "เพิ่มคาบสำรอง" of the class schedule: one button for the week, the make-up form in the side
+ * panel with its own date (starting on `day`, nothing before `today`).
+ */
+export function Hh69MakeupButton({ coaches, cohortId, day, today, version }: { coaches: Hh69Coach[]; cohortId: string; day: string; today: string; version: number }) {
   return (
-    <CreateDrawer failed={false} hint="แล้วเพิ่มผู้เรียนที่มีสิทธิ์คงเหลือเข้าคาบ" label="คาบสำรอง" size="sm" title={`เปิดคาบสำรอง ${hh69DateChip(day)}`} variant="ghost" version={version}>
+    <CreateDrawer failed={false} hint="เลือกวันได้ แล้วเพิ่มผู้เรียนที่มีสิทธิ์คงเหลือเข้าคาบ" label="เพิ่มคาบสำรอง" size="md" title="เปิดคาบสำรอง" variant="secondary" version={version}>
       <form action={hh69CreateMakeupSession} className="grid gap-4">
         <input name="cohortId" type="hidden" value={cohortId} />
-        <DateField defaultValue={day} label="วันที่" name="date" required />
+        <DateField defaultValue={day} label="วันที่" min={today} name="date" required />
         <TimeRangeField defaultStart="10:00" />
         <div className="grid grid-cols-[6rem_minmax(0,1fr)] gap-4">
           <label className="block">

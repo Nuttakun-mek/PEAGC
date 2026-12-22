@@ -81,7 +81,9 @@ async function openWaiting(page: Page) {
   await page.goto("/admin/members?filter=pending");
 }
 
-const cardOf = (page: Page, who: Applicant) => page.locator(`#member-${ids[who.employeeCode]} form[data-review]`);
+/** The review queue shows one applicant's card at a time; their row in the list carries the verdict. */
+const cardOf = (page: Page, who: Applicant) => page.locator(`#review-queue form[data-review][data-member="${ids[who.employeeCode]}"]`);
+const rowOf = (page: Page, who: Applicant) => page.locator(`#member-${ids[who.employeeCode]}`);
 
 async function state(who: Applicant) {
   return withDb(async (db) => ({
@@ -125,6 +127,7 @@ test("same code and name: one confirmation approves, fills the unit and links th
 test("a code that belongs to someone else: their data is not ticked and not linked", async ({ page }) => {
   await openWaiting(page);
   await page.goto("/admin/members"); // from the whole list the row stays where it was
+  await rowOf(page, wrongCode).getByRole("link", { exact: true, name: "ตรวจ" }).click();
   const card = cardOf(page, wrongCode);
   await expect(card).toHaveAttribute("data-review", "check");
   await expect(card).toContainText("ชื่อไม่ตรงกับฐานสมาคม");
@@ -148,7 +151,7 @@ test("a code that belongs to someone else: their data is not ticked and not link
 test("bulk: only the rows whose data agrees are ticked, approved and linked", async ({ page }) => {
   await openWaiting(page);
   await expect(cardOf(page, exact)).toHaveAttribute("data-review", "ready");
-  await expect(cardOf(page, unknown)).toHaveAttribute("data-review", "unmatched");
+  await expect(rowOf(page, unknown)).toHaveAttribute("data-verdict", "unmatched");
 
   await page.getByRole("button", { name: /เลือกเฉพาะที่ข้อมูลตรงกัน/ }).click();
   await page.getByRole("button", { name: "อนุมัติที่เลือก" }).click();

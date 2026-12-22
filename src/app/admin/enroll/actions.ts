@@ -21,6 +21,8 @@ import {
 } from "@/lib/hh69/admin";
 import { HH69_COHORT_COLUMNS, HH69_ROUND_COLUMNS, hh69LoadCohort } from "@/lib/hh69/admin-data";
 import { hh69Session } from "@/lib/hh69/db";
+import { parseLearnerRules } from "@/lib/hh69/learner-rules";
+import { hh69WriteLearnerRules } from "@/lib/hh69/learner-rules-save";
 import { notifyGroupChange } from "@/lib/hh69/group-change-notify";
 import { hh69ShiftDays } from "@/lib/hh69/project-flow";
 import { hh69SyncSchedule } from "@/lib/hh69/schedule-sync";
@@ -176,13 +178,25 @@ export async function hh69SaveCohort(formData: FormData) {
     redirect(hh69AdminHref({ cohort: created.id, status: created.is_published ? "cohort-created-published" : "cohort-created", tab: "rounds" }));
   }
 
-  if (!isHh69Id(cohortId)) finish(formData, "cohort-not-found");
+  finish(formData, await updateCohort({ audit, clubId, db, userId }, cohortId, payload));
+}
+
+type Hh69Saver = Awaited<ReturnType<typeof requireHh69Admin>>;
+
+/** The statuses of a project save that went through (the schedule may still need a press). */
+function cohortSaved(status: string) {
+  return status === "cohort-saved" || status === "schedule-not-synced" || status.startsWith("cohort-saved-terms:");
+}
+
+/** Saves an existing project and lets its class sessions follow; returns the status key. */
+async function updateCohort({ audit, clubId, db, userId }: Hh69Saver, cohortId: string, payload: CohortPayload): Promise<string> {
+  if (!isHh69Id(cohortId)) return "cohort-not-found";
   const before = await hh69LoadCohort(db, cohortId);
   if (before.error) {
     logDbError("hh69.cohorts.read", before.error);
-    finish(formData, failure("cohort-save-failed", before.error));
+    return failure("cohort-save-failed", before.error);
   }
-  if (!before.data) finish(formData, "cohort-not-found");
+  if (!before.data) return "cohort-not-found";
 
   // Unchanged terms are left out, so a save never bumps the terms version by itself.
   const update: Partial<CohortPayload> = { ...payload };
@@ -191,7 +205,7 @@ export async function hh69SaveCohort(formData: FormData) {
   const { data, error } = await db.from("cohorts").update(update).eq("id", cohortId).select(HH69_COHORT_COLUMNS).maybeSingle();
   if (error || !data) {
     logDbError("hh69.cohorts.update", error);
-    finish(formData, error ? failure("cohort-save-failed", error) : "permission-denied");
+    return error ? failure("cohort-save-failed", error) : "permission-denied";
   }
   const after = data as Hh69Cohort;
   await recordAudit(audit, {
@@ -206,7 +220,29 @@ export async function hh69SaveCohort(formData: FormData) {
   });
   const status = after.terms_version > before.data.terms_version ? `cohort-saved-terms:${after.terms_version}` : "cohort-saved";
   const scheduleChanged = after.session_count !== before.data.session_count || after.skip_dates.join() !== before.data.skip_dates.join();
-  finish(formData, scheduleChanged ? await syncedStatus(db, cohortId, status) : status);
+  return scheduleChanged ? await syncedStatus(db, cohortId, status) : status;
+}
+
+/**
+ * The one "บันทึกการตั้งค่า" of a project's settings tab: the project itself, then its learner rules
+ * when the form holds them (`rules=1`). Both are checked before anything is written, so a typo in
+ * either saves nothing. One status comes back: the project's when both went through, else the
+ * first thing that went wrong.
+ */
+export async function hh69SaveProjectSettings(formData: FormData) {
+  const saver = await requireHh69Admin();
+  const cohortId = getString(formData, "cohortId");
+  if (!isHh69Id(cohortId)) finish(formData, "cohort-not-found");
+  const parsed = cohortFromForm(formData);
+  if ("status" in parsed) finish(formData, parsed.status);
+  const withRules = formData.get("rules") === "1";
+  const rules = withRules ? parseLearnerRules(formData) : null;
+  if (rules && "status" in rules) finish(formData, rules.status);
+
+  const status = await updateCohort(saver, cohortId, parsed.payload);
+  if (!cohortSaved(status) || !rules) finish(formData, status);
+  const rulesStatus = await hh69WriteLearnerRules(saver, cohortId, rules.value, formData);
+  finish(formData, rulesStatus === "rules-saved" ? status : rulesStatus);
 }
 
 /**

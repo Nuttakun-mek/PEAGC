@@ -256,6 +256,7 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
   const otherRules = ruleLines.filter((line) => !mainRuleKeys.has(line.key));
   const cancelRule = ruleLines.find((line) => line.key === "cancel_cutoff_hours")?.text ?? null;
   const showCredits = v2 && (data.enrollments.length > 0 || data.packages.length > 0);
+  const clubCoursesUnused = myProjects.length > 0 && !data.enrollments.length && !upcoming.length && !(overview?.credits_available ?? 0);
   const showPackages = v2 && data.packages.length > 0;
   const personalOpen = overview?.booking_open_at ?? rules.booking_open_at;
   const publicOpen = overview?.public_booking_open_at ?? rules.booking_open_at;
@@ -285,7 +286,8 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
 
         <MemberProjectLessons projects={myProjects} />
 
-        {v2 ? (
+        {/* A project learner without courses of the club does not need credits and bookings of zero. */}
+        {v2 && !clubCoursesUnused ? (
           <div className="grid grid-cols-2 gap-3">
             <a className="rounded-xl border border-line bg-white p-4 shadow-card" href={showCredits ? "#credits" : "#slots"}>
               <p className="text-sm font-medium text-ink-muted">เครดิตคงเหลือ</p>

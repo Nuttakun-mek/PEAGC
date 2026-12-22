@@ -69,7 +69,7 @@ const sourceLabels: Record<string, string> = {
   "admin.lessons": "ปฏิทินและเช็กชื่อ",
   "admin.members": "รายชื่อสมาชิก",
   "admin.payments": "ตรวจสลิป",
-  "admin.settings": "เปิด/ปิดโมดูล",
+  "admin.settings": "ตั้งค่าชมรม",
   "member.portal": "หน้าสมาชิก (สมาชิกทำเอง)",
 };
 

@@ -162,6 +162,8 @@ function SlotCard({ props, slot }: { props: CalendarProps; slot: AdminLessonSlot
 function CloseDayButton({ day, props, returnTo }: { day: CalendarDay<AdminLessonSlot>; props: CalendarProps; returnTo: string }) {
   const daySlots = (props.allSlots ?? props.slots).filter((slot) => slot.lesson_date === day.date);
   const summary = dayCloseSummary(daySlots);
+  const classes = openProjectClasses(props, day.date);
+  const classLearners = classes.reduce((sum, session) => sum + session.taken, 0);
   const CloseIcon = CircleOff;
   return (
     <LessonsAdminDialog
@@ -172,7 +174,7 @@ function CloseDayButton({ day, props, returnTo }: { day: CalendarDay<AdminLesson
           งดเรียนทั้งวัน
         </>
       }
-      triggerClassName="inline-flex h-8 items-center gap-1 rounded-md px-2 text-xs font-semibold text-danger transition hover:bg-danger-bg"
+      triggerClassName="inline-flex h-11 items-center sm:h-8 gap-1 rounded-md px-2 text-xs font-semibold text-danger transition hover:bg-danger-bg"
       triggerLabel={`งดเรียนทั้งวัน ${formatThaiDateShort(day.date)}`}
     >
       <form action={closeLessonDay} className="grid gap-4">
@@ -182,6 +184,13 @@ function CloseDayButton({ day, props, returnTo }: { day: CalendarDay<AdminLesson
           วันนั้นมี <span className="font-semibold tabular-nums text-ink">{summary.slots}</span> รอบ ผู้จองและคิวสำรอง{" "}
           <span className="font-semibold tabular-nums text-ink">{summary.people}</span> คน ทุกรอบจะถูกยกเลิก คืนเครดิต และแจ้งเตือนผู้จองทุกคนในแอป
         </p>
+        {classes.length ? (
+          <p className="text-ink-muted">
+            คาบโครงการ <span className="font-semibold tabular-nums text-ink">{classes.length}</span> คาบ ผู้เรียน{" "}
+            <span className="font-semibold tabular-nums text-ink">{classLearners}</span> คน ที่ยังไม่เริ่มจะถูกยกเลิกด้วย ผู้เรียนได้สิทธิ์เรียนคืน และผู้เรียนกับผู้สอนได้รับแจ้งเตือน
+            {props.venues.length ? " (ถ้าเลือกเฉพาะสถานที่ จะยกเลิกเฉพาะคาบที่สถานที่เขียนตรงกับชื่อนั้น)" : ""}
+          </p>
+        ) : null}
         {props.venues.length ? (
           <label className="block">
             <span className={fieldLabel}>งดเรียนที่</span>
@@ -208,6 +217,11 @@ function CloseDayButton({ day, props, returnTo }: { day: CalendarDay<AdminLesson
       </form>
     </LessonsAdminDialog>
   );
+}
+
+/** Project classes of the day that a closure would cancel. The database leaves out any that has already started. */
+function openProjectClasses(props: CalendarProps, date: string) {
+  return (props.projectSessions ?? []).filter((session) => session.date === date && !session.cancelled);
 }
 
 type Scale = ReturnType<typeof gridScale>;
@@ -347,24 +361,96 @@ function projectLabel(session: ProjectSession) {
  * Week: from lg up a time grid (days across, hours down) where an empty cell adds a round at that
  * time and a round opens its panel; on phones and tablets a list per day with "+ เพิ่มรอบ".
  */
-function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string }) {
-  const week = buildWeek(props.slots, props.query.date, { today: props.today });
+type DayEntry = ReturnType<typeof dayEntries>[number];
+
+/** What each day shows, shared by the week grid and the phone day list. */
+function dayEntries(props: CalendarProps, calendarDays: CalendarDay<AdminLessonSlot>[]) {
   const projects = props.projectSessions ?? [];
-  const shown = [...week.days.flatMap((day) => day.slots), ...projects.filter((session) => week.days.some((day) => day.date === session.date))];
-  const { from, hours } = gridHours(shown);
-  const scale = gridScale(shown, from, hours);
   const closuresByDate = new Map<string, LessonClosure[]>();
   props.closures.forEach((closure) => closuresByDate.set(closure.closure_date, [...(closuresByDate.get(closure.closure_date) ?? []), closure]));
-  const venueName = (id: string | null) => props.venues.find((venue) => venue.id === id)?.name;
-  const days = week.days.map((day) => ({
+  return calendarDays.map((day) => ({
     canAdd: !day.isPast && props.programs.length > 0,
-    canClose: props.v2 && !day.isPast && dayCloseSummary((props.allSlots ?? props.slots).filter((slot) => slot.lesson_date === day.date)).slots > 0,
+    canClose: props.v2 && !day.isPast && (dayCloseSummary((props.allSlots ?? props.slots).filter((slot) => slot.lesson_date === day.date)).slots > 0 || openProjectClasses(props, day.date).length > 0),
     closures: closuresByDate.get(day.date) ?? [],
     day,
     projects: projects.filter((session) => session.date === day.date),
     total: withProjects(day.summary, projects.filter((session) => session.date === day.date)),
     name: `${day.weekdayLabel} ${day.dayOfMonth} ${thaiMonthsShort[Number(day.date.slice(5, 7)) - 1]}`,
   }));
+}
+
+const dayIsEmpty = ({ canAdd, canClose, closures, day, projects }: DayEntry) => !canAdd && !canClose && !closures.length && !day.slots.length && !projects.length;
+
+/**
+ * Phone list of days. Days in a row with nothing on them (and nothing to do) fold into one line,
+ * so a quiet week is a few lines instead of a screen of "ไม่มีรอบ".
+ */
+function DayList({ days, empty, props, returnTo }: { days: DayEntry[]; empty: string; props: CalendarProps; returnTo: string }) {
+  const venueName = (id: string | null) => props.venues.find((venue) => venue.id === id)?.name;
+  const busy = days.some((entry) => !dayIsEmpty(entry));
+  const runs: Array<DayEntry | DayEntry[]> = [];
+  days.forEach((entry) => {
+    const last = runs.at(-1);
+    if (!dayIsEmpty(entry)) runs.push(entry);
+    else if (Array.isArray(last)) last.push(entry);
+    else runs.push([entry]);
+  });
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-white shadow-card">
+      {busy ? null : <p className="p-4 text-sm text-ink-muted">{empty}</p>}
+      {runs.map((run) =>
+        Array.isArray(run) ? (
+          busy ? (
+            <p className="border-b border-line px-3 py-2.5 text-sm text-ink-subtle last:border-b-0" key={run[0].day.date}>
+              {run.length === 1 ? run[0].name : `${run[0].name} – ${run.at(-1)?.name}`} · ไม่มีรอบ
+            </p>
+          ) : null
+        ) : (
+          <section aria-label={formatThaiDateLong(run.day.date)} className={`border-b border-line p-3 last:border-b-0 ${run.day.isPast ? "bg-canvas" : ""}`} key={run.day.date}>
+            <header className="flex min-h-10 items-center justify-between gap-2">
+              <h3 className={`text-sm font-semibold ${run.day.isToday ? "text-brand-600" : "text-ink"}`}>
+                {run.name}
+                {run.day.isToday ? <span className="ml-1 text-xs font-medium">(วันนี้)</span> : null}
+                <span className="ml-2 text-xs font-normal tabular-nums text-ink-subtle">{run.total.slots ? `${run.total.slots} รอบ · ${run.total.taken}/${run.total.capacity} คน` : "ไม่มีรอบ"}</span>
+              </h3>
+              {run.canAdd ? (
+                <button aria-label={`เพิ่มรอบ ${run.name}`} className={buttonClass("ghost", "sm")} data-add-slot={run.day.date} type="button">
+                  + เพิ่มรอบ
+                </button>
+              ) : null}
+            </header>
+            {run.closures.map((closure) => (
+              <p className="mb-2 rounded-md bg-neutral-bg px-2 py-1.5 text-xs text-ink-muted" key={closure.id}>
+                <span className="font-semibold text-ink">งดเรียน{closure.venue_id ? ` ${venueName(closure.venue_id) ?? ""}` : ""}</span> · {closure.reason}
+              </p>
+            ))}
+            {run.day.slots.length || run.projects.length ? (
+              <div className="mt-1 grid gap-2 sm:grid-cols-2 md:grid-cols-3">
+                {[...run.day.slots, ...run.projects]
+                  .sort((a, b) => a.start_time.localeCompare(b.start_time))
+                  .map((item) => ("href" in item ? <ProjectCard key={item.id} props={props} session={item} /> : <SlotCard key={item.id} props={props} slot={item} />))}
+              </div>
+            ) : null}
+            {run.canClose ? (
+              <div className="mt-1">
+                <CloseDayButton day={run.day} props={props} returnTo={returnTo} />
+              </div>
+            ) : null}
+          </section>
+        ),
+      )}
+    </div>
+  );
+}
+
+function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string }) {
+  const week = buildWeek(props.slots, props.query.date, { today: props.today });
+  const projects = props.projectSessions ?? [];
+  const shown = [...week.days.flatMap((day) => day.slots), ...projects.filter((session) => week.days.some((day) => day.date === session.date))];
+  const { from, hours } = gridHours(shown);
+  const scale = gridScale(shown, from, hours);
+  const venueName = (id: string | null) => props.venues.find((venue) => venue.id === id)?.name;
+  const days = dayEntries(props, week.days);
   // On a phone a past day with nothing on it is only distance to scroll.
   const listedDays = days.filter(({ closures, day, projects: dayProjects }) => !day.isPast || day.slots.length || dayProjects.length || closures.length);
   const columns = { gridTemplateColumns: "3rem repeat(7, minmax(0, 1fr))" };
@@ -429,50 +515,23 @@ function WeekView({ props, returnTo }: { props: CalendarProps; returnTo: string 
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-line bg-white shadow-card lg:hidden">
-        {listedDays.length ? null : <p className="p-4 text-sm text-ink-muted">สัปดาห์นี้ไม่มีรอบเรียน</p>}
-        {listedDays.map(({ canAdd, canClose, closures, day, name, projects: dayProjects, total }) => (
-          <section aria-label={formatThaiDateLong(day.date)} className={`border-b border-line p-3 last:border-b-0 ${day.isPast ? "bg-canvas" : ""}`} key={day.date}>
-            <header className="flex min-h-10 items-center justify-between gap-2">
-              <h3 className={`text-sm font-semibold ${day.isToday ? "text-brand-600" : "text-ink"}`}>
-                {name}
-                {day.isToday ? <span className="ml-1 text-xs font-medium">(วันนี้)</span> : null}
-                <span className="ml-2 text-xs font-normal tabular-nums text-ink-subtle">{total.slots ? `${total.slots} รอบ · ${total.taken}/${total.capacity} คน` : "ไม่มีรอบ"}</span>
-              </h3>
-              {canAdd ? (
-                <button aria-label={`เพิ่มรอบ ${name}`} className={buttonClass("ghost", "sm")} data-add-slot={day.date} type="button">
-                  + เพิ่มรอบ
-                </button>
-              ) : null}
-            </header>
-            {closures.map((closure) => (
-              <p className="mb-2 rounded-md bg-neutral-bg px-2 py-1.5 text-xs text-ink-muted" key={closure.id}>
-                <span className="font-semibold text-ink">งดเรียน{closure.venue_id ? ` ${venueName(closure.venue_id) ?? ""}` : ""}</span> · {closure.reason}
-              </p>
-            ))}
-            {day.slots.length || dayProjects.length ? (
-              <div className="mt-1 grid gap-2 sm:grid-cols-2 md:grid-cols-3">
-                {[...day.slots, ...dayProjects]
-                  .sort((a, b) => a.start_time.localeCompare(b.start_time))
-                  .map((item) => ("href" in item ? <ProjectCard key={item.id} props={props} session={item} /> : <SlotCard key={item.id} props={props} slot={item} />))}
-              </div>
-            ) : null}
-            {canClose ? (
-              <div className="mt-1">
-                <CloseDayButton day={day} props={props} returnTo={returnTo} />
-              </div>
-            ) : null}
-          </section>
-        ))}
+      <div className="lg:hidden">
+        <DayList days={listedDays} empty="สัปดาห์นี้ไม่มีรอบเรียน" props={props} returnTo={returnTo} />
       </div>
     </>
   );
 }
 
-function MonthView({ props }: { props: CalendarProps }) {
+function MonthView({ props, returnTo }: { props: CalendarProps; returnTo: string }) {
   const month = buildMonth(props.slots, props.query.date, { today: props.today });
+  // Seven columns do not fit a phone: there the month is a list of the days that have something on.
+  const listed = dayEntries(props, month.weeks.flat().filter((day) => day.inMonth)).filter((entry) => entry.day.slots.length || entry.projects.length || entry.closures.length);
   return (
-    <div className="overflow-x-auto">
+    <>
+    <div className="md:hidden">
+      <DayList days={listed} empty="เดือนนี้ไม่มีรอบเรียน" props={props} returnTo={returnTo} />
+    </div>
+    <div className="hidden overflow-x-auto md:block">
       <div className="grid min-w-[44rem] grid-cols-7 gap-1.5">
         {month.weekdayLabels.map((label) => (
           <p className="px-2 pb-1 text-xs font-medium text-ink-subtle" key={label}>{label}</p>
@@ -535,6 +594,7 @@ function MonthView({ props }: { props: CalendarProps }) {
         })}
       </div>
     </div>
+    </>
   );
 }
 
@@ -571,7 +631,7 @@ export function LessonsAdminCalendar(props: CalendarProps & { returnTo: string }
           </p>
         </div>
       ) : null}
-      {query.view === "month" ? <MonthView props={props} /> : query.view === "week" ? <WeekView props={props} returnTo={props.returnTo} /> : null}
+      {query.view === "month" ? <MonthView props={props} returnTo={props.returnTo} /> : query.view === "week" ? <WeekView props={props} returnTo={props.returnTo} /> : null}
       {query.view !== "list" ? <FillLegend rounds={!props.links || props.slots.length > 0} projects={[...new Set((props.projectSessions ?? []).map((session) => session.title))]} /> : null}
     </div>
   );

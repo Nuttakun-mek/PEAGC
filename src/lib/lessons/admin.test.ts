@@ -101,6 +101,9 @@ describe("status messages", () => {
     expect(closureStatusMessage(key)).toBe("งดเรียนแล้ว ยกเลิก 3 รอบ · การจอง 9 รายการ · คืนเครดิต 7 ครั้ง · แจ้งสมาชิก 8 คน");
     expect(closureStatusMessage(closureStatusKey({ slots: 0 }))).toBe("บันทึกวันงดเรียนแล้ว วันนั้นไม่มีรอบที่ต้องยกเลิก");
     expect(closureStatusMessage("day-closed:x")).toBeNull();
+    expect(closureStatusKey({ class_learners: 4, classes: 2, slots: 0 })).toBe("day-closed:0:0:0:0:2:4");
+    expect(closureStatusMessage("day-closed:0:0:0:0:2:4")).toBe("งดเรียนแล้ว ยกเลิกคาบโครงการ 2 คาบ (ผู้เรียน 4 คน ได้สิทธิ์คืน)");
+    expect(closureStatusMessage("day-closed:1:2:0:2:1:0")).toBe("งดเรียนแล้ว ยกเลิก 1 รอบ · การจอง 2 รายการ · แจ้งสมาชิก 2 คน · คาบโครงการ 1 คาบ");
   });
 
   it("describes generated rounds with the skipped reasons", () => {

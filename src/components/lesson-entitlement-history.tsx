@@ -22,7 +22,7 @@ export function LessonEntitlementHistory({ events, emptyText = "ยังไม�
           <span
             className={`tabular-nums font-semibold sm:text-right ${event.delta_sessions > 0 ? "text-success" : event.delta_sessions < 0 ? "text-danger" : "text-ink-subtle"}`}
           >
-            {event.delta_sessions > 0 ? `+${event.delta_sessions} คาบ` : event.delta_sessions < 0 ? `${event.delta_sessions} คาบ` : "–"}
+            {event.delta_sessions > 0 ? `ได้ ${event.delta_sessions} คาบ` : event.delta_sessions < 0 ? `ใช้ ${-event.delta_sessions} คาบ` : "–"}
           </span>
         </li>
       ))}

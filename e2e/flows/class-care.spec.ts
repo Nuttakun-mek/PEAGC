@@ -36,12 +36,12 @@ async function shot(page: Page, name: string, fullPage = false) {
   if (process.env.E2E_SHOTS) await page.screenshot({ fullPage, path: `${process.env.E2E_SHOTS}/${name}.png` });
 }
 
-/** The nth class of group A, with its Bangkok day. */
-const lesson = async (index: number) =>
+/** The nth class of group A (or another group), with its Bangkok day. */
+const lesson = async (index: number, group?: string) =>
   (
     await query<{ coach_id: string | null; coach_name: string | null; day: string; id: string }>(
       "select id, coach_id, coach_name, to_char(starts_at at time zone 'Asia/Bangkok', 'YYYY-MM-DD') as day from hh69.sessions where round_id = $1 and session_index = $2",
-      [ids.groupA, index],
+      [group ?? ids.groupA, index],
     )
   )[0];
 const notices = async (memberId: string) =>
@@ -236,4 +236,51 @@ test("a cancelled class: the learner reads why in the app and gets the credit ba
   await dialog.getByRole("button", { name: "ยืนยันยกเลิกคาบ" }).click();
   await expect.poll(async () => (await notices(learnerId)).join("\n")).toContain("สนามปิดซ่อม");
   expect((await notices(learnerId)).join("\n")).toContain("ได้สิทธิ์เรียนคืน 1 ครั้ง");
+});
+
+test("from the calendar's class panel staff cancel a seat, put a learner back in, and cancel the class", async ({ page }) => {
+  await page.setViewportSize({ height: 900, width: 1280 });
+  await signIn(page, admin);
+  const fifth = await lesson(2);
+  const seatOf = async (booking: string) =>
+    (await query<{ status: string }>("select status from hh69.seats where session_id = $1 and booking_id = $2 order by created_at desc limit 1", [fifth.id, booking]))[0]?.status;
+  await page.goto(`/admin/lessons?date=${fifth.day}&class=${fifth.id}`);
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("button", { name: "ยกเลิกที่นั่ง: เอสอง ทดสอบ" }).click();
+  await page.getByRole("button", { exact: true, name: "ยกเลิกที่นั่ง" }).last().click();
+  await expect(page.getByText("ยกเลิกที่นั่งแล้ว ผู้เรียนได้สิทธิ์คืน 1 คาบ").first()).toBeVisible();
+  expect(await seatOf(ids.a2)).toBe("cancelled");
+  // Still in the panel: the seat is free, and she has a class left to put back in.
+  await panel.locator('select[name="bookingId"]').selectOption(ids.a2);
+  await shot(page, "panel-add-learner-1280");
+  await panel.getByRole("button", { exact: true, name: "เพิ่ม" }).click();
+  await expect(page.getByText("ลงชื่อผู้เรียนในคาบแล้ว").first()).toBeVisible();
+  await expect.poll(() => seatOf(ids.a2)).toBe("booked");
+  await panel.getByRole("button", { exact: true, name: "ยกเลิกคาบนี้" }).click();
+  const dialog = page.locator("dialog[open]").last();
+  await dialog.locator('[name="reason"]').fill("ผู้สอนติดธุระ");
+  await dialog.getByRole("button", { name: "ยืนยันยกเลิกคาบ" }).click();
+  await expect(page.getByText("ยกเลิกคาบแล้ว").first()).toBeVisible();
+  await expect.poll(async () => (await query<{ status: string }>("select status from hh69.sessions where id = $1", [fifth.id]))[0].status).toBe("cancelled");
+  await expect(page).toHaveURL(/\/admin\/lessons/);
+  await expect(panel.getByRole("button", { name: "ยกเลิกคาบนี้" })).toHaveCount(0);
+});
+
+test("งดเรียนทั้งวัน closes that day's project classes too and gives the seats back", async ({ page }) => {
+  await page.setViewportSize({ height: 812, width: 375 });
+  await signIn(page, admin);
+  const sixth = await lesson(3, ids.groupB);
+  await page.goto(`/admin/lessons?date=${sixth.day}`);
+  const day = page.locator("section").filter({ has: page.locator(`a[href*="${sixth.id}"]`) }).last();
+  await day.getByRole("button", { name: /^งดเรียนทั้งวัน/ }).click();
+  const dialog = page.locator("dialog[open]").last();
+  await expect(dialog).toContainText("คาบโครงการ");
+  await dialog.locator('[name="reason"]').fill("พายุเข้า");
+  await shot(page, "close-day-375");
+  await dialog.getByRole("button", { name: "ยืนยันงดเรียน" }).click();
+  await expect(page.getByText(/งดเรียนแล้ว ยกเลิก.*คาบโครงการ/).first()).toBeVisible();
+  await expect.poll(async () => (await query<{ status: string }>("select status from hh69.sessions where id = $1", [sixth.id]))[0].status).toBe("cancelled");
+  // Everyone in it gets the class back, with the reason on the class.
+  expect(await query<{ status: string }>("select distinct status from hh69.seats where session_id = $1", [sixth.id])).toEqual([{ status: "cancelled" }]);
+  expect((await query<{ cancel_reason: string }>("select cancel_reason from hh69.sessions where id = $1", [sixth.id]))[0].cancel_reason).toBe("พายุเข้า");
 });

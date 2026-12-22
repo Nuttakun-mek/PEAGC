@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { cleanup, createAdmin, createLogin, ensureClub, PAIRS, seedPairs, withDb } from "../support/local-db";
-import { pickTime } from "../support/pickers";
+import { pickDate, pickTime } from "../support/pickers";
 
 /**
  * Pair lessons (hh69): staff generate the schedule → the instructor checks learners in from the
@@ -247,10 +247,10 @@ test("staff open a make-up session", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin/);
   const [{ day }] = await query<{ day: string }>("select to_char((now() at time zone 'Asia/Bangkok') + interval '3 days', 'YYYY-MM-DD') as day");
   await openWeek(page, `${day}T12:00:00+07:00`);
-  // Every day has its own "คาบสำรอง" button; the form opens with that date filled in.
-  const section = page.locator("section").filter({ has: page.locator(`input[name="date"][value="${day}"]`) }).last();
-  await section.getByRole("button", { exact: true, name: "คาบสำรอง" }).click();
+  // One "เพิ่มคาบสำรอง" for the week; the day is picked in the form.
+  await page.getByRole("button", { exact: true, name: "เพิ่มคาบสำรอง" }).click();
   const panel = page.getByRole("dialog", { name: /^เปิดคาบสำรอง/ });
+  await pickDate(panel, "วันที่", day);
   await pickTime(panel, "เวลาเริ่ม", "13:30");
   await Promise.all([page.waitForURL(/status=s-makeup-created/), panel.getByRole("button", { name: "เปิดคาบสำรอง" }).click()]);
   const rows = await query<{ ends: string; starts: string }>(

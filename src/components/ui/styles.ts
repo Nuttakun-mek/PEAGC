@@ -10,10 +10,11 @@
 export type ButtonVariant = "primary" | "secondary" | "gold" | "danger" | "ghost";
 export type ControlSize = "sm" | "md" | "lg";
 
+// On a phone every button is at least 44px tall, the size a thumb can hit; from sm up they are compact again.
 const buttonSizes: Record<ControlSize, string> = {
   lg: "h-12 px-5 text-base",
-  md: "h-10 px-4 text-sm",
-  sm: "h-9 px-3 text-sm",
+  md: "h-11 px-4 text-sm sm:h-10",
+  sm: "h-11 px-3 text-sm sm:h-9",
 };
 
 const buttonVariants: Record<ButtonVariant, string> = {

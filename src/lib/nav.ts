@@ -71,7 +71,7 @@ export const adminNav: NavGroup[] = [
     items: [
       { area: "reports", href: "/admin/reports", icon: "reports", label: "รายงาน" },
       { area: "audit", href: "/admin/audit", icon: "audit", label: "บันทึกการแก้ไข", short: "บันทึก" },
-      { area: "settings", href: "/admin/settings", icon: "settings", label: "เปิด/ปิดโมดูล" },
+      { area: "settings", href: "/admin/settings", icon: "settings", label: "ตั้งค่าชมรม" },
     ],
   },
 ];

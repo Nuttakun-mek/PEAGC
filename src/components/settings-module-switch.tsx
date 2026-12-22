@@ -34,7 +34,7 @@ export function SettingsModuleSwitch({ disabled, enabled, label }: { disabled?: 
       aria-checked={enabled}
       aria-label={name}
       className={switchButton}
-      confirmLabel={enabled ? "ปิดโมดูล" : "เปิดโมดูล"}
+      confirmLabel={enabled ? "ปิดเมนูนี้" : "เปิดเมนูนี้"}
       message={
         enabled
           ? `ปิด "${label}" แล้วสมาชิกจะไม่เห็นเมนูนี้และทำรายการใหม่ไม่ได้ ผู้ดูแลยังเตรียมข้อมูลได้ตามปกติ`

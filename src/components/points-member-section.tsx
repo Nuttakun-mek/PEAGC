@@ -134,6 +134,37 @@ export async function PointsMemberSection({
   const openRedemptions = view.redemptions.filter((item) => item.status === "requested");
   const earnRules = view.rules.filter((rule) => rule.enabled && rule.points !== 0);
 
+  const howToEarn = earnRules.length ? (
+
+        <details className="group mt-5 rounded-lg border border-line">
+          <summary className="cursor-pointer rounded-lg px-3 py-2.5 text-sm font-semibold text-brand-600 hover:bg-brand-50">
+            วิธีได้แต้มสะสม
+          </summary>
+          <ul className="divide-y divide-line border-t border-line">
+            {earnRules.map((rule) => (
+              <li className="flex items-center justify-between gap-3 px-3 py-2 text-sm" key={rule.reason}>
+                <span className="text-ink">{pointRuleLabels[rule.reason]}</span>
+                <span className={`shrink-0 font-semibold tabular-nums ${rule.points > 0 ? "text-success" : "text-danger"}`}>
+                  {formatPointDelta(rule.points)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+        ) : null;
+
+  // Nothing earned yet: one line, not three empty lists.
+  if (!isBypass && view.balance === 0 && !view.recent.length && !openRedemptions.length) {
+    return (
+      <MemberSection icon={PointsIcon} id="points" title="แต้มสะสม">
+        <p className="text-base text-ink-muted">
+          ยังไม่มีแต้มสะสม เข้าเรียนหรือออกรอบกับชมรมเพื่อเริ่มสะสม{view.rewards.length ? ` แล้วนำไปแลกของรางวัลได้ ${view.rewards.length} รายการ` : ""}
+        </p>
+        {howToEarn}
+      </MemberSection>
+    );
+  }
+
   return (
     <MemberSection description="สะสมจากการเข้าเรียน ออกรอบ และช่วยงานชมรม ใช้แลกของรางวัล" icon={PointsIcon} id="points" title="แต้มสะสม">
       {statusMessage ? (
@@ -296,23 +327,7 @@ export async function PointsMemberSection({
         )}
       </section>
 
-      {earnRules.length ? (
-        <details className="group mt-5 rounded-lg border border-line">
-          <summary className="cursor-pointer rounded-lg px-3 py-2.5 text-sm font-semibold text-brand-600 hover:bg-brand-50">
-            วิธีได้แต้มสะสม
-          </summary>
-          <ul className="divide-y divide-line border-t border-line">
-            {earnRules.map((rule) => (
-              <li className="flex items-center justify-between gap-3 px-3 py-2 text-sm" key={rule.reason}>
-                <span className="text-ink">{pointRuleLabels[rule.reason]}</span>
-                <span className={`shrink-0 font-semibold tabular-nums ${rule.points > 0 ? "text-success" : "text-danger"}`}>
-                  {formatPointDelta(rule.points)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : null}
+      {howToEarn}
     </MemberSection>
   );
 }

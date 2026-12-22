@@ -23,7 +23,7 @@ const areaNames: Record<AdminArea, string> = {
   payments: "ตรวจสลิป",
   points: "แต้มสะสม",
   reports: "รายงาน",
-  settings: "เปิด/ปิดโมดูล",
+  settings: "ตั้งค่าชมรม",
 };
 
 const areaLink =

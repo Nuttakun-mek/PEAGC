@@ -1,12 +1,8 @@
-import { hh69SaveLearnerRules } from "@/app/admin/enroll/rules-actions";
-import { hh69CheckRow, hh69CheckboxClass, hh69SectionTitle } from "@/components/hh69/admin-ui";
-import { StatusBanner } from "@/components/status-banner";
-import { SubmitButton } from "@/components/submit-button";
-import { buttonPrimary, card, fieldHint, fieldInputClass, fieldLabel } from "@/components/ui/styles";
+import { hh69CheckRow, hh69CheckboxClass } from "@/components/hh69/admin-ui";
+import { fieldHint, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { hh69AdminRoundLabel } from "@/lib/hh69/admin";
 import {
   hasMovePair,
-  learnerRulesMessage,
   type LoadedLearnerRules,
   MAX_MOVE_SET,
   moveScopes,
@@ -16,7 +12,6 @@ import {
   type RuleRound,
   type RuleSwitch,
 } from "@/lib/hh69/learner-rules";
-import { appIcons } from "@/lib/icons";
 import { hh69OrderRounds } from "@/lib/hh69/series";
 import type { MoveScope } from "@/lib/hh69/self-service";
 
@@ -81,7 +76,7 @@ function NumberField({ disabled, hint, name, value }: { disabled: boolean; hint:
 }
 
 function MoveSets({ disabled, rounds }: { disabled: boolean; rounds: RuleRound[] }) {
-  if (!rounds.length) return <p className="text-sm text-ink-muted">ยังไม่มีกลุ่มเรียน เพิ่มที่แท็บกลุ่มเรียนก่อน</p>;
+  if (!rounds.length) return <p className="text-sm text-ink-muted">ยังไม่มีกลุ่มเรียน เพิ่มที่แท็บกลุ่มและผู้เรียนก่อน</p>;
   return (
     <div className="grid gap-2">
       <p className="text-sm font-medium text-ink">ชุดที่ย้ายหากันได้</p>
@@ -110,112 +105,86 @@ function MoveSets({ disabled, rounds }: { disabled: boolean; rounds: RuleRound[]
   );
 }
 
+/** Which switches are on, in a few words: the folded section's summary on the settings tab. */
+export function hh69LearnerRulesSummary(loaded: LoadedLearnerRules) {
+  if (loaded.state !== "ok") return loaded.state === "missing" ? "ฐานข้อมูลยังไม่ได้อัปเดต" : "โหลดไม่สำเร็จ";
+  const on = switches.filter(({ key }) => loaded.rules[key]).map(({ label }) => label);
+  return on.length ? `เปิด: ${on.join(" · ")}` : "ผู้เรียนทำเองไม่ได้ เจ้าหน้าที่จัดให้ทั้งหมด";
+}
+
 /**
- * What learners may do themselves in this project. Its own form, so saving it leaves the rest of
- * the project alone. The set of each group shows as soon as "chosen" is picked (CSS only), and is
- * saved only then.
+ * What learners may do themselves in this project: fields of the settings tab's one form, posted
+ * with `rules=1` so the save knows to write them. The set of each group shows as soon as "chosen"
+ * is picked (CSS only), and is saved only then.
  */
-export function Hh69AdminLearnerRules({
-  cohortId,
-  disabled,
-  loaded,
-  returnTo,
-  status,
-}: {
-  cohortId: string;
-  disabled: boolean;
-  loaded: LoadedLearnerRules;
-  returnTo: string;
-  status: string | undefined;
-}) {
-  const SaveIcon = appIcons.save;
-  const message = learnerRulesMessage(status);
-
+export function Hh69LearnerRulesFields({ disabled, loaded }: { disabled: boolean; loaded: LoadedLearnerRules }) {
+  if (loaded.state !== "ok") {
+    return (
+      <p className="text-sm text-ink-muted">
+        {loaded.state === "missing" ? "ยังตั้งกติกาไม่ได้ เพราะฐานข้อมูลยังไม่ได้อัปเดต แจ้งผู้ดูแลระบบ" : "โหลดกติกาไม่สำเร็จ ลองโหลดหน้าใหม่"}
+      </p>
+    );
+  }
   return (
-    <section aria-labelledby="learner-rules-title" className={`mt-6 scroll-mt-24 ${card}`} id="learner-rules">
-      {message ? (
-        <StatusBanner floating tone={message.tone}>
-          {message.text}
-        </StatusBanner>
-      ) : null}
-      <h2 className={hh69SectionTitle} id="learner-rules-title">
-        กติกาสำหรับผู้เรียน
-      </h2>
-      {loaded.state === "ok" ? (
-        <>
-          <p className="mb-4 mt-1 text-sm text-ink-muted">สิ่งที่ผู้เรียนของโครงการนี้ทำเองได้ บันทึกแล้วมีผลทันที</p>
-          {/* Fresh fields once something is saved: React keeps the old default values otherwise. */}
-          <form action={hh69SaveLearnerRules} className="grid gap-5" key={JSON.stringify(loaded)}>
-            <input name="cohortId" type="hidden" value={cohortId} />
-            <input name="returnTo" type="hidden" value={returnTo} />
+    <>
+      <input name="rules" type="hidden" value="1" />
+      <p className="-mt-1 text-sm text-ink-muted">สิ่งที่ผู้เรียนของโครงการนี้ทำเองได้ บันทึกแล้วมีผลทันที</p>
 
-            <fieldset className={fieldset}>
-              <legend className={legend}>ผู้เรียนทำเองได้</legend>
-              <div className="grid gap-2 lg:grid-cols-3">
-                {switches.map(({ hint, key, label }) => (
-                  <label className={hh69CheckRow} key={key}>
-                    <input className={hh69CheckboxClass} defaultChecked={loaded.rules[key]} disabled={disabled} name={key} type="checkbox" />
-                    <span>
-                      <span className="block">{label}</span>
-                      <span className={rowHint}>{hint}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+      <fieldset className={fieldset}>
+        <legend className={legend}>ผู้เรียนทำเองได้</legend>
+        <div className="grid gap-2 lg:grid-cols-3">
+          {switches.map(({ hint, key, label }) => (
+            <label className={hh69CheckRow} key={key}>
+              <input className={hh69CheckboxClass} defaultChecked={loaded.rules[key]} disabled={disabled} name={key} type="checkbox" />
+              <span>
+                <span className="block">{label}</span>
+                <span className={rowHint}>{hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
 
-            <fieldset className={`${fieldset} group/scope`}>
-              <legend className={legend}>ย้ายหรือรอคิวไปกลุ่มไหนได้</legend>
-              <div className="grid gap-2 sm:grid-cols-3">
-                {moveScopes.map((key) => (
-                  <label className={hh69CheckRow} key={key}>
-                    <input className={hh69CheckboxClass} defaultChecked={loaded.rules.move_scope === key} disabled={disabled} name="move_scope" required type="radio" value={key} />
-                    <span>
-                      <span className="block">{scopes[key].label}</span>
-                      <span className={rowHint}>{scopes[key].hint}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <div className="hidden gap-3 group-has-[input[value=chosen]:checked]/scope:grid">
-                {loaded.rules.move_scope === "chosen" && loaded.rounds.length && !hasMovePair(loaded.rounds) ? (
-                  <p className="rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning">ยังไม่มีชุดที่มี 2 กลุ่มขึ้นไป ผู้เรียนจึงยังย้ายกลุ่มไม่ได้</p>
-                ) : null}
-                <MoveSets disabled={disabled} rounds={loaded.rounds} />
-              </div>
-            </fieldset>
+      <fieldset className={`${fieldset} group/scope`}>
+        <legend className={legend}>ย้ายหรือรอคิวไปกลุ่มไหนได้</legend>
+        <div className="grid gap-2 sm:grid-cols-3">
+          {moveScopes.map((key) => (
+            <label className={hh69CheckRow} key={key}>
+              <input className={hh69CheckboxClass} defaultChecked={loaded.rules.move_scope === key} disabled={disabled} name="move_scope" required type="radio" value={key} />
+              <span>
+                <span className="block">{scopes[key].label}</span>
+                <span className={rowHint}>{scopes[key].hint}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <div className="hidden gap-3 group-has-[input[value=chosen]:checked]/scope:grid">
+          {loaded.rules.move_scope === "chosen" && loaded.rounds.length && !hasMovePair(loaded.rounds) ? (
+            <p className="rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning">ยังไม่มีชุดที่มี 2 กลุ่มขึ้นไป ผู้เรียนจึงยังย้ายกลุ่มไม่ได้</p>
+          ) : null}
+          <MoveSets disabled={disabled} rounds={loaded.rounds} />
+        </div>
+      </fieldset>
 
-            <fieldset className={fieldset}>
-              <legend className={legend}>เวลาและจำนวน</legend>
-              <div className="grid gap-4 sm:grid-cols-2">
-                {timing.map(({ hint, key }) => (
-                  <NumberField disabled={disabled} hint={hint} key={key} name={key} value={loaded.rules[key]} />
-                ))}
-              </div>
-            </fieldset>
+      <fieldset className={fieldset}>
+        <legend className={legend}>เวลาและจำนวน</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {timing.map(({ hint, key }) => (
+            <NumberField disabled={disabled} hint={hint} key={key} name={key} value={loaded.rules[key]} />
+          ))}
+        </div>
+      </fieldset>
 
-            <fieldset className={fieldset}>
-              <legend className={legend}>การเช็กชื่อ</legend>
-              <NumberField
-                disabled={disabled}
-                hint="เจ้าหน้าที่และผู้สอนเช็กชื่อได้ก่อนเริ่มคาบเท่านี้ ใส่ 0 = เมื่อถึงเวลาเริ่มคาบ"
-                name="checkin_open_minutes"
-                value={loaded.rules.checkin_open_minutes}
-              />
-            </fieldset>
-
-            <SubmitButton className={`${buttonPrimary} w-full sm:w-fit`} disabled={disabled}>
-              <SaveIcon aria-hidden="true" className="size-4" />
-              บันทึกกติกา
-            </SubmitButton>
-          </form>
-          <p className="mt-4 text-sm text-ink-muted">ปรับไม่ได้: ผู้เรียนต้องเป็นสมาชิกที่ผูกกับใบสมัครแล้ว ไม่เช่นนั้นระบบไม่รู้ว่าเป็นคาบของใคร</p>
-        </>
-      ) : (
-        <p className="mt-1 text-sm text-ink-muted">
-          {loaded.state === "missing" ? "ยังตั้งกติกาไม่ได้ เพราะฐานข้อมูลยังไม่ได้อัปเดต แจ้งผู้ดูแลระบบ" : "โหลดกติกาไม่สำเร็จ ลองโหลดหน้าใหม่"}
-        </p>
-      )}
-    </section>
+      <fieldset className={fieldset}>
+        <legend className={legend}>การเช็กชื่อ</legend>
+        <NumberField
+          disabled={disabled}
+          hint="เจ้าหน้าที่และผู้สอนเช็กชื่อได้ก่อนเริ่มคาบเท่านี้ ใส่ 0 = เมื่อถึงเวลาเริ่มคาบ"
+          name="checkin_open_minutes"
+          value={loaded.rules.checkin_open_minutes}
+        />
+      </fieldset>
+      <p className="text-sm text-ink-muted">ปรับไม่ได้: ผู้เรียนต้องเป็นสมาชิกที่ผูกกับใบสมัครแล้ว ไม่เช่นนั้นระบบไม่รู้ว่าเป็นคาบของใคร</p>
+    </>
   );
 }

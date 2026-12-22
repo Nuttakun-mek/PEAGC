@@ -200,7 +200,9 @@ test("the member sees both classes; staff see the same page and can press nothin
   const staff = await (await browser.newContext()).newPage();
   await signIn(staff, admin);
   await staff.goto("/admin/members");
-  await staff.getByRole("link", { name: /ดูแบบสมาชิก/ }).first().click();
+  const row = staff.locator(`#member-${memberId}`);
+  await row.getByRole("button", { name: /ตัวเลือกเพิ่มเติม/ }).click(); // the row's other links are under "⋯"
+  await row.getByRole("link", { name: /ดูแบบสมาชิก/ }).click();
   await expect(staff).toHaveURL(new RegExp(`/admin/members/${memberId}/view`));
   await expect(staff.getByText("ดูแบบสมาชิก: คาบเพิ่ม สมาชิก")).toBeVisible();
   await check(staff);

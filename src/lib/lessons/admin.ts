@@ -167,29 +167,43 @@ export function withStatus(path: string, status: string | null) {
 
 // ---------- result banners ----------
 
-export type ClosureResult = { bookings?: number | null; credits_refunded?: number | null; members?: number | null; slots?: number | null };
+export type ClosureResult = {
+  bookings?: number | null;
+  /** project classes cancelled with the day, and the learners in them */
+  class_learners?: number | null;
+  classes?: number | null;
+  credits_refunded?: number | null;
+  members?: number | null;
+  slots?: number | null;
+};
 
 const count = (value: unknown) => {
   const parsed = Number(value);
   return Number.isFinite(parsed) && parsed > 0 ? Math.trunc(parsed) : 0;
 };
 
-/** close_lesson_day result -> "day-closed:3:9:7:8" (rounds, bookings, credits refunded, members notified). */
+/**
+ * close_lesson_day result -> "day-closed:3:9:7:8" (rounds, bookings, credits refunded, members notified),
+ * with ":2:4" (project classes, their learners) added when project classes closed too.
+ */
 export function closureStatusKey(result: ClosureResult | null | undefined) {
-  return `day-closed:${count(result?.slots)}:${count(result?.bookings)}:${count(result?.credits_refunded)}:${count(result?.members)}`;
+  const key = `day-closed:${count(result?.slots)}:${count(result?.bookings)}:${count(result?.credits_refunded)}:${count(result?.members)}`;
+  return count(result?.classes) ? `${key}:${count(result?.classes)}:${count(result?.class_learners)}` : key;
 }
 
-/** "งดเรียนแล้ว ยกเลิก 3 รอบ · การจอง 9 รายการ · คืนเครดิต 7 ครั้ง · แจ้งสมาชิก 8 คน" */
+/** "งดเรียนแล้ว ยกเลิก 3 รอบ · การจอง 9 รายการ · คืนเครดิต 7 ครั้ง · แจ้งสมาชิก 8 คน · คาบโครงการ 2 คาบ (ผู้เรียน 4 คน ได้สิทธิ์คืน)" */
 export function closureStatusMessage(status: string) {
-  const match = /^day-closed:(\d+):(\d+):(\d+):(\d+)$/.exec(status);
+  const match = /^day-closed:(\d+):(\d+):(\d+):(\d+)(?::(\d+):(\d+))?$/.exec(status);
   if (!match) return null;
-  const [slots, bookings, credits, members] = match.slice(1).map(Number);
+  const [slots, bookings, credits, members, classes, learners] = match.slice(1).map((value) => Number(value ?? 0));
+  const classText = classes ? `คาบโครงการ ${classes} คาบ${learners ? ` (ผู้เรียน ${learners} คน ได้สิทธิ์คืน)` : ""}` : "";
   if (!slots && !bookings) {
-    return "บันทึกวันงดเรียนแล้ว วันนั้นไม่มีรอบที่ต้องยกเลิก";
+    return classText ? `งดเรียนแล้ว ยกเลิก${classText}` : "บันทึกวันงดเรียนแล้ว วันนั้นไม่มีรอบที่ต้องยกเลิก";
   }
   const parts = [`ยกเลิก ${slots} รอบ`, `การจอง ${bookings} รายการ`];
   if (credits) parts.push(`คืนเครดิต ${credits} ครั้ง`);
   parts.push(`แจ้งสมาชิก ${members} คน`);
+  if (classText) parts.push(classText);
   return `งดเรียนแล้ว ${parts.join(" · ")}`;
 }
 

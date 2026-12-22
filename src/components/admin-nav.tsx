@@ -108,9 +108,9 @@ function NavLink({
     >
       <Icon className={`size-5 shrink-0 ${active ? "text-white" : "text-ink-subtle group-hover:text-brand-600"}`} aria-hidden="true" />
       {closed ? (
-        // The module is closed to members (เปิด/ปิดโมดูล); staff still use the page as usual. Said
+        // The module is closed to members (ตั้งค่าชมรม); staff still use the page as usual. Said
         // in words under the name, so the menu name itself is not cut short.
-        <span className="min-w-0 leading-tight" title="สมาชิกยังไม่เห็นเมนูนี้ เจ้าหน้าที่ใช้ได้ตามปกติ เปิดให้สมาชิกได้ที่ เปิด/ปิดโมดูล">
+        <span className="min-w-0 leading-tight" title="สมาชิกยังไม่เห็นเมนูนี้ เจ้าหน้าที่ใช้ได้ตามปกติ เปิดให้สมาชิกได้ที่ ตั้งค่าชมรม">
           <span className="block truncate">{item.label}</span>
           <span className={`block truncate text-xs font-normal ${active ? "text-white/80" : "text-ink-subtle"}`}>ปิดสำหรับสมาชิก</span>
         </span>

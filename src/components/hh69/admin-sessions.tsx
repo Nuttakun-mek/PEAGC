@@ -121,6 +121,12 @@ export function Hh69AdminSessions({
 
   const weekHref = (monday: string) => `?tab=sessions&week=${monday}#sessions`;
   const weekEnd = addDays(week, 6);
+  // Only days with a class get a box; the rest are counted in one line.
+  const weekDays = Array.from({ length: 7 }, (_, index) => addDays(week, index));
+  const busyDays = weekDays.filter((day) => days.has(day));
+  const emptyDays = weekDays.filter((day) => !days.has(day));
+  // The make-up form starts on the first day of this week that is not over, else today.
+  const makeupDay = weekDays.find((day) => day >= today) ?? today;
   const previousWeek = addDays(week, -7);
   const nextWeek = addDays(week, 7);
 
@@ -150,33 +156,37 @@ export function Hh69AdminSessions({
         </form>
       </div>
 
-      <nav aria-label="เลือกสัปดาห์" className="flex flex-wrap items-center justify-between gap-2">
-        <Link className={buttonClass("ghost", "sm")} href={weekHref(previousWeek)}>
+      <nav aria-label="เลือกสัปดาห์" className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1">
+        <Link className={`${buttonClass("ghost", "md")} min-h-11 px-2`} href={weekHref(previousWeek)}>
           <ChevronLeft className="size-4" aria-hidden="true" /> สัปดาห์ก่อน
         </Link>
-        <p className="text-sm font-semibold text-ink">
+        <p className="text-center text-sm font-semibold text-ink">
           {formatThaiDateShort(week)} – {formatThaiDateShort(weekEnd)}
         </p>
-        <Link className={buttonClass("ghost", "sm")} href={weekHref(nextWeek)}>
+        <Link className={`${buttonClass("ghost", "md")} min-h-11 px-2`} href={weekHref(nextWeek)}>
           สัปดาห์ถัดไป <ChevronRight className="size-4" aria-hidden="true" />
         </Link>
       </nav>
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 text-sm text-ink-muted">
+          {busyDays.length ? `มีคาบ ${busyDays.length} วัน` : "สัปดาห์นี้ไม่มีคาบ ลองดูสัปดาห์ก่อนหรือถัดไป"}
+          {busyDays.length && emptyDays.length ? ` · ไม่มีคาบ ${emptyDays.length} วัน` : ""}
+        </p>
+        {disabled ? null : <Hh69MakeupButton coaches={coaches} cohortId={cohortId} day={makeupDay} today={today} version={now.getTime()} />}
+      </div>
+
       <div className="grid gap-3">
-        {Array.from({ length: 7 }, (_, index) => addDays(week, index)).map((day) => {
+        {busyDays.map((day) => {
           const list = days.get(day) ?? [];
-          const canAdd = !disabled && day >= today;
           return (
-          <section aria-label={formatThaiDateShort(day)} className={`rounded-xl border border-line px-4 py-2 ${list.length ? "bg-white shadow-card" : "bg-canvas"}`} key={day}>
-            <div className="flex min-h-10 items-center justify-between gap-2">
-              <h3 className={`text-sm font-semibold ${day === today ? "text-brand-600" : list.length ? "text-ink" : "text-ink-muted"}`}>
-                {formatThaiDateShort(day)}
-                {day === today ? " (วันนี้)" : ""}
-                {list.length ? null : <span className="ml-2 font-normal text-ink-subtle">ไม่มีคาบ</span>}
-              </h3>
-              {canAdd ? <Hh69MakeupButton coaches={coaches} cohortId={cohortId} day={day} version={now.getTime()} /> : null}
-            </div>
-            {list.length ? <ul className="mb-2 mt-1 grid gap-3">
+          <section aria-label={formatThaiDateShort(day)} className="rounded-xl border border-line bg-white px-4 py-2 shadow-card" key={day}>
+            <h3 className={`flex min-h-10 items-center text-sm font-semibold ${day === today ? "text-brand-600" : "text-ink"}`}>
+              {formatThaiDateShort(day)}
+              {day === today ? " (วันนี้)" : ""}
+              <span className="ml-2 font-normal text-ink-subtle">{list.length} คาบ</span>
+            </h3>
+            <ul className="mb-2 mt-1 grid gap-3">
               {list.map((session) => {
                 const live = hh69LiveSeats(session.seats);
                 const state = hh69SessionState(session, live.length);
@@ -317,7 +327,7 @@ export function Hh69AdminSessions({
                   </li>
                 );
               })}
-            </ul> : null}
+            </ul>
           </section>
           );
         })}

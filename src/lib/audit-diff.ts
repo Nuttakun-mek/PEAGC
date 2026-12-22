@@ -5,7 +5,7 @@ import { UNSET, formatThaiDate, formatThaiDateTime } from "./display";
 import { roleLabels } from "./labels";
 
 export const auditEntityLabels: Record<string, string> = {
-  club_modules: "โมดูล",
+  club_modules: "เมนูสมาชิก",
   clubs: "ชมรม",
   competitions: "การแข่งขัน",
   directory_import_previews: "ไฟล์ฐานสมาชิกสมาคม",
@@ -44,8 +44,8 @@ export const auditEntityLabels: Record<string, string> = {
 /** Exact labels for actions written by the app today. */
 export const auditActionLabels: Record<string, string> = {
   "club.bootstrap_created": "สร้างชมรม (ตั้งค่าครั้งแรก)",
-  "club_module.closed": "ปิดโมดูล",
-  "club_module.opened": "เปิดโมดูล",
+  "club_module.closed": "ปิดเมนูสมาชิก",
+  "club_module.opened": "เปิดเมนูสมาชิก",
   "competition.created": "สร้างการแข่งขัน",
   "competition.prizes_awarded": "มอบรางวัลการแข่งขัน",
   "competition.rules_updated": "แก้กติกาการแข่งขัน",
@@ -148,7 +148,7 @@ const verbLabels: Record<string, string> = {
 /** Entity part of "entity.verb" (singular names used in action keys). */
 const actionEntityLabels: Record<string, string> = {
   club: "ชมรม",
-  club_module: "โมดูล",
+  club_module: "เมนูสมาชิก",
   competition: "การแข่งขัน",
   directory_import: "ไฟล์ฐานสมาชิกสมาคม",
   employee_directory: "ฐานสมาชิกสมาคม",
@@ -241,7 +241,7 @@ export const auditFieldLabels: Record<string, string> = {
   member_type: "ประเภทสมาชิก",
   membership_status: "สถานะสมาชิก",
   mode: "รูปแบบ",
-  module_key: "โมดูล",
+  module_key: "เมนู",
   name: "ชื่อ",
   nickname: "ชื่อเล่น",
   note: "หมายเหตุ",

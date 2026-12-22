@@ -100,7 +100,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
               {hh69WindowText(cohort)}
             </Step>
             <Step done={cohort.is_published} href={props.settingsHref} label="3. เผยแพร่">
-              {cohort.is_published ? "เผยแพร่แล้ว คนที่มีลิงก์เห็นหน้าสมัคร" : "ยังไม่เผยแพร่ เปิดได้ที่ตั้งค่าโครงการ"}
+              {cohort.is_published ? "เผยแพร่แล้ว คนที่มีลิงก์เห็นหน้าสมัคร" : "ยังไม่เผยแพร่ เปิดได้ที่แท็บตั้งค่า"}
             </Step>
           </ol>
         </section>
@@ -138,7 +138,7 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
               })}
             </ul>
           ) : (
-            <p className="mt-2 text-sm text-ink-muted">ยังไม่มีกลุ่มเรียนในโครงการนี้ เพิ่มได้ที่แท็บ &quot;กลุ่มเรียน&quot;</p>
+            <p className="mt-2 text-sm text-ink-muted">ยังไม่มีกลุ่มเรียนในโครงการนี้ เพิ่มได้ที่แท็บ &quot;กลุ่มและผู้เรียน&quot;</p>
           )}
         </section>
 

@@ -37,7 +37,7 @@ const pageKeywords: Record<string, string> = {
   "/admin/payments": "สลิป โอนเงิน ชำระเงิน อนุมัติ",
   "/admin/points": "แต้มสะสม คะแนนสะสม",
   "/admin/reports": "รายได้ การเงิน สถิติ csv",
-  "/admin/settings": "โมดูล เปิด ปิด ตั้งค่า",
+  "/admin/settings": "ตั้งค่าชมรม โมดูล เมนู เปิด ปิด ค่าบำรุง ค่าสมาชิก บัญชีรับเงิน พร้อมเพย์",
 };
 
 type QuickAction = { area: AdminArea; href: string; icon: AppIconName; keywords: string; label: string };
