@@ -11,6 +11,7 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { EventsMemberHandicap } from "@/components/events-member-handicap";
 import { EventsRegistrationExtras } from "@/components/events-member-registration-extras";
 import { EventsMemberScoreCards } from "@/components/events-member-score-cards";
+import { MemberLiveScoringPrompt } from "@/components/member-live-scoring-prompt";
 import { MemberProjectLessons } from "@/components/member-project-lessons";
 import type { MemberHomeData } from "@/lib/members/member-home";
 import { withBoards } from "@/lib/hh69/class-board";
@@ -910,6 +911,8 @@ export async function MemberHome({
             {access.isBypass ? (
               <StatusBanner tone="warning">โหมดทดลอง ข้อมูลในหน้านี้เป็นตัวอย่าง</StatusBanner>
             ) : null}
+
+            {modules.events && memberId && !access.isBypass && !viewer ? <MemberLiveScoringPrompt /> : null}
 
             <MemberProjectLessons bypass={access.isBypass} learner={learner} projects={myProjects} />
 

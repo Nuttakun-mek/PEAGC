@@ -43,6 +43,7 @@ import {
   usesSystem36,
 } from "@/lib/scoring/engine";
 import { PCC_MAX, PCC_MIN, formatHandicap, formatPcc } from "@/lib/scoring/handicap";
+import { holesFilled, loadLiveCards, loadLiveSettings } from "@/lib/scoring/live-load";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { dbFailureMessages } from "@/lib/supabase/errors";
 
@@ -50,6 +51,7 @@ import {
   confirmEntryAsStaff,
   publishLeaderboard,
   saveCompetitionRules,
+  saveLiveSettings,
   savePlayingConditions,
   saveScoreEntry,
   setOfficialHandicap,
@@ -76,6 +78,9 @@ const statusMessages: Record<string, string> = {
   "entry-saved": "บันทึกสกอร์แล้ว (รอยืนยัน)",
   "entry-superseded": "มีการ์ดใหม่กว่าของผู้เล่นคนนี้แล้ว ยืนยันการ์ดล่าสุดแทน",
   "entry-verified": "ยืนยันสกอร์แล้ว นำไปจัดอันดับแล้ว",
+  "live-failed": "บันทึกการตั้งค่ากรอกสกอร์ก๊วนไม่สำเร็จ",
+  "live-saved": "บันทึกการตั้งค่ากรอกสกอร์ก๊วนแล้ว",
+  "live-unavailable": "ฐานข้อมูลยังไม่ได้อัปเดต จึงยังเปิดให้ก๊วนกรอกสกอร์ไม่ได้",
   "invalid-flights": "รูปแบบไฟลท์ไม่ถูกต้อง ใส่บรรทัดละ 1 ไฟลท์ เช่น A: 0-12",
   "invalid-official-index": "Handicap Index ทางการต้องอยู่ระหว่าง +10 ถึง 54",
   "invalid-pcc": "PCC ต้องเป็น -1, 0, +1, +2 หรือ +3",
@@ -190,6 +195,17 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
       .limit(300),
   ]);
   if (!data.event) notFound();
+  const [liveSettings, liveCards] = await Promise.all([
+    loadLiveSettings(staff.supabase, data.competition?.id),
+    loadLiveCards(staff.supabase, data.competition?.id),
+  ]);
+  /** "ก๊วนกรอกแล้ว 12/18 หลุม" while the group's working card has holes not yet handed in. */
+  const liveNote = (registrationId: string) => {
+    const working = liveCards.get(registrationId);
+    if (!working || working.submittedEntryId || data.verified.has(registrationId)) return null;
+    const filled = holesFilled(working);
+    return filled ? `ก๊วนกรอกแล้ว ${filled}/${HOLES} หลุม` : null;
+  };
 
   const teeOptions = ((teeResult.data ?? []) as unknown as TeeOption[])
     .filter((tee) => tee.golf_courses && !tee.golf_courses.archived_at)
@@ -512,6 +528,41 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
               </div>
             </details>
 
+            {/* ---------- group scoring ---------- */}
+            <section className={`${card} mt-6 scroll-mt-20`} id="live">
+              <h2 className="flex items-center gap-2 text-h2 font-semibold text-ink">
+                <ScoresIcon className="size-5 text-ink-subtle" aria-hidden="true" /> ให้ก๊วนกรอกสกอร์เองและผลสด
+              </h2>
+              <p className="mt-1 text-sm text-ink-muted">
+                เปิดแล้ว ผู้เล่นในก๊วนกรอกสกอร์ของทั้งก๊วนบนมือถือทีละหลุม (หน้าสมาชิก) ตารางคะแนนสาธารณะแสดงอันดับระหว่างเล่น จบรอบแล้วกดส่งการ์ด
+                ผู้เล่นและ marker ยืนยันตามขั้นตอนเดิม เปิดได้เฉพาะวันแข่งและวันถัดไป
+              </p>
+              {liveSettings.available ? (
+                <form action={saveLiveSettings} className="mt-4 grid gap-3">
+                  <input name="eventId" type="hidden" value={eventId} />
+                  <label className="flex min-h-11 items-start gap-3 text-base text-ink">
+                    <input className="mt-1 size-5" defaultChecked={liveSettings.playerScoring} name="playerScoring" type="checkbox" />
+                    <span>
+                      ให้ก๊วนกรอกสกอร์เอง
+                      <span className="block text-sm text-ink-muted">ปิดอยู่ = เจ้าหน้าที่กรอกหรือสแกนการ์ดเหมือนเดิม</span>
+                    </span>
+                  </label>
+                  <label className="flex min-h-11 items-start gap-3 text-base text-ink">
+                    <input className="mt-1 size-5" defaultChecked={liveSettings.boardHidden} name="boardHidden" type="checkbox" />
+                    <span>
+                      ซ่อนผลสดจนกว่าจะประกาศผล
+                      <span className="block text-sm text-ink-muted">ใช้ช่วงท้ายเพื่อลุ้นตอนประกาศ เจ้าหน้าที่ยังเห็นความคืบหน้าในหน้านี้</span>
+                    </span>
+                  </label>
+                  <div>
+                    <SubmitButton className={buttonPrimary} pendingText="กำลังบันทึก...">บันทึกการตั้งค่า</SubmitButton>
+                  </div>
+                </form>
+              ) : (
+                <p className="mt-4 rounded-lg bg-canvas px-4 py-3 text-sm text-ink-muted">ฐานข้อมูลยังไม่ได้อัปเดต จึงยังเปิดให้ก๊วนกรอกสกอร์ไม่ได้</p>
+              )}
+            </section>
+
             {/* ---------- OCR ---------- */}
             <section className={`${card} mt-6 scroll-mt-20`} id="ocr">
               <h2 className="flex items-center gap-2 text-h2 font-semibold text-ink">
@@ -594,6 +645,9 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
                                 แต้มต่อ (HC) <span className="tabular-nums">{formatHandicap(player.handicapUsed.value, "ไม่มี")}</span>
                                 {total !== null ? <> · สกอร์รวม <span className="font-semibold tabular-nums text-ink">{total}</span></> : null}
                               </p>
+                              {liveNote(player.registrationId) ? (
+                                <p className="text-xs font-medium text-brand-700" data-live-note>{liveNote(player.registrationId)}</p>
+                              ) : null}
                             </div>
                             {latestVerified ? (
                               <StatusBadge kind="score" status="verified">ยืนยันแล้ว</StatusBadge>
@@ -662,8 +716,11 @@ export default async function ScoringPage({ params, searchParams }: PageProps) {
                                   <abbr className="no-underline" title={`แต้มต่อชมรม ${clubHandicapText(player)}`}>แต้มต่อ (HC)</abbr>{" "}
                                   <span className="tabular-nums">{showCardHandicap ? "จากการ์ด" : formatHandicap(player.handicapUsed.value, "ไม่มี")}</span>
                                   {cardCount > 1 ? <> · <span className="tabular-nums">{cardCount}</span> การ์ด</> : null}
-                                  {latest?.source === "ocr" ? " · จากสแกน" : ""}
+                                  {latest?.source === "ocr" ? " · จากสแกน" : latest?.source === "live" ? " · ก๊วนกรอก" : ""}
                                 </p>
+                                {liveNote(player.registrationId) ? (
+                                  <p className="whitespace-nowrap text-xs font-medium text-brand-700" data-live-note>{liveNote(player.registrationId)}</p>
+                                ) : null}
                               </td>
                               {Array.from({ length: HOLES }, (_, i) => (
                                 <td className="px-0.5" key={i}>

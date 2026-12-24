@@ -674,3 +674,28 @@ export async function awardPrizes(formData: FormData) {
   await audit(scorer, "competition.prizes_awarded", "competitions", competition.id, { count: fresh.length, top_n: topN });
   back(eventId, "awards-saved", "leaderboard");
 }
+
+// ---------- group scoring and live standings ----------
+
+/** Staff switches: groups keep their own score, and whether the live standings show publicly. */
+export async function saveLiveSettings(formData: FormData) {
+  const eventId = str(formData, "eventId");
+  const scorer = await requireScorer(eventId);
+  const { competition } = requireCompetition(scorer, eventId);
+  const playerScoring = formData.get("playerScoring") === "on";
+  const boardHidden = formData.get("boardHidden") === "on";
+  const { error } = await scorer.supabase
+    .from("competitions")
+    .update({ live_board_hidden: boardHidden, player_scoring: playerScoring, updated_by: scorer.userId })
+    .eq("id", competition.id);
+  if (error) {
+    if (classifyDbError(error) === "schema-outdated") back(eventId, "live-unavailable", "live");
+    logDbError("scoring.live settings", error);
+    back(eventId, "live-failed", "live");
+  }
+  await audit(scorer, "competition.live_settings", "competitions", competition.id, {
+    live_board_hidden: boardHidden,
+    player_scoring: playerScoring,
+  });
+  back(eventId, "live-saved", "live");
+}

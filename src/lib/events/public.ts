@@ -7,6 +7,8 @@ import { holdsSeat } from "@/lib/events/pairing";
 import { prizeTitle } from "@/lib/events/prizes";
 import { loadScoringData, verifiedPlayerInputs } from "@/lib/scoring/data";
 import { type CompetitionRules, type Leaderboard, type PlayerResult, computeLeaderboard, defaultRules } from "@/lib/scoring/engine";
+import { type LiveBoard, computeLiveBoard } from "@/lib/scoring/live";
+import { liveInputs, loadLiveCards, loadLiveSettings } from "@/lib/scoring/live-load";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hasSupabasePublicConfig } from "@/lib/supabase/env";
 import { logDbError } from "@/lib/supabase/errors";
@@ -146,6 +148,11 @@ export type PublicPrize = { id: string; title: string; winner: string };
 
 export type PublicLeaderboard = {
   board: Leaderboard;
+  /**
+   * Live standings while groups keep their own score (player scoring on, not yet published).
+   * `hidden`: staff switched the live standings off until the results are announced.
+   */
+  live: { board: LiveBoard | null; hidden: boolean } | null;
   /** true = published result; false = live, from cards confirmed so far. */
   official: boolean;
   prizes: PublicPrize[];
@@ -191,6 +198,20 @@ export async function loadPublicLeaderboard(eventId: string): Promise<PublicLead
   }
   board = { flights: board.flights.map((flight) => ({ ...flight, players: flight.players.map(rename) })), overall: board.overall.map(rename) };
 
+  let live: PublicLeaderboard["live"] = null;
+  if (!official && data.competition.status === "scoring") {
+    const client = admin as unknown as Awaited<ReturnType<typeof createClient>>;
+    const settings = await loadLiveSettings(client, data.competition.id);
+    if (settings.playerScoring) {
+      live = settings.boardHidden
+        ? { board: null, hidden: true }
+        : {
+            board: computeLiveBoard(data.rules, liveInputs(data, await loadLiveCards(client, data.competition.id), (player) => publicPlayerName(player.name, player.nickname))),
+            hidden: false,
+          };
+    }
+  }
+
   const { data: prizeRows, error: prizeError } = await admin
     .from("event_prizes")
     .select("id, category, rank, flight, label, guest_name, event_registration_id, members(full_name, nickname)")
@@ -217,6 +238,7 @@ export async function loadPublicLeaderboard(eventId: string): Promise<PublicLead
 
   return {
     board,
+    live,
     official,
     playerCount: data.players.length,
     prizes,
@@ -250,6 +272,7 @@ function sampleLeaderboard(): PublicLeaderboard {
   ];
   return {
     board: computeLeaderboard(rules, players),
+    live: null,
     official: false,
     playerCount: 8,
     prizes: [{ id: "p1", title: prizeTitle({ category: "nearest_pin", label: "หลุม 7", rank: 1 }), winner: "วิชัย ท." }],

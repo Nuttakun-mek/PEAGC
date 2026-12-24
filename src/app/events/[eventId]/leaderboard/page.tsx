@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 
 import { EventsAutoRefresh } from "@/components/events-auto-refresh";
+import { EventsLiveBoard } from "@/components/events-live-board";
 import { EventsPublicShell } from "@/components/events-public-shell";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { card } from "@/components/ui/styles";
@@ -80,8 +81,13 @@ export default async function PublicLeaderboardPage({ params, searchParams }: Pa
   }
 
   const { board, rules } = result;
-  const tabs = [{ key: "", label: "รวม" }, ...board.flights.map((flight) => ({ key: flight.name, label: `ไฟลท์ ${flight.name}` }))];
+  const live = result.live;
+  const liveBoard = live?.board ?? null;
+  const flightNames = liveBoard ? liveBoard.flights.map((flight) => flight.name) : live ? [] : board.flights.map((flight) => flight.name);
+  const tabs = [{ key: "", label: "รวม" }, ...flightNames.map((name) => ({ key: name, label: `ไฟลท์ ${name}` }))];
   const activeFlight = board.flights.find((flight) => flight.name === query.flight) ?? null;
+  const activeLiveFlight = liveBoard?.flights.find((flight) => flight.name === query.flight) ?? null;
+  const activeKey = (live ? activeLiveFlight?.name : activeFlight?.name) ?? "";
   const rows = activeFlight ? activeFlight.players : board.overall;
   const tabHref = (key: string) => {
     const search = new URLSearchParams();
@@ -106,6 +112,8 @@ export default async function PublicLeaderboardPage({ params, searchParams }: Pa
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
           {result.official ? (
             <StatusBadge tone="success">ผลอย่างเป็นทางการ</StatusBadge>
+          ) : live ? (
+            <StatusBadge tone="info">ผลสด ยังไม่เป็นทางการ</StatusBadge>
           ) : (
             <StatusBadge tone="info">ระหว่างแข่ง ผลยังไม่เป็นทางการ</StatusBadge>
           )}
@@ -125,7 +133,7 @@ export default async function PublicLeaderboardPage({ params, searchParams }: Pa
       {tabs.length > 1 ? (
         <nav aria-label="ไฟลท์" className="mt-4 flex gap-2 overflow-x-auto pb-1">
           {tabs.map((tab) => {
-            const active = (activeFlight?.name ?? "") === tab.key;
+            const active = activeKey === tab.key;
             return (
               <Link
                 aria-current={active ? "page" : undefined}
@@ -144,41 +152,62 @@ export default async function PublicLeaderboardPage({ params, searchParams }: Pa
         </nav>
       ) : null}
 
-      <section aria-label={activeFlight ? `อันดับไฟลท์ ${activeFlight.name}` : "อันดับรวม"} className="mt-4 rounded-xl border border-line bg-white shadow-card">
-        {rows.length ? (
-          <ol className="divide-y divide-line">
-            {rows.map((row) => {
-              const rank = activeFlight ? row.flightRank : row.rank;
-              const score = mainScore(rules, row);
-              return (
-                <li className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5" key={row.id}>
-                  <span
-                    className={`flex size-11 items-center justify-center rounded-full text-h3 font-semibold tabular-nums ${
-                      rank === 1 ? "bg-gold-500 text-gold-ink" : "bg-canvas text-ink"
-                    }`}
-                  >
-                    {rank ?? "–"}
-                    <span className="sr-only">{rank ? ` อันดับ ${rank}` : " ยังไม่มีอันดับ"}</span>
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate text-h3 font-semibold text-ink">{row.name}</p>
-                    <p className="text-sm text-ink-muted tabular-nums">
-                      {!activeFlight && row.flight ? `ไฟลท์ ${row.flight} · ` : ""}
-                      {subline(rules, row)}
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <p className="text-kpi font-semibold tabular-nums text-ink">{score.value ?? "–"}</p>
-                    <p className="text-xs text-ink-subtle">{score.label}</p>
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        ) : (
-          <p className="px-4 py-8 text-center text-base text-ink-muted">ยังไม่มีสกอร์ที่ยืนยันแล้ว อันดับจะขึ้นเมื่อยืนยันการ์ดใบแรก</p>
-        )}
-      </section>
+      {live ? (
+        <section aria-label={activeLiveFlight ? `ผลสดไฟลท์ ${activeLiveFlight.name}` : "ผลสด"} className="mt-4 rounded-xl border border-line bg-white shadow-card">
+          {liveBoard ? (
+            <>
+              <EventsLiveBoard
+                flightView={Boolean(activeLiveFlight)}
+                metric={liveBoard.metric}
+                rows={activeLiveFlight ? activeLiveFlight.rows : liveBoard.overall}
+              />
+              <p className="border-t border-line px-4 py-3 text-sm text-ink-muted">
+                ผลสดคิดจากสกอร์ที่แต่ละก๊วนกรอกระหว่างเล่น เทียบกันได้แม้เล่นไม่เท่ากัน ผลจริงคิดจากการ์ดที่ยืนยันแล้วเมื่อประกาศผล
+              </p>
+            </>
+          ) : (
+            <p className="px-4 py-8 text-center text-base text-ink-muted" data-live-hidden>
+              ผู้จัดปิดผลสดไว้ รอลุ้นตอนประกาศผล
+            </p>
+          )}
+        </section>
+      ) : (
+        <section aria-label={activeFlight ? `อันดับไฟลท์ ${activeFlight.name}` : "อันดับรวม"} className="mt-4 rounded-xl border border-line bg-white shadow-card">
+          {rows.length ? (
+            <ol className="divide-y divide-line">
+              {rows.map((row) => {
+                const rank = activeFlight ? row.flightRank : row.rank;
+                const score = mainScore(rules, row);
+                return (
+                  <li className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-3 px-4 py-3.5" key={row.id}>
+                    <span
+                      className={`flex size-11 items-center justify-center rounded-full text-h3 font-semibold tabular-nums ${
+                        rank === 1 ? "bg-gold-500 text-gold-ink" : "bg-canvas text-ink"
+                      }`}
+                    >
+                      {rank ?? "–"}
+                      <span className="sr-only">{rank ? ` อันดับ ${rank}` : " ยังไม่มีอันดับ"}</span>
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-h3 font-semibold text-ink">{row.name}</p>
+                      <p className="text-sm text-ink-muted tabular-nums">
+                        {!activeFlight && row.flight ? `ไฟลท์ ${row.flight} · ` : ""}
+                        {subline(rules, row)}
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <p className="text-kpi font-semibold tabular-nums text-ink">{score.value ?? "–"}</p>
+                      <p className="text-xs text-ink-subtle">{score.label}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
+          ) : (
+            <p className="px-4 py-8 text-center text-base text-ink-muted">ยังไม่มีสกอร์ที่ยืนยันแล้ว อันดับจะขึ้นเมื่อยืนยันการ์ดใบแรก</p>
+          )}
+        </section>
+      )}
 
       {result.prizes.length ? (
         <section aria-labelledby="prizes-title" className={`${card} mt-4`}>
