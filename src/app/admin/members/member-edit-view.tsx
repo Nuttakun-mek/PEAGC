@@ -7,6 +7,7 @@ import {
   restoreMember,
   setMembershipExpiry,
 } from "@/app/admin/members/actions";
+import { setCoachRate } from "@/app/admin/members/coach-actions";
 import {
   type Instructor,
   type MemberRow,
@@ -18,6 +19,7 @@ import {
   statusReasonLabels,
 } from "@/app/admin/members/member-rows";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
+import { SubmitButton } from "@/components/submit-button";
 import { RESERVED_CODES_LIST_ID } from "@/components/member-code-reservations";
 import { MemberAvatar } from "@/components/member-avatar";
 import { MemberTypeFields } from "@/components/member-type-fields";
@@ -60,6 +62,47 @@ function FormSection({ children, hint, title }: { children: React.ReactNode; hin
         {hint ? <p className="text-sm text-ink-subtle">{hint}</p> : null}
       </div>
       {children}
+    </section>
+  );
+}
+
+/**
+ * "ค่าสอน" of a member who teaches: baht per teaching hour, used by the monthly pay summary
+ * (/admin/reports/pay) and shown to the instructor on /coach. Also the way to their away days.
+ */
+function InstructorPay({ coachId, disabled, list, memberId, rate }: { coachId: string; disabled: boolean; list: string; memberId: string; rate: number | null }) {
+  return (
+    <section aria-labelledby="instructor-pay-title" className="grid gap-3 rounded-xl border border-line bg-white p-4 shadow-card">
+      <div>
+        <h2 className="text-h3 font-semibold text-ink" id="instructor-pay-title">
+          ค่าสอน
+        </h2>
+        <p className="text-sm text-ink-subtle">ใช้คิดสรุปค่าสอนรายเดือน ผู้สอนเห็นยอดของตัวเองในหน้าตารางสอน</p>
+      </div>
+      <form action={setCoachRate} className="grid gap-3">
+        <input name="coachId" type="hidden" value={coachId} />
+        <input name="memberId" type="hidden" value={memberId} />
+        <input name="list" type="hidden" value={list} />
+        <label className="block">
+          <span className={fieldLabel}>ค่าสอนต่อชั่วโมง (บาท)</span>
+          <input
+            className={`${fieldInputClass("md")} tabular-nums`}
+            defaultValue={rate ?? ""}
+            disabled={disabled}
+            inputMode="decimal"
+            name="rate"
+            pattern="[0-9,]+([.][0-9]{1,2})?"
+            placeholder="เช่น 500"
+          />
+          <span className={fieldHint}>เว้นว่างถ้ายังไม่ได้ตกลงค่าสอน</span>
+        </label>
+        <SubmitButton className={`${buttonClass("secondary", "sm")} ${tapTall} w-full sm:w-fit`} disabled={disabled} pendingText="กำลังบันทึก...">
+          บันทึกค่าสอน
+        </SubmitButton>
+      </form>
+      <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-600 underline-offset-4 hover:underline" href={`/coach?coach=${coachId}#away`}>
+        ดูตารางสอนและวันที่ไม่ว่าง
+      </Link>
     </section>
   );
 }
@@ -485,6 +528,7 @@ export function MemberEditView({
   memberTypes,
   nextMemberCode,
   otherInstructors,
+  rate,
   review,
   schemaReady,
   updateAction,
@@ -505,6 +549,8 @@ export function MemberEditView({
   memberTypes: MemberType[];
   nextMemberCode: string | null;
   otherInstructors: { id: string; name: string }[];
+  /** an instructor's hourly rate in baht (null: not set); undefined: not an instructor */
+  rate?: number | null;
   /** the review card of a waiting applicant */
   review: React.ReactNode;
   schemaReady: boolean;
@@ -602,6 +648,9 @@ export function MemberEditView({
 
         <div className="grid gap-4">
           <MatchResult member={member} />
+          {instructor && rate !== undefined && !member.archived_at ? (
+            <InstructorPay coachId={instructor.coachId} disabled={disabled} list={list} memberId={member.id} rate={rate} />
+          ) : null}
           {member.archived_at ? null : (
             <LifecyclePanel disabled={disabled} lifecycle={lifecycle} list={list} member={member} schemaReady={schemaReady} />
           )}

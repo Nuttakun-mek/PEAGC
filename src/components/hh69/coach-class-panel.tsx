@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { hh69CoachMarkAttendance } from "@/app/coach/actions";
 import { Hh69ClassNoteForm, Hh69ClassNoteText } from "@/components/hh69/class-note";
+import { Hh69ClassQr } from "@/components/hh69/class-qr";
 import { CoachRequestForm, CoachRequestItem } from "@/components/lessons-coach-requests";
 import { SubmitButton } from "@/components/submit-button";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -20,7 +21,8 @@ const marks = ["attended", "late", "absent"] as const;
 /**
  * A class opened from the instructor's calendar: who is in it, how to reach them, and มา / สาย / ขาด
  * once check-in is open, a note for each of them, and before the class the request for leave or a
- * stand-in. Who is in the class cannot be changed here.
+ * stand-in. Who is in the class cannot be changed here. While check-in is open the instructor can
+ * show a QR the learners scan to tick themselves in.
  */
 export function Hh69CoachClassPanel({
   ask,
@@ -30,6 +32,7 @@ export function Hh69CoachClassPanel({
   item,
   notes,
   nowMs,
+  qr = null,
   returnTo,
 }: {
   /** null: someone else's schedule, or requests are not available */
@@ -40,6 +43,8 @@ export function Hh69CoachClassPanel({
   item: CoachClass;
   notes: ReadonlyMap<string, ClassNote>;
   nowMs: number;
+  /** the address of the class's check-in QR, only while check-in is open */
+  qr?: string | null;
   returnTo: string;
 }) {
   const ahead = Date.parse(item.starts_at) > nowMs;
@@ -62,6 +67,11 @@ export function Hh69CoachClassPanel({
           <X aria-hidden="true" className="size-5" />
         </Link>
       </header>
+      {qr && !disabled ? (
+        <div className="px-5 pt-5">
+          <Hh69ClassQr title={`${item.cohort_title} ${hh69BangkokClock(item.starts_at)}–${hh69BangkokClock(item.ends_at)} น.`} url={qr} />
+        </div>
+      ) : null}
       <section aria-labelledby="class-learners" className="px-5 py-5">
         <h3 className="text-h3 font-semibold text-ink" id="class-learners">
           ผู้เรียน {item.learners.length}/{item.capacity} คน

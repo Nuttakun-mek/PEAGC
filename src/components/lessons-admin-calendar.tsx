@@ -685,7 +685,7 @@ function CalendarToolbar({ props }: { props: CalendarProps }) {
         {(props.links ? (["week", "month"] as const) : (["week", "month", "list"] as const)).map((view) => (
           <Link
             aria-current={query.view === view ? "page" : undefined}
-            className={`inline-flex h-9 items-center justify-center rounded-md px-3 text-sm font-semibold transition ${query.view === view ? "bg-brand-600 text-white" : "text-ink-muted hover:text-brand-600"}`}
+            className={`inline-flex h-11 items-center justify-center rounded-md px-3 text-sm font-semibold transition sm:h-9 ${query.view === view ? "bg-brand-600 text-white" : "text-ink-muted hover:text-brand-600"}`}
             href={href(props, { view })}
             key={view}
           >

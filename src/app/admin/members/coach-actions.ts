@@ -1,6 +1,7 @@
 "use server";
 
 import { recordAudit } from "@/lib/audit";
+import { parseHourlyRate } from "@/lib/lessons/coach-pay";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
@@ -43,4 +44,34 @@ export async function decideCoachRequest(formData: FormData) {
     });
   }
   redirect(`${target}?status=coach-${result}${anchor}`);
+}
+
+/** An instructor's hourly rate (public.set_lesson_coach_rate checks the caller); empty clears it. */
+export async function setCoachRate(formData: FormData) {
+  const coachId = String(formData.get("coachId") ?? "");
+  const memberId = String(formData.get("memberId") ?? "");
+  const list = String(formData.get("list") ?? "");
+  // Annotated, so TypeScript knows the call does not return.
+  const back: (status: string) => never = (status) => {
+    const params = new URLSearchParams(list);
+    params.set("status", status);
+    if (UUID.test(memberId)) params.set("member", memberId);
+    redirect(`/admin/members?${params.toString()}${UUID.test(memberId) ? `#member-${memberId}` : ""}`);
+  };
+  if (!UUID.test(coachId)) back("rate-failed");
+  const parsed = parseHourlyRate(String(formData.get("rate") ?? ""));
+  if ("error" in parsed) back("rate-invalid");
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect(`/login?next=${encodeURIComponent("/admin/members")}`);
+
+  const { error } = await supabase.rpc("set_lesson_coach_rate", { p_coach_id: coachId, p_rate: parsed.rate });
+  if (error) {
+    if (classifyDbError(error) !== "schema-outdated") logDbError("members.set_lesson_coach_rate", error);
+    back(classifyDbError(error) === "schema-outdated" ? "db-outdated" : /^INVALID_RATE/.test(error.message) ? "rate-invalid" : "rate-failed");
+  }
+  back(parsed.rate === null ? "rate-cleared" : "rate-saved");
 }

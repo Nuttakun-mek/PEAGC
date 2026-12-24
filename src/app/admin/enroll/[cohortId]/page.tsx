@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -7,6 +9,7 @@ import { ArrowLeft } from "lucide-react";
 import { Hh69AdminBookings, Hh69AdminOverview } from "@/components/hh69/admin-overview";
 import { Hh69AdminNotices, Hh69AdminProjectHeader, Hh69AdminProjectTabs } from "@/components/hh69/admin-project";
 import { Hh69AdminCredits } from "@/components/hh69/admin-credits";
+import { Hh69AdminNotices as Hh69AdminNoticeBoard } from "@/components/hh69/admin-notices";
 import { Hh69AdminRounds } from "@/components/hh69/admin-rounds";
 import { Hh69AdminSessions } from "@/components/hh69/admin-sessions";
 import { Hh69AdminSettings } from "@/components/hh69/admin-settings";
@@ -37,6 +40,8 @@ import { HH69_ROUND_COLUMNS, hh69CountBookings, hh69LoadApplicantMembers, hh69Lo
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
 import { defaultLearnerRules, loadCheckinMinutes, loadLearnerRules, type LoadedLearnerRules } from "@/lib/hh69/learner-rules";
+import { type Hh69NoticeClass, type Hh69NoticeTarget, hh69NoticePerson } from "@/lib/hh69/notices";
+import { type Hh69NoticeRow, hh69LoadNotice, hh69LoadNoticeClasses, hh69LoadNotices, hh69LoadNoticeTargets } from "@/lib/hh69/notices-load";
 import { hh69MondayOf, hh69WeekRange } from "@/lib/hh69/session-plan";
 import {
   type Hh69Coach,
@@ -117,6 +122,9 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   let upcoming: Map<string, string[]> | null = null;
   let learnerRules: LoadedLearnerRules | null = null;
   let checkinMinutes: number | undefined;
+  // ประกาศถึงผู้เรียน (migration 20261223120000), on กลุ่มและผู้เรียน
+  let notices: { classes: Hh69NoticeClass[]; list: Hh69NoticeRow[]; ready: boolean; sent: Hh69NoticeRow | null; targets: Hh69NoticeTarget[] } = { classes: [], list: [], ready: true, sent: null, targets: [] };
+  const noticeId = isHh69Id(query.notice) ? query.notice : null;
   const weekParam = text(query.week);
   let week = hh69MondayOf(hh69BangkokDate(new Date(now).toISOString()) ?? new Date(now).toISOString().slice(0, 10));
 
@@ -132,6 +140,9 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
       members = new Map(bookings[0] ? [[bookings[0].id, { booking_id: bookings[0].id, linked: true, member_code: "PEAGC-0100", member_id: "sample", member_status: "active" }]] : []);
       counts = { remaining: bookings.filter((row) => !row.anonymized_at).length, total: bookings.length };
       learnerRules = { rounds: rounds.map((round) => ({ ...round, move_set: null, weekdays: round.weekdays ?? null })), rules: defaultLearnerRules, state: "ok" };
+      notices.targets = bookings
+        .filter((row) => !row.cancelled_at && !row.anonymized_at)
+        .map((row) => ({ bookingId: row.id, memberId: members?.get(row.id)?.linked ? (members.get(row.id)?.member_id ?? null) : null, person: hh69NoticePerson(row.emp_id), roundId: row.round_id }));
     }
   } else if (isHh69Id(cohortId)) {
     const db = await hh69Session();
@@ -189,6 +200,17 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         credits = creditResult.data;
         upcoming = upcomingResult.data;
         for (const { error } of [creditResult, upcomingResult]) if (!hh69SchemaMissing(error)) issues.push({ error, label: "คาบเรียนของกลุ่ม" });
+        const [targetResult, classResult, listResult, sentResult] = await Promise.all([
+          hh69LoadNoticeTargets(db, id, bookings),
+          hh69LoadNoticeClasses(db, id, rounds, now),
+          hh69LoadNotices(db, id, 5),
+          noticeId ? hh69LoadNotice(db, id, noticeId) : null,
+        ]);
+        const noticeErrors = [targetResult.error, classResult.error, listResult.error, sentResult?.error ?? null];
+        // Missing only until migration 20261223120000: the section then says so.
+        const ready = !noticeErrors.some((error) => hh69SchemaMissing(error));
+        notices = { classes: classResult.data, list: listResult.data, ready, sent: sentResult?.data ?? null, targets: targetResult.data };
+        if (ready) for (const error of noticeErrors) issues.push({ error, label: "ประกาศถึงผู้เรียน" });
       }
       if (tab === "sessions") {
         // The week asked for, else the week of the next session (the first class may be next week).
@@ -272,11 +294,33 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             cohort={project}
             kpis={hh69Kpis(rounds, bookings)}
             phase={phase}
+            reportHrefs={{
+              attendance: `${HH69_ADMIN_PATH}/report?cohort=${project.id}&kind=attendance${bypass ? "&bypass=admin" : ""}`,
+              classes: `${HH69_ADMIN_PATH}/report?cohort=${project.id}&kind=classes${bypass ? "&bypass=admin" : ""}`,
+            }}
             rounds={rounds}
             roundsHref={href("rounds")}
             settingsHref={href("settings", { hash: "window" })}
             updatedLabel={updatedLabel}
           />
+        ) : null}
+
+        {tab === "rounds" ? (
+          <div className="mt-6">
+            <Hh69AdminNoticeBoard
+              bookings={bookings}
+              classes={notices.classes}
+              cohortId={project.id}
+              disabled={bypass}
+              listHref={(id) => `${href("rounds")}${href("rounds").includes("?") ? "&" : "?"}notice=${id}#notices`}
+              notices={notices.list}
+              ready={notices.ready}
+              requestKey={randomUUID()}
+              rounds={rounds}
+              sent={notices.sent}
+              targets={notices.targets}
+            />
+          </div>
         ) : null}
 
         {tab === "rounds" ? (

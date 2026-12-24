@@ -39,7 +39,7 @@ export function FilterSelect({
     <select
       aria-busy={pending || undefined}
       aria-label={label}
-      className={`h-10 w-auto [field-sizing:content] rounded-lg border border-line bg-white pl-3 text-ink outline-none transition focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10 max-w-56 shrink-0 ${value ? "border-brand-600 bg-brand-50 font-semibold" : ""} ${pending ? "opacity-60" : ""}`}
+      className={`h-11 w-auto [field-sizing:content] sm:h-10 rounded-lg border border-line bg-white pl-3 text-ink outline-none transition focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10 max-w-56 shrink-0 ${value ? "border-brand-600 bg-brand-50 font-semibold" : ""} ${pending ? "opacity-60" : ""}`}
       onChange={(event) => {
         const next = new URLSearchParams(params);
         for (const key of ["status", ...resets]) next.delete(key);

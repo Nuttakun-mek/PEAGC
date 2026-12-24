@@ -44,7 +44,7 @@ function Choice<T extends string>({ disabled, legend, name, onPick, options, val
             >
               <input
                 checked={checked}
-                className="size-4 shrink-0 accent-brand-600"
+                className="size-5 shrink-0 accent-brand-600"
                 disabled={disabled}
                 name={name}
                 onChange={() => onPick(option.value)}

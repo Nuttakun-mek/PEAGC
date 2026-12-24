@@ -134,7 +134,7 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
                     <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-subtle">
                       {item.adminPaths.map((path) => (
                         <Link
-                          className="font-medium text-brand-600 underline-offset-2 hover:underline"
+                          className="inline-flex min-h-11 items-center font-medium text-brand-600 underline-offset-2 hover:underline sm:min-h-0"
                           href={`${path}${bypassQuery && path.includes("?") ? bypassQuery.replace("?", "&") : bypassQuery}`}
                           key={path}
                         >

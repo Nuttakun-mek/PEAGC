@@ -151,7 +151,7 @@ function RuleRow({ disabled, rule }: { disabled: boolean; rule: ResolvedPointRul
           />
         </span>
       </label>
-      <label className="flex items-center gap-2 text-sm font-medium text-ink">
+      <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-ink">
         <input className="size-5 accent-brand-600" defaultChecked={rule.enabled} disabled={disabled} name={`enabled_${rule.reason}`} type="checkbox" />
         ใช้กติกานี้
       </label>

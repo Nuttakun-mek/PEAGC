@@ -14,6 +14,7 @@ import { EventsMemberScoreCards } from "@/components/events-member-score-cards";
 import { MemberProjectLessons } from "@/components/member-project-lessons";
 import type { MemberHomeData } from "@/lib/members/member-home";
 import { withBoards } from "@/lib/hh69/class-board";
+import { loadLearnerExtras, sampleLearnerExtras } from "@/lib/hh69/learner-load";
 import { loadMyProjects, sampleMyProjects } from "@/lib/hh69/my-projects";
 import { myProjects as myProjectsOf } from "@/lib/hh69/project-flow";
 import type { ClassBoard } from "@/lib/hh69/self-service";
@@ -112,6 +113,13 @@ const RescheduleIcon = appIcons.reschedule;
 const ScoresIcon = appIcons.scores;
 const UploadIcon = appIcons.upload;
 const WaitlistIcon = appIcons.waitlist;
+
+/** Where a notice points (metadata.link, a path inside the app), or null. */
+function notificationLink(item: object) {
+  const metadata = "metadata" in item ? item.metadata : null;
+  const link = metadata && typeof metadata === "object" && "link" in metadata ? metadata.link : null;
+  return typeof link === "string" && /^\/(?!\/)/.test(link) ? link : null;
+}
 
 /** Shown wherever an event or lesson has no venue yet. */
 const NO_VENUE = "รอแจ้งสนาม";
@@ -523,6 +531,8 @@ export async function MemberHome({
   type QueueRow = { booking_id: string; capacity: number; queue_position: number; slot_id: string; waitlist_capacity: number };
   const memberId = currentMember?.id;
   const clubId = currentMember?.club_id;
+  // The learner's own course figures and class ratings; not when staff look at a member's page.
+  const learnerJob = !viewer && supabase && memberId && isActive ? loadLearnerExtras(supabase) : Promise.resolve(undefined);
   const [
     { data: openEvents },
     { data: registrations },
@@ -596,7 +606,7 @@ export async function MemberHome({
     supabase && memberId
       ? supabase
           .from("member_notifications")
-          .select("id, subject, body, created_at, read_at")
+          .select("id, subject, body, created_at, read_at, metadata")
           .eq("member_id", memberId)
           .order("created_at", { ascending: false })
           .limit(8)
@@ -605,6 +615,7 @@ export async function MemberHome({
     viewer ? withBoards(myProjectsOf(viewer.data.projects, requestTime()), viewer.data.boards) : supabase && memberId && isActive ? loadMyProjects(supabase) : access.isBypass ? sampleMyProjects(requestTime()) : [],
   ]);
 
+  const learner = (await learnerJob) ?? (access.isBypass ? sampleLearnerExtras(myProjects) : undefined);
   const visibleOpenEvents =
     openEvents?.filter((event) => isVisibleForMember(event, currentMember)) ?? [];
   const latestScoredRegistration = scoreHistory?.find((score) => score.score_status !== "not_entered");
@@ -880,7 +891,7 @@ export async function MemberHome({
               <StatusBanner tone="warning">โหมดทดลอง ข้อมูลในหน้านี้เป็นตัวอย่าง</StatusBanner>
             ) : null}
 
-            <MemberProjectLessons bypass={access.isBypass} projects={myProjects} />
+            <MemberProjectLessons bypass={access.isBypass} learner={learner} projects={myProjects} />
 
             {nothingOpen && !myProjects.length ? (
               <div className={memberCard}>
@@ -1458,8 +1469,15 @@ export async function MemberHome({
                       {item.read_at ? null : <span className="sr-only">ใหม่: </span>}
                       {item.subject}
                     </p>
-                    <p className="mt-0.5 text-sm text-ink-muted">{item.body}</p>
-                    <p className="mt-1 text-xs text-ink-subtle">{formatThaiDateTime(item.created_at)}</p>
+                    <p className="mt-0.5 whitespace-pre-line text-sm text-ink-muted">{item.body}</p>
+                    <p className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-xs text-ink-subtle">
+                      {formatThaiDateTime(item.created_at)}
+                      {notificationLink(item) ? (
+                        <Link className="inline-flex min-h-11 items-center text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href={notificationLink(item) as string}>
+                          ดูรายละเอียด
+                        </Link>
+                      ) : null}
+                    </p>
                   </li>
                 ))}
               </ul>

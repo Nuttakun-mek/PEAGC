@@ -35,7 +35,7 @@ import { requireAdminArea } from "@/lib/auth/admin-area";
 import { getStaffClub } from "@/lib/auth/staff";
 import { defaultModuleState } from "@/lib/modules";
 import { getClubModules } from "@/lib/modules-server";
-import { hh69ApplicantName, hh69SchemaMissing } from "@/lib/hh69/admin";
+import { hh69ApplicantName, hh69BangkokDate, hh69SchemaMissing } from "@/lib/hh69/admin";
 import { Hh69AdminAutoRefresh } from "@/components/hh69/admin-auto-refresh";
 import { Hh69ClassPanel } from "@/components/hh69/class-panel";
 import { type ClassNote, loadClassNotes } from "@/lib/hh69/class-notes";
@@ -44,7 +44,11 @@ import { DayBoard, DayNav } from "@/components/hh69/day-board";
 import { type DayClass, dayParam, sampleDay } from "@/lib/hh69/day-board";
 import { loadDay } from "@/lib/hh69/day-board-load";
 import type { Hh69ApplicantMember } from "@/lib/hh69/project-flow";
-import { hh69SessionResults } from "@/lib/hh69/session-plan";
+import { HH69_CHECKIN_MINUTES, hh69SessionResults } from "@/lib/hh69/session-plan";
+import { classQrOpen } from "@/lib/hh69/class-checkin";
+import { loadClassQrUrl } from "@/lib/hh69/class-checkin-load";
+import { awayOn } from "@/lib/lessons/coach-away";
+import { loadAwayOn } from "@/lib/lessons/coach-away-load";
 import { Hh69ProjectClassForm } from "@/components/hh69/admin-project-class";
 import { Hh69ScheduleNotice, Hh69WaitNotice } from "@/components/hh69/admin-schedule-notice";
 import { type Hh69ClassProject, hh69ClassProject, hh69LoadApplicantMembers, hh69LoadBookings, hh69LoadClassProject, hh69LoadCohorts, hh69LoadScheduleStatus } from "@/lib/hh69/admin-data";
@@ -239,7 +243,7 @@ function bannerTone(status: string): BannerTone {
   if (key.endsWith("-missing")) return "error";
   if (["day-closed", "module-closed", "module-opened", "credits-adjusted", "qr-rotated", "generated", "coach-request-rejected", "project-class-created", "day-marked", "day-unchanged", "day-makeup-granted", "day-makeup-withdrawn", "day-coach-assigned", "day-booked", "day-cancelled", "day-session-cancelled"].includes(key)) return "success";
   if (["slot-saved-conflict", "slot-already-cancelled", "generate-nothing-new", "coach-request-needs-coach"].includes(key)) return "warning";
-  if (["coach-saved-code", "coach-type-in-use", "day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "day-coach-busy", "day-coach-not-found", "day-full", "day-no-credit", "day-overlap", "day-already-in", "day-other-cohort", "day-not-booked", "day-pick-learner", "day-coach-same", "day-started", "rpc", "coach-is-member", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
+  if (["coach-saved-code", "coach-type-in-use", "day-failed", "day-forbidden", "day-invalid", "day-not-active", "day-not-found", "day-too-early", "day-makeup-used", "day-not-absent", "day-extra-no-credit", "day-coach-busy", "day-coach-away", "day-coach-not-found", "day-full", "day-no-credit", "day-overlap", "day-already-in", "day-other-cohort", "day-not-booked", "day-pick-learner", "day-coach-same", "day-started", "rpc", "coach-is-member", "move-target-missing", "slot-capacity-below-seats", "slot-waitlist-below-queue", "slot-coach-missing"].includes(key)) return "error";
   return toneForStatus(status);
 }
 
@@ -332,7 +336,18 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let daySlots: AdminLessonSlot[] = [];
   // ?class=<id> on the calendar: the panel of one project class.
   const classId = tab === "calendar" && !query.slot && isUuid(params.class) ? params.class : "";
-  let classPanel: { checkinMinutes?: number; coachCode?: string; item: Hh69ClassDetail; learners?: Map<string, ClassLearner>; members: Map<string, Hh69ApplicantMember> | null; notes?: Map<string, ClassNote>; takers?: { id: string; label: string }[] } | null = null;
+  let classPanel: {
+    away?: { reason: string | null } | null;
+    awayCoachIds?: Set<string>;
+    checkinMinutes?: number;
+    coachCode?: string;
+    item: Hh69ClassDetail;
+    learners?: Map<string, ClassLearner>;
+    members: Map<string, Hh69ApplicantMember> | null;
+    notes?: Map<string, ClassNote>;
+    qr?: string | null;
+    takers?: { id: string; label: string }[];
+  } | null = null;
   const forProject = tab === "create" && params.for === "project";
 
   if (bypass) {
@@ -478,7 +493,24 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
                   .filter((booking) => !booking.cancelled_at && !booking.anonymized_at && !inClass.has(booking.id) && (credits.data.get(booking.id)?.remaining ?? 0) > 0)
                   .map((booking) => ({ id: booking.id, label: `${hh69ApplicantName(booking)} · เหลือ ${credits.data.get(booking.id)?.remaining ?? 0} คาบ` }))
                   .sort((a, b) => a.label.localeCompare(b.label, "th"));
-          classPanel = { checkinMinutes: minutes.get(found.data.cohort_id), coachCode: codes.get(found.data.coach_id ?? ""), item: found.data, learners, members: matched.error ? null : matched.data, notes, takers };
+          // Instructors away that day (the class's own one gets a warning), and the QR while check-in is open.
+          const checkinMinutes = minutes.get(found.data.cohort_id);
+          const [away, qr] = await Promise.all([
+            loadAwayOn(supabase, base.coaches.map((coach) => coach.id), hh69BangkokDate(found.data.starts_at) ?? today),
+            classQrOpen(found.data, requestTime(), checkinMinutes ?? HH69_CHECKIN_MINUTES) ? loadClassQrUrl(db, found.data.id) : Promise.resolve(null),
+          ]);
+          classPanel = {
+            away: found.data.coach_id ? awayOn(away.filter((row) => row.coach_id === found.data?.coach_id), hh69BangkokDate(found.data.starts_at) ?? today) : null,
+            awayCoachIds: new Set(away.map((row) => row.coach_id)),
+            checkinMinutes,
+            coachCode: codes.get(found.data.coach_id ?? ""),
+            item: found.data,
+            learners,
+            members: matched.error ? null : matched.data,
+            notes,
+            qr,
+            takers,
+          };
         } else issues.push({ error: found.error, label: "รายชื่อในคาบ" });
       }
 
@@ -670,7 +702,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-white px-4 py-3 shadow-card">
               <StatusBadge tone={phase.tone}>{phase.label}</StatusBadge>
               <span className="min-w-0 flex-1 text-sm text-ink-muted">{phaseDetail(bookingPhase, rules)}</span>
-              <Link className="text-sm font-semibold text-brand-600 underline-offset-4 hover:underline" href={tabHref("settings", "booking-window")}>
+              <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-600 underline-offset-4 hover:underline sm:min-h-0" href={tabHref("settings", "booking-window")}>
                 ตั้งช่วงเปิดจอง
               </Link>
             </div>
@@ -744,6 +776,8 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
             {classPanel ? (
               <LessonsAdminDrawer closeHref={calendarReturnTo} title={`ผู้เรียนในคาบ ${classPanel.item.title}`}>
                 <Hh69ClassPanel
+                  away={classPanel.away}
+                  awayCoachIds={classPanel.awayCoachIds}
                   checkinMinutes={classPanel.checkinMinutes}
                   closeHref={calendarReturnTo}
                   coachCode={classPanel.coachCode}
@@ -754,6 +788,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
                   members={classPanel.members}
                   notes={classPanel.notes}
                   nowMs={requestTime()}
+                  qr={classPanel.qr}
                   queue={waiting.find((queue) => queue.targetId === classId)}
                   request={
                     classFlag && classRequest ? (

@@ -3,6 +3,7 @@ import { BadgeCheck, ChevronLeft, ChevronRight, Eye, FileLock2, KeyRound, Phone,
 
 import { bulkApproveMembers, createMember, resolveDataRequest, updateMember } from "@/app/admin/members/actions";
 import { MemberEditView, MemberForm } from "@/app/admin/members/member-edit-view";
+import { loadCoachRate } from "@/lib/lessons/coach-pay-load";
 import { applyLifecycleFilter, applyMemberListFilters, memberListColumns, membersQuery, withSponsors } from "@/app/admin/members/member-query";
 import {
   type Instructor,
@@ -90,6 +91,10 @@ type DataRequest = { created_at: string; id: string; member_id: string; members:
 
 const statusMessages: Record<string, string> = {
   ...dbFailureMessages,
+  "rate-cleared": "ลบค่าสอนต่อชั่วโมงแล้ว สรุปค่าสอนจะแสดงว่ายังไม่ได้ตั้ง",
+  "rate-failed": "บันทึกค่าสอนไม่สำเร็จ ลองอีกครั้ง",
+  "rate-invalid": "ค่าสอนต่อชั่วโมงต้องเป็นตัวเลข 0 ถึง 100,000 บาท (ทศนิยมได้ 2 ตำแหน่ง)",
+  "rate-saved": "บันทึกค่าสอนต่อชั่วโมงแล้ว",
   "archive-failed": "ลบ (เก็บถาวร) สมาชิกไม่สำเร็จ",
   "member-archive-blocked": "ยังลบสมาชิกนี้ไม่ได้ เพราะยังมีการจองเรียนหรือการสมัครกิจกรรมที่ยังไม่ถึงวัน กรุณายกเลิกรายการเหล่านั้นก่อน",
   "member-archived": "ลบสมาชิกออกจากรายการแล้ว (เก็บถาวร ดูหรือกู้คืนได้ที่สถานะ \"เก็บถาวร\")",
@@ -152,6 +157,8 @@ const statusMessages: Record<string, string> = {
 /** Banner tone for this page's own keys (the shared helper guesses from the wording). */
 const successKeys = new Set([
   "bulk-approved",
+  "rate-cleared",
+  "rate-saved",
   "member-code-reserved",
   "member-code-released",
   "applicant-linked",
@@ -247,6 +254,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   const instructors = new Map<string, Instructor>();
   let activeCoaches: { id: string; name: string }[] = [];
   let openedLoad: string | null = null;
+  // The instructor's hourly rate (lesson_coach_pay); undefined = not an instructor or not read.
+  let openedRate: number | null | undefined;
   let settings: MembershipSettings = { ...defaultMembershipSettings };
   let schemaReady = true;
   let loadError: ReturnType<typeof collectLoadErrors> = null;
@@ -383,6 +392,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         if (error) logDbError("admin.members teaching load", error);
         openedLoad = teachingLoadText(parseTeachingLoad(data));
       }
+      const openedCoach = editMember?.user_id ? instructors.get(editMember.user_id) : undefined;
+      if (openedCoach) openedRate = await loadCoachRate(supabase, openedCoach.coachId);
       if (editMember && isWaiting(editMember)) reviews = await loadMemberReviews(supabase, clubId, [editMember]);
     } else {
       const from = (filters.page - 1) * MEMBERS_PAGE_SIZE;
@@ -572,6 +583,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
                 lifecycle={deriveLifecycle(editMember, today, settings.renewalNoticeDays)}
                 list={listQuery}
                 load={openedLoad}
+                rate={openedRate}
                 member={editMember}
                 memberTypes={memberTypes}
                 nextMemberCode={nextMemberCode}

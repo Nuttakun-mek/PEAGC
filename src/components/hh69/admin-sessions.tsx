@@ -36,6 +36,7 @@ import { addDays } from "@/lib/lessons/booking";
 
 const sessionMessages: Record<string, string> = {
   ...hh69SessionResults,
+  "coach-away": "ยังไม่ได้เปลี่ยน ผู้สอนคนนี้แจ้งว่าไม่ว่างในวันที่กลุ่มมีคาบ เลือกคนอื่น หรือเปลี่ยนผู้สอนเฉพาะคาบนั้นในปฏิทิน",
   "coach-set": "บันทึกผู้สอนประจำกลุ่มแล้ว คาบที่ยังไม่ถึงเปลี่ยนตามด้วย",
   "makeup-created": "เปิดคาบสำรองแล้ว",
   "makeup-invalid": "กรุณาระบุวัน เวลาเริ่ม เวลาจบ และจำนวนที่นั่ง (1-20) ให้ถูกต้อง",

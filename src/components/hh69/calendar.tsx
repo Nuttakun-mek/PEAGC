@@ -87,7 +87,7 @@ export function Hh69CalendarFrame({
   };
 
   const navButton =
-    "flex h-9 w-8 items-center justify-center rounded-lg text-brand-600 transition hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40";
+    "flex size-11 items-center justify-center rounded-lg sm:h-9 sm:w-8 text-brand-600 transition hover:bg-brand-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40";
 
   return (
     <div className="w-full rounded-xl border border-line bg-white p-3 shadow-card">
@@ -164,7 +164,7 @@ export function Hh69CalendarFrame({
                       <button
                         aria-label={label}
                         aria-pressed={isSelected}
-                        className={`relative flex h-10 w-full items-center justify-center rounded-lg text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/60 disabled:cursor-not-allowed disabled:opacity-40 ${tone} ${
+                        className={`relative flex h-11 w-full items-center sm:h-10 justify-center rounded-lg text-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/60 disabled:cursor-not-allowed disabled:opacity-40 ${tone} ${
                           !isSelected && !disabled ? "hover:bg-brand-50 hover:text-brand-700" : ""
                         }`}
                         data-date={day.date}

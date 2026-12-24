@@ -17,6 +17,7 @@ import { recordAudit } from "@/lib/audit";
 import { getSessionUser } from "@/lib/auth/session";
 import { type LessonsAdminTab, generatedStatusKey, slotCapacityProblem } from "@/lib/lessons/admin";
 import { bangkokDate, fromBangkokInputValue, getBookingPhase, parseTimeRangesDetailed } from "@/lib/lessons/booking";
+import { isCoachAwayError } from "@/lib/lessons/coach-away";
 import { type PlannedSlot, type PlannerExistingSlot, applyConflictRows, plannerConflictLabels, planSlotsWithConflicts, venueCapacityWarning } from "@/lib/lessons/planner";
 import { lessonRulesFromForm } from "@/lib/lessons/rules";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
@@ -424,6 +425,8 @@ export async function createLessonSlot(formData: FormData) {
     .single();
 
   if (error || !slot) {
+    // The instructor said they are away that day (lesson_coach_away).
+    if (isCoachAwayError(error)) finish(formData, "rpc:COACH_AWAY", "calendar");
     logDbError("lesson_slots.create", error);
     finish(formData, failureStatus("slot-create-failed", error), "calendar");
   }
@@ -520,6 +523,7 @@ export async function updateLessonSlot(formData: FormData) {
     .eq("id", slotId);
 
   if (error) {
+    if (isCoachAwayError(error)) finish(formData, "rpc:COACH_AWAY", "calendar");
     logDbError("lesson_slots.update", error);
     finish(formData, failureStatus("slot-update-failed", error), "calendar");
   }
@@ -941,6 +945,7 @@ export async function generateLessonSlots(formData: FormData) {
   const { data: created, error } = await supabase.from("lesson_slots").insert(rows).select("id");
 
   if (error) {
+    if (isCoachAwayError(error)) redirectLessons("rpc:COACH_AWAY", "create");
     logDbError("lesson_slots.generate", error);
     redirectLessons(failureStatus("slot-create-failed", error), "create");
   }

@@ -10,6 +10,7 @@ import { LessonsMemberBookingCard } from "@/components/lessons-member-booking-ca
 import { LessonsMemberCredits, LessonsMemberPackages } from "@/components/lessons-member-credits";
 import { LessonsMemberHistory } from "@/components/lessons-member-history";
 import { LessonsMemberSlotBrowser, type MySlotBooking } from "@/components/lessons-member-slot-browser";
+import { MemberCalendarLink } from "@/components/member-calendar-link";
 import { MemberProjectLessons } from "@/components/member-project-lessons";
 import { MemberSection } from "@/components/member-section";
 import { MemberTabBar } from "@/components/member-tab-bar";
@@ -29,6 +30,8 @@ import {
   memberBookingPhase,
 } from "@/lib/lessons/member-view";
 import { describeLessonRules } from "@/lib/lessons/rules";
+import { loadCalendarToken, loadLearnerExtras, sampleLearnerExtras } from "@/lib/hh69/learner-load";
+import type { LearnerExtras } from "@/lib/hh69/learner-summary";
 import { loadMyProjects, sampleMyProjects } from "@/lib/hh69/my-projects";
 import type { MyProject } from "@/lib/hh69/project-flow";
 import { getClubModules } from "@/lib/modules-server";
@@ -134,11 +137,17 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
   let entitlementEvents: EntitlementEvent[] = [];
   let tabModules = { events: true, lessons: true, scores: true };
   let myProjects: MyProject[] = [];
+  // The member's own course figures, class ratings and calendar link (migration 20261223110000).
+  let learner: LearnerExtras | undefined;
+  let calendarToken: string | null = null;
 
   if (demo) {
     member = sampleLessonMember;
     data = sampleMemberLessons();
     myProjects = sampleMyProjects(requestTime());
+    learner = sampleLearnerExtras(myProjects);
+    // A made-up link to show the section; it opens nothing.
+    calendarToken = "0".repeat(64);
   } else {
     const supabase = await createClient();
     const { data: row } = await supabase
@@ -151,9 +160,11 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
       redirect("/member");
     }
     member = row as unknown as LessonMember;
-    [tabModules, myProjects] = await Promise.all([
+    [tabModules, myProjects, learner, calendarToken] = await Promise.all([
       getClubModules(supabase, member.club_id),
       member.status === "active" ? loadMyProjects(supabase) : Promise.resolve([]),
+      member.status === "active" ? loadLearnerExtras(supabase) : Promise.resolve(undefined),
+      member.status === "active" ? loadCalendarToken(supabase) : Promise.resolve(null),
     ]);
     if (tabModules.lessons) {
       [data, { rows: entitlementEvents }] = await Promise.all([
@@ -195,7 +206,8 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
       <main className="min-h-screen bg-canvas px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-5 text-ink sm:px-6 lg:pb-10">
         <div className="mx-auto grid w-full max-w-3xl gap-5">
           {header}
-          <MemberProjectLessons projects={myProjects} />
+          <MemberProjectLessons bypass={demo} learner={learner} projects={myProjects} />
+          {myProjects.length && (demo || member.status === "active") ? <MemberCalendarLink demo={demo} token={calendarToken} /> : null}
           <StatusBanner tone="info">ชมรมยังไม่เปิดจองเรียน ติดตามประกาศจากชมรม</StatusBanner>
         </div>
         <MemberTabBar current="lessons" events={tabModules.events} hrefs={tabHrefs} lessons={false} scores={tabModules.scores} />
@@ -284,7 +296,7 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
           </StatusBanner>
         ) : null}
 
-        <MemberProjectLessons projects={myProjects} />
+        <MemberProjectLessons bypass={demo} learner={learner} projects={myProjects} />
 
         {/* A project learner without courses of the club does not need credits and bookings of zero. */}
         {v2 && !clubCoursesUnused ? (
@@ -509,6 +521,8 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
             />
           </MemberSection>
         ) : null}
+
+        {demo || isActive ? <MemberCalendarLink demo={demo} token={calendarToken} /> : null}
 
         <MemberSection className="scroll-mt-4" icon={NotebookText} id="history" title="ประวัติการเรียน">
           <LessonsMemberHistory bookings={history} notes={data.notes} skillLevel={member.skill_level} />

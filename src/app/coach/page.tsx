@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowRightLeft, ChevronRight, Clock3, MapPin, UserRoundX, UsersRound } from "lucide-react";
+import { ArrowRightLeft, CalendarOff, ChevronRight, Clock3, MapPin, UserRoundX, UsersRound } from "lucide-react";
 
 import { CoachHeader } from "@/components/coach-header";
+import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CoachRequestItem } from "@/components/lessons-coach-requests";
 import { formatTimeRange } from "@/components/lesson-slot-table";
 import { DayBoard, DayNav } from "@/components/hh69/day-board";
@@ -10,10 +11,12 @@ import { LessonsAdminCalendar } from "@/components/lessons-admin-calendar";
 import { LessonsAdminDrawer } from "@/components/lessons-admin-dialog";
 import { MemberSection } from "@/components/member-section";
 import { StatusBanner } from "@/components/status-banner";
+import { SubmitButton } from "@/components/submit-button";
+import { DateField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { buttonClass, fieldInputClass, fieldLabel } from "@/components/ui/styles";
-import { formatThaiDateLong, formatThaiDateTime } from "@/lib/display";
+import { buttonClass, fieldHint, fieldInputClass, fieldLabel } from "@/components/ui/styles";
+import { formatBaht, formatThaiDateLong, formatThaiDateShort, formatThaiDateTime } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { addDays, bangkokDate } from "@/lib/lessons/booking";
 import {
@@ -36,6 +39,13 @@ import { loadClassCheckinMinutes, loadCoachChanges, loadCoachClasses } from "@/l
 import { type DayClass, dayParam, sampleDay } from "@/lib/hh69/day-board";
 import { loadDay } from "@/lib/hh69/day-board-load";
 import { HH69_CHECKIN_MINUTES, hh69SessionResults } from "@/lib/hh69/session-plan";
+import { hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
+import { classQrOpen } from "@/lib/hh69/class-checkin";
+import { loadClassQrUrl } from "@/lib/hh69/class-checkin-load";
+import { type CoachAway, type CoachAwayConflict, awayDayCount, coachAwayStatusMessages, upcomingAway } from "@/lib/lessons/coach-away";
+import { loadAwayConflicts, loadCoachAway } from "@/lib/lessons/coach-away-load";
+import { teachingPay } from "@/lib/lessons/coach-pay";
+import { loadCoachRate } from "@/lib/lessons/coach-pay-load";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
 import { formatMonthLabel, monthRange, slotFill, weekRange } from "@/lib/lessons/calendar";
 import { type CalendarQuery, isUuid, parseCalendarQuery } from "@/lib/lessons/admin";
@@ -45,6 +55,7 @@ import { lessonSampleData } from "@/lib/lessons/sample-data";
 import type { LessonSlotRow } from "@/lib/lessons/types";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 
+import { addCoachAway, removeCoachAway } from "./actions";
 import { coachLabel, coachProblemText, resolveCoachPortal } from "./portal";
 
 type PageProps = {
@@ -103,7 +114,12 @@ export default async function CoachPage({ searchParams }: PageProps) {
   let coachNames = new Map<string, string>();
   let calendarSlots: CoachSlot[] = [];
   let classes: ProjectSession[] = [];
-  let classPanel: { checkinMinutes: number; item: CoachClass; notes: Map<string, ClassNote> } | null = null;
+  let classPanel: { checkinMinutes: number; item: CoachClass; notes: Map<string, ClassNote>; qr: string | null } | null = null;
+  // วันที่ไม่ว่าง: days still to come, and the classes or rounds that sit on them.
+  let away: CoachAway[] = [];
+  let awayClashes: CoachAwayConflict[] = [];
+  // Baht per teaching hour; null = not set (the hours show without pay).
+  let rate: number | null = null;
   let standIns: { full_name: string; id: string; nickname: string | null }[] = [];
   let changes: CoachChange[] = [];
   let taught: ReturnType<typeof coachTaught> = [];
@@ -120,7 +136,9 @@ export default async function CoachPage({ searchParams }: PageProps) {
     if (rosterSlot) attendance.set(rosterSlot.id, { attended: 1, noShow: 0, seats: 4 });
     calendarSlots = slots.filter((slot) => slot.lesson_date >= range.from && slot.lesson_date <= range.to);
     classes = sampleProjectSessions(today);
-    if (classId === SAMPLE_PROJECT_SESSION_ID) classPanel = { checkinMinutes: HH69_CHECKIN_MINUTES, item: sampleCoachClass(classId, today), notes: new Map() };
+    if (classId === SAMPLE_PROJECT_SESSION_ID) classPanel = { checkinMinutes: HH69_CHECKIN_MINUTES, item: sampleCoachClass(classId, today), notes: new Map(), qr: null };
+    away = [{ coach_id: portal.coach.id, ends_on: addDays(today, 11), id: "sample-away", reason: "ตัวอย่าง: ไปต่างจังหวัด", starts_on: addDays(today, 10) }];
+    rate = 400;
   } else if (portal.coach && portal.supabase) {
     const supabase = portal.supabase;
     const coach = portal.coach;
@@ -144,13 +162,19 @@ export default async function CoachPage({ searchParams }: PageProps) {
       }));
       return { failed: Boolean(error), slots };
     };
-    const [listed, shown, taughtClasses, shownClasses, moved] = await Promise.all([
+    const [listed, shown, taughtClasses, shownClasses, moved, awayRows, clashes, coachRate] = await Promise.all([
       loadSlots(from, to),
       loadSlots(range.from, range.to),
       loadCoachClasses(db, ownId, from, lastDayOfMonth(month)),
       loadCoachClasses(db, ownId, range.from, range.to),
       loadCoachChanges(db, ownId),
+      loadCoachAway(supabase, coach.id, today),
+      loadAwayConflicts(supabase, coach.club_id, coach.id),
+      loadCoachRate(supabase, coach.id),
     ]);
+    away = awayRows;
+    awayClashes = clashes;
+    rate = coachRate;
     slots = listed.slots;
     calendarSlots = shown.slots;
     changes = moved;
@@ -161,7 +185,9 @@ export default async function CoachPage({ searchParams }: PageProps) {
     const opened = classId ? coachClass(shownClasses.rows, learners, classId) : null;
     if (opened) {
       const [checkinMinutes, notes] = await Promise.all([loadClassCheckinMinutes(db, classId), loadClassNotes(db, [classId])]);
-      classPanel = { checkinMinutes, item: opened, notes };
+      // The QR is made only while check-in is open (hh69.class_checkin_token says the same).
+      const qr = classQrOpen(opened, now, checkinMinutes) ? await loadClassQrUrl(db, classId) : null;
+      classPanel = { checkinMinutes, item: opened, notes, qr };
     }
 
     const scheduleIds = slots.filter((slot) => slot.lesson_date >= today && slot.lesson_date <= addDays(today, 6)).map((slot) => slot.id);
@@ -212,7 +238,10 @@ export default async function CoachPage({ searchParams }: PageProps) {
   const recentFrom = addDays(today, -30);
   const shownRequests = requests.filter((row) => row.status === "pending" || (row.decided_at ?? row.created_at).slice(0, 10) >= recentFrom);
   const canAsk = !viewingOther && requestsAvailable;
-  const message = params.status ? coachRequestStatusMessages[params.status] : undefined;
+  const message = params.status ? (coachRequestStatusMessages[params.status] ?? coachAwayStatusMessages[params.status]) : undefined;
+  const shownAway = upcomingAway(away, today);
+  // Staff looking at an instructor may add and remove their days too; the preview only shows them.
+  const canEditAway = !portal.isBypass;
   const checkinResult = params.status?.startsWith("hh69-") ? params.status.slice(5) : null;
   const errorText = params.error ? rpcErrorMessage(params.error, "บันทึกไม่สำเร็จ ลองอีกครั้ง") : null;
 
@@ -304,7 +333,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
         />
         {portal.isBypass ? <StatusBanner tone="warning">โหมดทดลอง ข้อมูลในหน้านี้เป็นตัวอย่าง</StatusBanner> : null}
         {message ? (
-          <StatusBanner floating tone="success">
+          <StatusBanner floating tone={params.status === "away-added-clash" ? "warning" : "success"}>
             {message}
           </StatusBanner>
         ) : null}
@@ -387,6 +416,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
                   item={classPanel.item}
                   notes={classPanel.notes}
                   nowMs={now}
+                  qr={classPanel.qr}
                   returnTo={calendarHref({}, classPanel.item.session_id)}
                 />
               </LessonsAdminDrawer>
@@ -423,6 +453,92 @@ export default async function CoachPage({ searchParams }: PageProps) {
               </MemberSection>
             ) : null}
 
+            <MemberSection
+              className="scroll-mt-4"
+              description="แจ้งล่วงหน้าวันที่สอนไม่ได้ เจ้าหน้าที่จะไม่จัดคาบหรือรอบสอนให้ในวันนั้น"
+              icon={CalendarOff}
+              id="away"
+              title="วันที่ไม่ว่าง"
+            >
+              <div className="grid gap-4">
+                {awayClashes.length ? (
+                  <StatusBanner title={`วันที่ไม่ว่างมีคาบสอนอยู่ ${awayClashes.length} คาบ`} tone="warning">
+                    <p>เจ้าหน้าที่ได้รับแจ้งแล้วและจะหาผู้สอนแทน หรือกดที่คาบเพื่อขอลาเอง</p>
+                    <ul className="mt-1 grid gap-1">
+                      {awayClashes.map((row) => (
+                        <li key={`${row.kind}-${row.item_id}`}>
+                          <Link
+                            className="inline-flex min-h-11 items-center gap-1 font-semibold underline-offset-4 hover:underline"
+                            href={row.kind === "class" ? calendarHref({ date: hh69BangkokDate(row.starts_at) ?? today }, row.item_id) : `/coach/slots/${row.item_id}${coachQuery}`}
+                          >
+                            {formatThaiDateShort(hh69BangkokDate(row.starts_at))} {hh69BangkokClock(row.starts_at)} น. · {row.title}
+                            <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </StatusBanner>
+                ) : null}
+                {shownAway.length ? (
+                  <ul className="divide-y divide-line rounded-xl border border-line bg-white">
+                    {shownAway.map((row) => {
+                      const span = row.ends_on === row.starts_on ? formatThaiDateShort(row.starts_on) : `${formatThaiDateShort(row.starts_on)} – ${formatThaiDateShort(row.ends_on)}`;
+                      return (
+                        <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3" key={row.id}>
+                          <div className="min-w-0">
+                            <p className="text-base font-semibold text-ink">{span}</p>
+                            <p className="text-sm text-ink-muted">
+                              {awayDayCount(row)} วัน{row.reason ? ` · ${row.reason}` : ""}
+                            </p>
+                          </div>
+                          {canEditAway ? (
+                            <form action={removeCoachAway}>
+                              <input name="awayId" type="hidden" value={row.id} />
+                              {viewingOther ? <input name="coach" type="hidden" value={coachId} /> : null}
+                              <ConfirmSubmitButton
+                                aria-label={`ลบวันที่ไม่ว่าง ${span}`}
+                                className={`${buttonClass("ghost", "sm")} min-h-11`}
+                                confirmLabel="ลบ"
+                                message={`ลบวันที่ไม่ว่าง ${span}? เจ้าหน้าที่จะจัดคาบให้วันนั้นได้อีก`}
+                                title="ลบวันที่ไม่ว่าง"
+                              >
+                                ลบ
+                              </ConfirmSubmitButton>
+                            </form>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="text-base text-ink-muted">ยังไม่ได้แจ้งวันที่ไม่ว่าง</p>
+                )}
+                {canEditAway ? (
+                  <details className="group/away rounded-xl border border-line bg-white">
+                    <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-4 text-base font-semibold text-brand-600 [&::-webkit-details-marker]:hidden">
+                      <CalendarOff aria-hidden="true" className="size-5" />
+                      แจ้งวันที่ไม่ว่าง
+                    </summary>
+                    <form action={addCoachAway} className="grid gap-4 px-4 pb-4 pt-1">
+                      {viewingOther ? <input name="coach" type="hidden" value={coachId} /> : null}
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <DateField label="ตั้งแต่วันที่" min={today} name="from" required />
+                        <DateField hint="เว้นว่างถ้าไม่ว่างวันเดียว" label="ถึงวันที่" min={today} name="to" />
+                      </div>
+                      <label className="block">
+                        <span className={fieldLabel}>เหตุผล (ไม่บังคับ)</span>
+                        <input className={fieldInputClass("md")} maxLength={500} name="reason" placeholder="เช่น ไปต่างจังหวัด" />
+                        <span className={fieldHint}>เจ้าหน้าที่เห็นเหตุผลนี้ ถ้าวันนั้นมีคาบอยู่แล้ว เจ้าหน้าที่จะได้รับแจ้งเพื่อหาผู้สอนแทน</span>
+                      </label>
+                      <SubmitButton className={`${buttonClass("primary", "md")} w-full sm:w-fit`} pendingText="กำลังบันทึก...">
+                        บันทึกวันที่ไม่ว่าง
+                      </SubmitButton>
+                    </form>
+                  </details>
+                ) : null}
+              </div>
+            </MemberSection>
+
             {requestsAvailable && (shownRequests.length || schedule.today.length || schedule.later.length) ? (
               <MemberSection
                 className="scroll-mt-4"
@@ -456,6 +572,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
                   <dd className="text-sm text-ink-muted">
                     {thisMonth.rounds} รอบ · สอนแล้ว {thisMonth.taught} รอบ ({formatHours(thisMonth.taughtHours)} ชม.) · ยังไม่ถึง {thisMonth.planned} รอบ
                   </dd>
+                  {rate !== null ? <dd className="mt-1 text-base font-semibold tabular-nums text-ink">ค่าสอนที่สอนแล้ว {formatBaht(teachingPay(thisMonth.taughtHours, rate))}</dd> : null}
                 </div>
                 <div className="rounded-lg bg-canvas p-4">
                   <dt className="text-sm font-medium text-ink-muted">{formatMonthLabel(lastMonth)}</dt>
@@ -464,9 +581,13 @@ export default async function CoachPage({ searchParams }: PageProps) {
                     <span className="ml-1 text-base font-medium text-ink-muted">ชม.</span>
                   </dd>
                   <dd className="text-sm text-ink-muted">{previous.rounds} รอบ</dd>
+                  {rate !== null ? <dd className="mt-1 text-base font-semibold tabular-nums text-ink">ค่าสอน {formatBaht(teachingPay(previous.taughtHours, rate))}</dd> : null}
                 </div>
               </dl>
-              <p className="mt-3 text-sm text-ink-subtle">นับคาบโครงการและรอบเรียนของชมรมรวมกัน ไม่นับที่ยกเลิก</p>
+              <p className="mt-3 text-sm text-ink-subtle">
+                นับคาบโครงการและรอบเรียนของชมรมรวมกัน ไม่นับที่ยกเลิก
+                {rate !== null ? ` · ค่าสอน ${formatBaht(rate)} ต่อชั่วโมง คิดเฉพาะคาบที่สอนแล้ว` : ""}
+              </p>
             </MemberSection>
           </>
         ) : null}

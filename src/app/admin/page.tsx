@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronDown, ClipboardCheck, KeyRound, ShieldAlert, UserRoundX } from "lucide-react";
+import { CalendarOff, ChevronDown, ClipboardCheck, KeyRound, ShieldAlert, UserRoundX } from "lucide-react";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -12,6 +12,8 @@ import { loadProjectFigures } from "@/lib/hh69/project-figures-load";
 import { appIcons } from "@/lib/icons";
 import { lessonsAdminHref } from "@/lib/lessons/admin";
 import { addDays, bangkokDate, getBookingPhase } from "@/lib/lessons/booking";
+import { awayConflictSummary } from "@/lib/lessons/coach-away";
+import { loadAwayConflicts } from "@/lib/lessons/coach-away-load";
 import { loadCoachRequests } from "@/lib/lessons/coach-request-load";
 import { adminCoachQueue } from "@/lib/lessons/coach-requests";
 import { defaultModuleState, moduleCatalog } from "@/lib/modules";
@@ -40,6 +42,8 @@ type UpcomingItem = {
 
 type Overview = {
   awaitingPayment: number;
+  /** classes and rounds still to come on days their instructor said they are away */
+  awayClashes: ReturnType<typeof awayConflictSummary>;
   awaitingSlipReview: number;
   bookingPhase: ReturnType<typeof getBookingPhase>;
   /** instructors' requests waiting for a decision */
@@ -59,6 +63,7 @@ type Overview = {
 
 const sampleOverview: Overview = {
   awaitingPayment: 3,
+  awayClashes: null,
   awaitingSlipReview: 2,
   bookingPhase: "open",
   coachRequests: 1,
@@ -138,6 +143,7 @@ async function getOverview(clubId: string): Promise<Overview> {
     loadProjectFigures(supabase, clubId, `${addDays(today, -60)}T00:00:00+07:00`, `${addDays(today, 400)}T00:00:00+07:00`),
     loadCoachRequests(supabase, clubId, today),
   ]);
+  const awayClashes = awayConflictSummary(await loadAwayConflicts(supabase, clubId));
 
   const count = (result: { count: number | null; error: { code?: string; message?: string } | null }, label: string) => {
     if (result.error) logDbError(`admin.dashboard ${label}`, result.error);
@@ -179,6 +185,7 @@ async function getOverview(clubId: string): Promise<Overview> {
 
   return {
     awaitingPayment: count(awaitingPayment, "awaiting payment"),
+    awayClashes,
     awaitingSlipReview: count(slips, "slips"),
     bookingPhase: getBookingPhase(settings.data),
     coachRequests: queue.pending.length,
@@ -247,6 +254,16 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       href: lessonsAdminHref({ bypass: access.isBypass, hash: "coach-requests" }),
       icon: UserRoundX,
       title: overview.coachRequests ? `คำขอจากผู้สอน ${overview.coachRequests} รายการ` : `ต้องหาผู้สอนแทน ${overview.needsCoach} คาบ`,
+      tone: "danger",
+    },
+    allowed("lessons") && overview.awayClashes && {
+      detail: `${overview.awayClashes.coaches.join(", ")} แจ้งว่าไม่ว่าง เริ่มที่ ${formatThaiDateShort(classDate(overview.awayClashes.first.starts_at))} เลือกผู้สอนแทนหรือยกเลิกคาบ`,
+      href:
+        overview.awayClashes.first.kind === "class"
+          ? lessonsAdminHref({ bypass: access.isBypass, date: classDate(overview.awayClashes.first.starts_at), extra: { class: overview.awayClashes.first.item_id } })
+          : lessonsAdminHref({ bypass: access.isBypass, date: classDate(overview.awayClashes.first.starts_at), slot: overview.awayClashes.first.item_id }),
+      icon: CalendarOff,
+      title: `ผู้สอนไม่ว่างแต่มีคาบ ${overview.awayClashes.count} คาบ`,
       tone: "danger",
     },
     allowed("lessons") && overview.project && overview.project.unchecked > 0 && overview.project.uncheckedFrom && {
