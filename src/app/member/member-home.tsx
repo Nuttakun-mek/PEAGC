@@ -27,6 +27,7 @@ import { PaymentSlipInput } from "@/components/payment-slip-input";
 import { MemberPaymentHistory } from "@/components/payments-member-history";
 import { PointsMemberSection } from "@/components/points-member-section";
 import { PromptPayPaymentCard } from "@/components/promptpay-payment-card";
+import { PushToggle } from "@/components/push-toggle";
 import { StatusBanner, toneForStatus } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
 import { DateTimeField } from "@/components/ui/date-fields";
@@ -57,6 +58,7 @@ import { type ModuleState, defaultModuleState } from "@/lib/modules";
 import { getClubModules } from "@/lib/modules-server";
 import { sampleMemberNotifications } from "@/lib/notifications/samples";
 import { loadPaymentSettings } from "@/lib/payments/settings";
+import { pushPublicKey } from "@/lib/push/config";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -519,6 +521,8 @@ export async function MemberHome({
       : { ...defaultModuleState };
   const nothingOpen = !Object.values(modules).some(Boolean);
   // Not in the preview, nor when staff look at someone else's page.
+  // แจ้งเตือนบนมือถือ: only for the member themselves, and only once the site has its push keys.
+  const pushKey = access.isBypass || viewer || !access.userId ? null : pushPublicKey();
   const workHref = access.isBypass || viewer || !access.userId ? null : staffHomeFor((await getSessionRoles(access.userId)).map((role) => role.role_key));
 
   if (!currentMember && !access.isBypass) {
@@ -1001,6 +1005,7 @@ export async function MemberHome({
                       <TodoItem icon={ShieldAlert} title="ใบสมัครไม่ผ่านการอนุมัติ">
                         {review.message ? <p>เหตุผล: {review.message}</p> : null}
                         <p>หากข้อมูลไม่ถูกต้อง กรุณาติดต่อเจ้าหน้าที่ชมรมเพื่อขอตรวจอีกครั้ง</p>
+                        <p>ระบบจะลบข้อมูลส่วนตัวของใบสมัครนี้เมื่อครบ 90 วันหลังแจ้งผล</p>
                       </TodoItem>
                     ) : blockedOther ? (
                       <TodoItem icon={ShieldAlert} title="บัญชียังจองเรียนและสมัครกิจกรรมไม่ได้">
@@ -1472,7 +1477,7 @@ export async function MemberHome({
 
           {viewer && !viewer.payments ? null : <MemberPaymentHistory isBypass={access.isBypass} memberId={memberId} />}
 
-          {notifications?.length ? (
+          {notifications?.length || pushKey ? (
             <MemberSection
               action={
                 unreadCount ? (
@@ -1488,8 +1493,14 @@ export async function MemberHome({
               id="inbox"
               title="การแจ้งเตือน"
             >
+              {pushKey ? (
+                <div className="mb-3">
+                  <PushToggle publicKey={pushKey} />
+                </div>
+              ) : null}
+              {notifications?.length ? null : <p className="text-sm text-ink-muted">ยังไม่มีแจ้งเตือน</p>}
               <ul className="grid gap-2">
-                {notifications.map((item) => (
+                {(notifications ?? []).map((item) => (
                   <li
                     className={`rounded-lg px-3 py-2.5 ${item.read_at ? "bg-canvas" : "border-l-4 border-gold-500 bg-white ring-1 ring-inset ring-line"}`}
                     key={item.id}

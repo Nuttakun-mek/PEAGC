@@ -107,6 +107,7 @@ const statusMessages: Record<string, string> = {
   "approve-failed": "อนุมัติสมาชิกไม่สำเร็จ",
   approved: "อนุมัติสมาชิกแล้ว",
   "application-reopened": "นำใบสมัครกลับมารอตรวจแล้ว ตรวจได้ที่ \"รอตรวจ\"",
+  "application-erased": "นำกลับมาไม่ได้: ข้อมูลส่วนตัวของใบสมัครนี้ถูกลบแล้วตาม PDPA ให้ผู้สมัครสมัครใหม่",
   "review-decline-failed": "บันทึกไม่สำเร็จ กรุณาลองใหม่",
   "review-reason-long": "เหตุผลยาวเกิน 300 ตัวอักษร กรุณาย่อให้สั้นลง",
   "review-reason-required": "กรุณาพิมพ์เหตุผลถึงผู้สมัครก่อน ผู้สมัครจะเห็นข้อความนี้",

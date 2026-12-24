@@ -1,5 +1,6 @@
 import { ReportsClassRatings } from "@/components/reports-class-ratings";
 import { ReportsRevenueChart } from "@/components/reports-revenue-chart";
+import { ReportsWeeklyTrends } from "@/components/reports-weekly-trends";
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
 import { DateField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
@@ -445,6 +446,9 @@ export default async function ReportsPage({ searchParams }: PageProps) {
             <p className="mt-3 text-sm text-ink-muted">ไม่มีรอบเรียนในช่วงนี้</p>
           )}
         </section>
+
+        {/* Week-by-week attendance, stars and hours for the committee (always the last 12 weeks). */}
+        <ReportsWeeklyTrends bypass={access.isBypass} clubId={access.clubId} />
 
         {/* Learners' stars for project classes (no names): its own loader and empty state. */}
         <ReportsClassRatings bypass={access.isBypass} clubId={access.clubId} from={period.from} to={period.to} />

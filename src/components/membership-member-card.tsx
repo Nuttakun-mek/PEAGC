@@ -25,6 +25,7 @@ export async function MembershipMemberCard({
     const expiresAt = addDays(today, 20);
     return (
       <MemberCard
+        cardHref="/member/card?bypass=member"
         displayName={displayName}
         member={member}
         membership={{

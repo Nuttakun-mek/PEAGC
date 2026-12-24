@@ -70,7 +70,7 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
     <main className="min-h-screen px-4 py-6 text-ink">
       <section className="mx-auto w-full max-w-7xl">
         <PageHeader
-          description="เมนูที่สมาชิกเห็น การรับสมาชิกและค่าบำรุง และบัญชีรับเงิน"
+          description="เมนูที่สมาชิกเห็น การรับสมาชิกและค่าบำรุง บัญชีรับเงิน และสิทธิ์เจ้าหน้าที่"
           title="ตั้งค่าชมรม"
         />
 
@@ -79,6 +79,7 @@ export default async function AdminSettingsPage({ searchParams }: PageProps) {
             ["#menus", "เมนูที่สมาชิกเห็น"],
             ["#membership", "การรับสมาชิกและค่าบำรุง"],
             ["#payment-settings", "บัญชีรับเงิน"],
+            [`/admin/settings/staff${bypassQuery}`, "สิทธิ์เจ้าหน้าที่"],
           ].map(([href, label]) => (
             <a className="inline-flex h-11 shrink-0 items-center rounded-full border border-line bg-white px-4 text-sm font-semibold text-ink-muted transition hover:border-brand-600 hover:text-brand-600" href={href} key={href}>
               {label}

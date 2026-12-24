@@ -8,6 +8,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { Hh69AdminBookings, Hh69AdminOverview } from "@/components/hh69/admin-overview";
 import { Hh69AdminNotices, Hh69AdminProjectHeader, Hh69AdminProjectTabs } from "@/components/hh69/admin-project";
+import { Hh69AbsenceList } from "@/components/hh69/absence-list";
 import { Hh69AdminCredits } from "@/components/hh69/admin-credits";
 import { Hh69AdminNotices as Hh69AdminNoticeBoard } from "@/components/hh69/admin-notices";
 import { Hh69AdminRounds } from "@/components/hh69/admin-rounds";
@@ -22,6 +23,7 @@ import { type Hh69ApplicantMember, hh69InviteText } from "@/lib/hh69/project-flo
 import {
   hh69AdminCohortPhase,
   hh69AdminHref,
+  hh69AdminRoundLabel,
   type Hh69AdminTab,
   hh69BangkokClock,
   hh69BangkokDate,
@@ -35,6 +37,8 @@ import {
   isHh69Id,
   parseHh69AdminTab,
 } from "@/lib/hh69/admin";
+import { type AbsenceRow, hh69AbsenceStreaks } from "@/lib/hh69/absence-streak";
+import { hh69LoadFinishedClasses } from "@/lib/hh69/absence-streak-load";
 import { hh69SortBookings } from "@/lib/hh69/admin-export";
 import { HH69_ROUND_COLUMNS, hh69CountBookings, hh69LoadApplicantMembers, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
@@ -59,7 +63,7 @@ import { createClient } from "@/lib/supabase/server";
 import { hh69Schedule } from "@/lib/hh69/series";
 import { type MoveEntry, type WaitQueue, moveEntry, waitQueues } from "@/lib/hh69/waits";
 import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69Round } from "@/lib/hh69/types";
-import { collectLoadErrors } from "@/lib/supabase/errors";
+import { collectLoadErrors, logDbError } from "@/lib/supabase/errors";
 
 type Hh69ProjectPageProps = {
   params: Promise<{ cohortId: string }>;
@@ -125,6 +129,8 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   // ประกาศถึงผู้เรียน (migration 20261223120000), on กลุ่มและผู้เรียน
   let notices: { classes: Hh69NoticeClass[]; list: Hh69NoticeRow[]; ready: boolean; sent: Hh69NoticeRow | null; targets: Hh69NoticeTarget[] } = { classes: [], list: [], ready: true, sent: null, targets: [] };
   const noticeId = isHh69Id(query.notice) ? query.notice : null;
+  // ขาดเรียนติดกัน, on ภาพรวม
+  let absences: { rows: AbsenceRow[]; unavailable: boolean } = { rows: [], unavailable: false };
   const weekParam = text(query.week);
   let week = hh69MondayOf(hh69BangkokDate(new Date(now).toISOString()) ?? new Date(now).toISOString().slice(0, 10));
 
@@ -182,6 +188,14 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
         counts = { remaining: countResult.remaining, total: countResult.total };
         countsFailed = Boolean(countResult.error);
         issues.push({ error: countResult.error, label: "จำนวนการสมัคร" });
+      }
+      if (tab === "overview" && bookingResult && !bookingResult.error) {
+        const finished = await hh69LoadFinishedClasses(db, id, new Date(now).toISOString());
+        if (finished.error && !hh69SchemaMissing(finished.error)) logDbError("admin.enroll absences", finished.error);
+        absences = {
+          rows: finished.error ? [] : hh69AbsenceStreaks({ learners: bookings, nowMs: now, sessions: (finished.data ?? []).map((row) => ({ ...row, seats: row.seats ?? [] })) }),
+          unavailable: Boolean(finished.error),
+        };
       }
       if (tab === "settings") learnerRules = await loadLearnerRules(db, id);
       if (tab === "sessions") checkinMinutes = (await loadCheckinMinutes(db, [id])).get(id);
@@ -303,6 +317,18 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             settingsHref={href("settings", { hash: "window" })}
             updatedLabel={updatedLabel}
           />
+        ) : null}
+        {tab === "overview" && !bypass ? (
+          <div className="mt-6">
+            <Hh69AbsenceList
+              groupLabel={(roundId) => {
+                const round = rounds.find((item) => item.id === roundId);
+                return round ? hh69AdminRoundLabel(round) : null;
+              }}
+              rows={absences.rows}
+              unavailable={absences.unavailable}
+            />
+          </div>
         ) : null}
 
         {tab === "rounds" ? (

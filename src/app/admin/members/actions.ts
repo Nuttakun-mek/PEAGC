@@ -797,6 +797,9 @@ export async function restoreMember(formData: FormData) {
     .select("id")
     .maybeSingle();
 
+  if (error?.message?.includes("MEMBER_DATA_ERASED")) {
+    back("application-erased", memberId, "archived");
+  }
   if (error || !saved) {
     logDbError("members.restore", error);
     back(uniqueViolationStatus(error, "restore-failed") ?? failureStatus("restore-failed", error), memberId, "archived");

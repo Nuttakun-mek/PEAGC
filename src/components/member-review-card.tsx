@@ -318,7 +318,7 @@ function DeclineForm({
             className={`${buttonClass("danger")} w-full max-md:h-11 sm:w-auto`}
             confirmLabel="ไม่อนุมัติ"
             disabled={disabled}
-            message="ใบสมัครจะย้ายไปที่ “เก็บถาวร” ผู้สมัครเห็นเหตุผลและสมัครใหม่เองไม่ได้ ย้อนได้ภายหลังด้วยปุ่มกู้คืน"
+            message="ใบสมัครจะย้ายไปที่ “เก็บถาวร” ผู้สมัครเห็นเหตุผลและสมัครใหม่เองไม่ได้ ย้อนได้ด้วยปุ่มนำกลับมารอตรวจภายใน 90 วัน หลังจากนั้นระบบลบข้อมูลส่วนตัวของใบสมัครตาม PDPA"
             name="decision"
             title={`ไม่อนุมัติ ${member.full_name}?`}
             value="reject"

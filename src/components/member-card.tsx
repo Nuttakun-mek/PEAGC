@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BadgeCheck, CalendarClock, Clock3, Coins, ShieldAlert, UserX } from "lucide-react";
+import { BadgeCheck, CalendarClock, Clock3, Coins, QrCode, ShieldAlert, UserX } from "lucide-react";
 
 import { CLUB_NAME, ClubCrest } from "@/components/brand";
 import { MemberAvatar } from "@/components/member-avatar";
@@ -60,10 +60,13 @@ function formatJoined(value: string | null | undefined) {
  * the แต้มสะสม balance.
  */
 export function MemberCard({
+  cardHref = "/member/card",
   displayName,
   member,
   membership,
 }: {
+  /** the full-screen card with its QR; shown once the member has a number */
+  cardHref?: string;
   displayName: string;
   member: MemberCardData | null;
   membership?: MemberCardMembership | null;
@@ -158,6 +161,15 @@ export function MemberCard({
         ) : null}
       </dl>
 
+      {member?.member_code ? (
+        <Link
+          className="mt-4 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/40 text-sm font-semibold text-white transition hover:bg-white/10"
+          href={cardHref}
+        >
+          <QrCode className="size-4" aria-hidden="true" />
+          แสดงบัตรพร้อม QR ให้เจ้าหน้าที่สแกน
+        </Link>
+      ) : null}
       {membership?.renewHref ? (
         <Link className={`${buttonClass("secondary", "lg")} mt-4 w-full`} href={membership.renewHref}>
           <CalendarClock className="size-4" aria-hidden="true" />

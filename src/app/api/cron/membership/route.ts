@@ -22,7 +22,37 @@ function authorized(request: Request) {
  *      per end date (membership_expiring), suspend members out of the association directory longer
  *      than the grace period, and restore those who came back.
  *   2. แต้มสะสม older than 12 months expire first-in-first-out (src/lib/points).
+ *   3. PDPA: applications turned down more than 90 days ago have their personal data erased
+ *      (erase_rejected_applicants), and their profile photos are removed from storage.
  */
+/** Step 3. Counts only in the result: no names, paths or ids reach the log. */
+async function eraseRejectedApplicants(admin: ReturnType<typeof createAdminClient>) {
+  const { data, error } = await admin.rpc("erase_rejected_applicants", { p_now: null });
+  if (error) {
+    if (classifyDbError(error) === "schema-outdated") return { error: false, erased: 0, photos: 0, skipped: true };
+    logDbError("cron.membership erase", error);
+    return { error: true, erased: 0, photos: 0 };
+  }
+  const result = (data ?? {}) as { avatar_folders?: string[]; erased?: number };
+  let photos = 0;
+  let photoError = false;
+  for (const folder of result.avatar_folders ?? []) {
+    const bucket = admin.storage.from("member-avatars");
+    const { data: files, error: listError } = await bucket.list(folder, { limit: 100 });
+    if (listError) {
+      photoError = true;
+      continue;
+    }
+    const paths = (files ?? []).map((file) => `${folder}/${file.name}`);
+    if (!paths.length) continue;
+    const { error: removeError } = await bucket.remove(paths);
+    if (removeError) photoError = true;
+    else photos += paths.length;
+  }
+  if (photoError) console.error("[cron.membership] some profile photos of erased applications could not be removed");
+  return { error: photoError, erased: result.erased ?? 0, photos };
+}
+
 export async function GET(request: Request) {
   if (!authorized(request)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -39,6 +69,7 @@ export async function GET(request: Request) {
   }
 
   const points = await expireMemberPoints(admin);
-  console.info("[cron.membership]", JSON.stringify({ lifecycle, points }));
-  return NextResponse.json({ lifecycle, points }, { status: points.error ? 500 : 200 });
+  const erase = await eraseRejectedApplicants(admin);
+  console.info("[cron.membership]", JSON.stringify({ erase, lifecycle, points }));
+  return NextResponse.json({ erase, lifecycle, points }, { status: points.error || erase.error ? 500 : 200 });
 }

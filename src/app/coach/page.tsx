@@ -6,6 +6,7 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CoachRequestItem } from "@/components/lessons-coach-requests";
 import { formatTimeRange } from "@/components/lesson-slot-table";
 import { DayBoard, DayNav } from "@/components/hh69/day-board";
+import { Hh69AbsenceList } from "@/components/hh69/absence-list";
 import { Hh69CoachClassPanel } from "@/components/hh69/coach-class-panel";
 import { LessonsAdminCalendar } from "@/components/lessons-admin-calendar";
 import { LessonsAdminDrawer } from "@/components/lessons-admin-dialog";
@@ -32,6 +33,8 @@ import {
   sampleCoachRequests,
 } from "@/lib/lessons/coach-requests";
 import { type RawCoachRequest, withRequestClasses } from "@/lib/lessons/coach-request-load";
+import type { AbsenceRow } from "@/lib/hh69/absence-streak";
+import { hh69LoadCoachAbsences } from "@/lib/hh69/absence-streak-load";
 import { loadClassLearners } from "@/lib/hh69/class-learners";
 import { type ClassNote, loadClassNotes } from "@/lib/hh69/class-notes";
 import { type CoachChange, type CoachClass, coachCalendarClasses, coachChangeText, coachClass, coachTaught, sampleCoachClass } from "@/lib/hh69/coach-calendar";
@@ -45,7 +48,7 @@ import { loadClassQrUrl } from "@/lib/hh69/class-checkin-load";
 import { type CoachAway, type CoachAwayConflict, awayDayCount, coachAwayStatusMessages, upcomingAway } from "@/lib/lessons/coach-away";
 import { loadAwayConflicts, loadCoachAway } from "@/lib/lessons/coach-away-load";
 import { teachingPay } from "@/lib/lessons/coach-pay";
-import { loadCoachRate } from "@/lib/lessons/coach-pay-load";
+import { loadCoachRate, loadMyCoachPayRuns, type MyCoachPayRun } from "@/lib/lessons/coach-pay-load";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
 import { formatMonthLabel, monthRange, slotFill, weekRange } from "@/lib/lessons/calendar";
 import { type CalendarQuery, isUuid, parseCalendarQuery } from "@/lib/lessons/admin";
@@ -114,12 +117,15 @@ export default async function CoachPage({ searchParams }: PageProps) {
   let coachNames = new Map<string, string>();
   let calendarSlots: CoachSlot[] = [];
   let classes: ProjectSession[] = [];
+  // ขาดเรียนติดกัน in the instructor's own classes
+  let absences: AbsenceRow[] = [];
   let classPanel: { checkinMinutes: number; item: CoachClass; notes: Map<string, ClassNote>; qr: string | null } | null = null;
   // วันที่ไม่ว่าง: days still to come, and the classes or rounds that sit on them.
   let away: CoachAway[] = [];
   let awayClashes: CoachAwayConflict[] = [];
   // Baht per teaching hour; null = not set (the hours show without pay).
   let rate: number | null = null;
+  let payRuns: MyCoachPayRun[] = [];
   let standIns: { full_name: string; id: string; nickname: string | null }[] = [];
   let changes: CoachChange[] = [];
   let taught: ReturnType<typeof coachTaught> = [];
@@ -162,7 +168,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
       }));
       return { failed: Boolean(error), slots };
     };
-    const [listed, shown, taughtClasses, shownClasses, moved, awayRows, clashes, coachRate] = await Promise.all([
+    const [listed, shown, taughtClasses, shownClasses, moved, awayRows, clashes, coachRate, myPayRuns] = await Promise.all([
       loadSlots(from, to),
       loadSlots(range.from, range.to),
       loadCoachClasses(db, ownId, from, lastDayOfMonth(month)),
@@ -171,10 +177,12 @@ export default async function CoachPage({ searchParams }: PageProps) {
       loadCoachAway(supabase, coach.id, today),
       loadAwayConflicts(supabase, coach.club_id, coach.id),
       loadCoachRate(supabase, coach.id),
+      loadMyCoachPayRuns(supabase, coach.id),
     ]);
     away = awayRows;
     awayClashes = clashes;
     rate = coachRate;
+    payRuns = myPayRuns;
     slots = listed.slots;
     calendarSlots = shown.slots;
     changes = moved;
@@ -182,6 +190,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
     loadFailed = listed.failed || shown.failed || taughtClasses.failed || shownClasses.failed;
     const learners = await loadClassLearners(db, shownClasses.rows.map((row) => row.session_id));
     classes = coachCalendarClasses(shownClasses.rows, learners, coachLabel(coach));
+    absences = (await hh69LoadCoachAbsences(db, coach.id, now)).rows;
     const opened = classId ? coachClass(shownClasses.rows, learners, classId) : null;
     if (opened) {
       const [checkinMinutes, notes] = await Promise.all([loadClassCheckinMinutes(db, classId), loadClassNotes(db, [classId])]);
@@ -422,6 +431,8 @@ export default async function CoachPage({ searchParams }: PageProps) {
               </LessonsAdminDrawer>
             ) : null}
 
+            {absences.length ? <Hh69AbsenceList groupLabel={() => null} rows={absences} /> : null}
+
             {changes.length ? (
               <MemberSection description="14 วันที่ผ่านมา" icon={ArrowRightLeft} id="changes" title="ผู้เรียนย้ายเข้าออกคาบของคุณ">
                 <ul className="divide-y divide-line">
@@ -588,6 +599,26 @@ export default async function CoachPage({ searchParams }: PageProps) {
                 นับคาบโครงการและรอบเรียนของชมรมรวมกัน ไม่นับที่ยกเลิก
                 {rate !== null ? ` · ค่าสอน ${formatBaht(rate)} ต่อชั่วโมง คิดเฉพาะคาบที่สอนแล้ว` : ""}
               </p>
+              {payRuns.length ? (
+                <div className="mt-4">
+                  <h3 className="text-sm font-semibold text-ink">ค่าสอนที่ชมรมอนุมัติแล้ว</h3>
+                  <ul className="mt-2 grid gap-2" aria-label="ค่าสอนที่ชมรมอนุมัติแล้ว">
+                    {payRuns.map((run) => (
+                      <li className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-lg border border-line px-3 py-2 text-sm" data-pay-run={run.month} key={run.month}>
+                        <span className="text-ink">
+                          {formatMonthLabel(`${run.month}-01`)} · {formatHours(run.hours)} ชม.
+                        </span>
+                        <span className="font-semibold tabular-nums text-ink">
+                          {formatBaht(run.amount)}{" "}
+                          <span className={run.paidOn ? "font-medium text-success" : "font-medium text-ink-muted"}>
+                            {run.paidOn ? `จ่ายแล้ว ${formatThaiDateShort(run.paidOn)}` : "รอจ่าย"}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </MemberSection>
           </>
         ) : null}

@@ -199,6 +199,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
           <StatusBanner className="mt-4" title="ใบสมัครไม่ผ่านการอนุมัติ" tone="error">
             {review.applicant_message ? <span className="block">เหตุผล: {review.applicant_message}</span> : null}
             <span className="block">หากข้อมูลไม่ถูกต้อง กรุณาติดต่อเจ้าหน้าที่ชมรมเพื่อขอตรวจอีกครั้ง</span>
+            <span className="block">ระบบจะลบข้อมูลส่วนตัวของใบสมัครนี้เมื่อครบ 90 วันหลังแจ้งผล</span>
           </StatusBanner>
         ) : review.returned ? (
           <StatusBanner className="mt-4" title="เจ้าหน้าที่ขอให้แก้ไขใบสมัคร" tone="warning">

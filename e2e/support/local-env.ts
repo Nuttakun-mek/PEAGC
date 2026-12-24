@@ -1,5 +1,8 @@
 import { execSync } from "node:child_process";
+import { createECDH } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 /**
  * The E2E flow writes data (sign-ups, approvals, links). It runs only against the local Supabase
@@ -57,12 +60,44 @@ function envKeys(file: string) {
  * variable that is already set, so every key found there is set here: blank unless the local
  * stack provides a value. UAT keys and tokens therefore cannot leak into the test server.
  */
+/**
+ * A throwaway TLS certificate for 127.0.0.1, so a Web Push spec can stand in for a push service
+ * (web-push only talks https). The test server trusts it through NODE_EXTRA_CA_CERTS; nothing else
+ * does. Made with openssl on first use and kept 30 days in the system temp folder.
+ */
+export function e2ePushTls() {
+  const dir = path.join(os.tmpdir(), "peagc-e2e-push");
+  const certPath = path.join(dir, "cert.pem");
+  const keyPath = path.join(dir, "key.pem");
+  const fresh = fs.existsSync(certPath) && fs.existsSync(keyPath) && Date.now() - fs.statSync(certPath).mtimeMs < 20 * 86_400_000;
+  if (!fresh) {
+    fs.mkdirSync(dir, { recursive: true });
+    execSync(
+      "openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 30 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 -keyout key.pem -out cert.pem",
+      { cwd: dir, stdio: "ignore" },
+    );
+  }
+  return { cert: fs.readFileSync(certPath), certPath, key: fs.readFileSync(keyPath) };
+}
+
+/** The daily jobs' secret on the local test server only (the jobs refuse calls without it). */
+export const E2E_CRON_SECRET = "e2e-local-cron-secret";
+
 export function e2eServerEnv(port: number): Record<string, string> {
   const stack = localStack();
+  // A throwaway Web Push key pair for this run only (never a real one, never written down).
+  const ecdh = createECDH("prime256v1");
+  ecdh.generateKeys();
+  const vapid = { privateKey: ecdh.getPrivateKey().toString("base64url"), publicKey: ecdh.getPublicKey().toString("base64url") };
   const blanked = Object.fromEntries([...envKeys(".env.local"), ...envKeys(".env")].map((key) => [key, ""]));
   return {
     ...blanked,
     AUTH_BYPASS_ENABLED: "false",
+    CRON_SECRET: E2E_CRON_SECRET,
+    NODE_EXTRA_CA_CERTS: e2ePushTls().certPath,
+    VAPID_PRIVATE_KEY: vapid.privateKey,
+    VAPID_PUBLIC_KEY: vapid.publicKey,
+    VAPID_SUBJECT: "https://peagc.e2e.test",
     NEXT_PUBLIC_APP_ENV: "e2e",
     NEXT_PUBLIC_APP_URL: `http://127.0.0.1:${port}`,
     NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: stack.publishableKey,

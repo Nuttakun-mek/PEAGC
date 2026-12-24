@@ -32,6 +32,7 @@ import { appIcons } from "@/lib/icons";
 import { employeeMatchCheckLabels, employeeMatchReasonLabels, labelFor, memberStatusLabels } from "@/lib/labels";
 import type { CoachCodeBook } from "@/lib/lessons/coach-code";
 import { type MemberLifecycle, memberLifecycleLabels, storedMemberStatuses } from "@/lib/membership/lifecycle";
+import { REJECTED_KEEP_DAYS, rejectedEraseDate } from "@/lib/membership/applicant-erase";
 import { MEMBER_CODE_INPUT_PATTERN } from "@/lib/membership/member-code";
 import { matchReasonLabels, matchReasonOf } from "@/lib/membership/matching";
 import type { MemberType } from "@/lib/membership/member-type";
@@ -658,11 +659,20 @@ export function MemberEditView({
             <form action={restoreMember} className="grid gap-3 rounded-xl border border-line bg-white p-4 shadow-card">
               <input name="memberId" type="hidden" value={member.id} />
               <input name="list" type="hidden" value={list} />
-              {member.status_reason === "application_rejected" ? (
+              {member.personal_data_erased_at ? (
+                <p className="text-sm text-ink-muted" data-erased>
+                  ไม่อนุมัติใบสมัคร และลบข้อมูลส่วนตัวแล้วเมื่อ {formatThaiDateShort(member.personal_data_erased_at)} ({REJECTED_KEEP_DAYS} วันหลังไม่อนุมัติ ตาม PDPA) นำกลับมาไม่ได้ ผู้สมัครสมัครใหม่ได้
+                </p>
+              ) : member.status_reason === "application_rejected" ? (
                 <>
                   <p className="text-sm text-ink-muted">
                     ไม่อนุมัติใบสมัครแล้ว{member.applicant_message ? <> · เหตุผลที่ผู้สมัครเห็น: <span className="text-ink">{member.applicant_message}</span></> : null}
                   </p>
+                  {member.archived_at ? (
+                    <p className="text-sm text-ink-muted" data-erase-due>
+                      ข้อมูลส่วนตัวจะถูกลบอัตโนมัติวันที่ {formatThaiDateShort(rejectedEraseDate(member.archived_at))} ({REJECTED_KEEP_DAYS} วันหลังไม่อนุมัติ ตาม PDPA)
+                    </p>
+                  ) : null}
                   <button className={`${buttonClass("secondary", "sm")} ${tapTall} w-full sm:w-fit`} type="submit">
                     นำกลับมารอตรวจ
                   </button>

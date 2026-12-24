@@ -20,6 +20,8 @@ export type MemberRow = {
   affiliation: string | null;
   /** reason staff gave the applicant when sending the application back or turning it down */
   applicant_message?: string | null;
+  /** a turned-down application whose personal data was erased (PDPA, after 90 days) */
+  personal_data_erased_at?: string | null;
   applicant_type?: string | null;
   archived_at?: string | null;
   avatar_url?: string | null;

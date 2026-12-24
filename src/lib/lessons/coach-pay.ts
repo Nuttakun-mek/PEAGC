@@ -122,3 +122,81 @@ export function parseHourlyRate(value: string): { rate: number | null } | { erro
   const rate = Number(text);
   return rate <= 100_000 ? { rate } : { error: "INVALID_RATE" };
 }
+
+// ── อนุมัติและบันทึกการจ่าย (migration 20261224130000) ────────────────────────────────────────────
+
+/** A row of public.coach_pay_runs: the approved figures of one instructor's month, and the payment. */
+export type CoachPayRun = {
+  amount: number;
+  approvedAt: string;
+  approvedByName: string | null;
+  classes: number;
+  coachId: string;
+  hours: number;
+  paidByName: string | null;
+  paidNote: string | null;
+  paidOn: string | null;
+  rate: number;
+};
+
+/** Who approves a month (committee side) and who records the payment (money side). */
+export const coachPayApproveRoles = ["platform_owner", "club_admin", "committee"];
+export const coachPayMarkPaidRoles = ["platform_owner", "club_admin", "finance_officer"];
+export const coachPayUndoRoles = ["platform_owner", "club_admin"];
+
+export type CoachPayState =
+  /** the month is not over: nothing to approve yet */
+  | "month-open"
+  /** taught something but no hourly rate */
+  | "no-rate"
+  /** nothing taught and nothing approved */
+  | "nothing"
+  | "to-approve"
+  | "approved"
+  /** approved, not paid, and the figures moved since (a late class, a new rate): approve again */
+  | "changed"
+  | "paid";
+
+/** Where one row stands. `monthOver`: the month has ended (approval opens the day after). */
+export function coachPayState(row: CoachPayRow, run: CoachPayRun | undefined, monthOver: boolean): CoachPayState {
+  if (run?.paidOn) return "paid";
+  if (run) {
+    const same = row.amount !== null && row.amount === run.amount && row.hours === run.hours && row.classes === run.classes && row.rate === run.rate;
+    return same ? "approved" : "changed";
+  }
+  if (!monthOver) return "month-open";
+  if (row.classes === 0) return "nothing";
+  if (row.rate === null) return "no-rate";
+  return "to-approve";
+}
+
+/** Thai label of a state, for the badge on each row. */
+export function coachPayStateLabel(state: CoachPayState) {
+  return {
+    approved: "อนุมัติแล้ว รอจ่าย",
+    changed: "ตัวเลขเปลี่ยนหลังอนุมัติ",
+    "month-open": "ยังไม่สิ้นเดือน",
+    "no-rate": "ยังไม่ได้ตั้งค่าสอน",
+    nothing: "ไม่มีคาบสอน",
+    paid: "จ่ายแล้ว",
+    "to-approve": "รออนุมัติ",
+  }[state];
+}
+
+/** The month's money in three piles: approved and waiting, paid, and not approved yet. */
+export function coachPayRunTotals(rows: readonly CoachPayRow[], runs: ReadonlyMap<string, CoachPayRun>) {
+  let paid = 0;
+  let waiting = 0;
+  for (const run of runs.values()) {
+    if (run.paidOn) paid += run.amount;
+    else waiting += run.amount;
+  }
+  const unapproved = rows.filter((row) => !runs.has(row.coachId)).reduce((sum, row) => sum + (row.amount ?? 0), 0);
+  const round = (value: number) => Math.round(value * 100) / 100;
+  return { paid: round(paid), unapproved: round(unapproved), waiting: round(waiting) };
+}
+
+/** "YYYY-MM" is over by Bangkok `today` ("YYYY-MM-DD"). */
+export function payMonthOver(month: string, today: string) {
+  return month < today.slice(0, 7);
+}

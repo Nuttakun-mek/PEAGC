@@ -29,6 +29,14 @@ const nextConfig: NextConfig = {
         ],
         source: "/:path*",
       },
+      {
+        // The push service worker: always the latest copy, and it may load nothing but itself.
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
+        ],
+        source: "/sw.js",
+      },
     ];
   },
   // The sign-up admin moved from /admin/half-half-69 to /admin/enroll; keep old bookmarks working.
