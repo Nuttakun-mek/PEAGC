@@ -33,6 +33,7 @@ const statusMessages: Record<string, string> = {
   "missing-required": "กรุณากรอกข้อมูลในช่องที่มีเครื่องหมาย * ให้ครบถ้วน",
   "no-club": "ระบบยังไม่เปิดรับสมัครสมาชิก กรุณาติดต่อเจ้าหน้าที่",
   "pending-review": "ส่งใบสมัครเรียบร้อยแล้ว อยู่ระหว่างรอเจ้าหน้าที่ตรวจสอบ",
+  "application-rejected": "ใบสมัครนี้ไม่ผ่านการอนุมัติ จึงแก้ไขหรือส่งใหม่ไม่ได้ กรุณาติดต่อเจ้าหน้าที่ชมรม",
   "profile-failed": "บันทึกข้อมูลไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
   "text-corrupted": "ข้อความภาษาไทยไม่ถูกต้อง (แสดงเป็น ???) กรุณาพิมพ์ใหม่อีกครั้ง",
   "phone-invalid": PHONE_ERROR,
@@ -116,7 +117,24 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
     const { data: coachRow, error: coachError } = await supabase.from("members").select("coach_request_status").eq("user_id", access.userId).maybeSingle();
     if (!coachError) coachRequest = (coachRow?.coach_request_status as string | null) ?? null;
   }
-  const off = access.isBypass;
+  // Staff's last word: sent back for changes, or turned down (then the form is closed). Read apart
+  // from the member row so the page still opens on a database without these columns.
+  let review: { applicant_message: string | null; returned: boolean; rejected: boolean } = { applicant_message: null, rejected: false, returned: false };
+  if (supabase && member) {
+    const { data: reviewRow, error: reviewError } = await supabase
+      .from("members")
+      .select("archived_at, status_reason, applicant_message, review_returned_at")
+      .eq("user_id", access.userId)
+      .maybeSingle();
+    if (!reviewError && reviewRow) {
+      review = {
+        applicant_message: (reviewRow.applicant_message as string | null) ?? null,
+        rejected: Boolean(reviewRow.archived_at) && reviewRow.status_reason === "application_rejected",
+        returned: member.status === "pending_verification" && Boolean(reviewRow.review_returned_at),
+      };
+    }
+  }
+  const off = access.isBypass || review.rejected;
 
   return (
     <main className="min-h-screen bg-canvas px-4 py-5 text-ink sm:py-8">
@@ -177,6 +195,16 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
         {access.isBypass ? (
           <StatusBanner className="mt-4" tone="warning">โหมดตัวอย่าง ระบบจะไม่บันทึกข้อมูล กรุณาเข้าสู่ระบบเพื่อสมัครสมาชิก</StatusBanner>
+        ) : review.rejected ? (
+          <StatusBanner className="mt-4" title="ใบสมัครไม่ผ่านการอนุมัติ" tone="error">
+            {review.applicant_message ? <span className="block">เหตุผล: {review.applicant_message}</span> : null}
+            <span className="block">หากข้อมูลไม่ถูกต้อง กรุณาติดต่อเจ้าหน้าที่ชมรมเพื่อขอตรวจอีกครั้ง</span>
+          </StatusBanner>
+        ) : review.returned ? (
+          <StatusBanner className="mt-4" title="เจ้าหน้าที่ขอให้แก้ไขใบสมัคร" tone="warning">
+            {review.applicant_message ? <span className="block font-semibold">{review.applicant_message}</span> : null}
+            <span className="block">แก้ข้อมูลด้านล่าง แล้วกดบันทึกเพื่อส่งให้ตรวจอีกครั้ง</span>
+          </StatusBanner>
         ) : member?.status === "pending_verification" ? (
           <StatusBanner className="mt-4" title="อยู่ระหว่างการตรวจสอบ" tone="warning">
             {coachRequest === "requested"

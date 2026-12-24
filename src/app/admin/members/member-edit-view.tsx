@@ -658,10 +658,23 @@ export function MemberEditView({
             <form action={restoreMember} className="grid gap-3 rounded-xl border border-line bg-white p-4 shadow-card">
               <input name="memberId" type="hidden" value={member.id} />
               <input name="list" type="hidden" value={list} />
-              <p className="text-sm text-ink-muted">สมาชิกนี้ถูกลบ (เก็บถาวร) แล้ว</p>
-              <button className={`${buttonClass("secondary", "sm")} ${tapTall} w-full sm:w-fit`} type="submit">
-                กู้คืนสมาชิก
-              </button>
+              {member.status_reason === "application_rejected" ? (
+                <>
+                  <p className="text-sm text-ink-muted">
+                    ไม่อนุมัติใบสมัครแล้ว{member.applicant_message ? <> · เหตุผลที่ผู้สมัครเห็น: <span className="text-ink">{member.applicant_message}</span></> : null}
+                  </p>
+                  <button className={`${buttonClass("secondary", "sm")} ${tapTall} w-full sm:w-fit`} type="submit">
+                    นำกลับมารอตรวจ
+                  </button>
+                </>
+              ) : (
+                <>
+                  <p className="text-sm text-ink-muted">สมาชิกนี้ถูกลบ (เก็บถาวร) แล้ว</p>
+                  <button className={`${buttonClass("secondary", "sm")} ${tapTall} w-full sm:w-fit`} type="submit">
+                    กู้คืนสมาชิก
+                  </button>
+                </>
+              )}
             </form>
           ) : (
             <form action={archiveMember} className="grid gap-3 rounded-xl border border-danger/20 bg-white p-4 shadow-card">

@@ -496,6 +496,21 @@ export async function MemberHome({
   const lessonsHref = access.isBypass ? "/member/lessons?bypass=member" : "/member/lessons";
   const isPending = currentMember?.status === "pending_verification";
   const isActive = currentMember?.status === "active";
+  // Staff sent the application back for changes, or turned it down: say so with their reason.
+  // Read apart from the member row so the page still opens on a database without these columns.
+  const review = { message: null as string | null, rejected: false, returned: false };
+  if (supabase && member && (member.status === "pending_verification" || member.status === "archived")) {
+    const { data: reviewRow, error: reviewError } = await supabase
+      .from("members")
+      .select("status_reason, applicant_message, review_returned_at")
+      .eq("id", member.id)
+      .maybeSingle();
+    if (!reviewError && reviewRow) {
+      review.message = (reviewRow.applicant_message as string | null) ?? null;
+      review.rejected = member.status === "archived" && reviewRow.status_reason === "application_rejected";
+      review.returned = isPending && Boolean(reviewRow.review_returned_at);
+    }
+  }
   // Admin on/off switches per module (see /admin/settings). Demo mode shows everything.
   const modules: ModuleState = access.isBypass
     ? { events: true, lessons: true, news: true, scores: true }
@@ -880,7 +895,8 @@ export async function MemberHome({
             <span className="sr-only" id="member-content" tabIndex={-1} />
             <WorkLink href={workHref} />
 
-            {params.status && statusMessages[params.status] ? (
+            {/* "ส่งใบสมัครแล้ว" on sign-in would contradict "ขอให้แก้ไข" below. */}
+            {params.status && statusMessages[params.status] && !(review.returned && params.status === "pending-review") ? (
               <StatusBanner floating tone={toneForStatus(params.status)}>
                 {statusMessages[params.status]}
                 {params.rank && /^\d+$/.test(params.rank) ? ` (สำรองลำดับ ${params.rank})` : ""}
@@ -965,7 +981,15 @@ export async function MemberHome({
 
                 {todoCount ? (
                   <ul className="divide-y divide-line">
-                    {isPending ? (
+                    {review.returned ? (
+                      <TodoItem icon={ShieldAlert} title="เจ้าหน้าที่ขอให้แก้ไขใบสมัคร">
+                        {review.message ? <p className="font-semibold text-ink">{review.message}</p> : null}
+                        <p>แก้ข้อมูลแล้วกดบันทึก ระบบจะส่งให้ตรวจอีกครั้ง</p>
+                        <Link className={todoLink} href={profileHref}>
+                          แก้ไขใบสมัคร
+                        </Link>
+                      </TodoItem>
+                    ) : isPending ? (
                       <TodoItem icon={ShieldAlert} title="รอผู้ดูแลตรวจสอบข้อมูลสมาชิก">
                         <p>ตรวจแล้วจึงจองเรียนและสมัครกิจกรรมได้ อนุมัติแล้วจะแจ้งทางอีเมล</p>
                         <Link className={todoLink} href={profileHref}>
@@ -973,7 +997,12 @@ export async function MemberHome({
                         </Link>
                       </TodoItem>
                     ) : null}
-                    {blockedOther ? (
+                    {review.rejected ? (
+                      <TodoItem icon={ShieldAlert} title="ใบสมัครไม่ผ่านการอนุมัติ">
+                        {review.message ? <p>เหตุผล: {review.message}</p> : null}
+                        <p>หากข้อมูลไม่ถูกต้อง กรุณาติดต่อเจ้าหน้าที่ชมรมเพื่อขอตรวจอีกครั้ง</p>
+                      </TodoItem>
+                    ) : blockedOther ? (
                       <TodoItem icon={ShieldAlert} title="บัญชียังจองเรียนและสมัครกิจกรรมไม่ได้">
                         ติดต่อผู้ดูแลชมรมเพื่อเปิดใช้งาน
                       </TodoItem>

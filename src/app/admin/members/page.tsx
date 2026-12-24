@@ -106,6 +106,12 @@ const statusMessages: Record<string, string> = {
   "approve-closed": "สมาชิกนี้ได้รับอนุมัติหรือเปลี่ยนสถานะไปแล้ว",
   "approve-failed": "อนุมัติสมาชิกไม่สำเร็จ",
   approved: "อนุมัติสมาชิกแล้ว",
+  "application-reopened": "นำใบสมัครกลับมารอตรวจแล้ว ตรวจได้ที่ \"รอตรวจ\"",
+  "review-decline-failed": "บันทึกไม่สำเร็จ กรุณาลองใหม่",
+  "review-reason-long": "เหตุผลยาวเกิน 300 ตัวอักษร กรุณาย่อให้สั้นลง",
+  "review-reason-required": "กรุณาพิมพ์เหตุผลถึงผู้สมัครก่อน ผู้สมัครจะเห็นข้อความนี้",
+  "review-rejected": "บันทึกว่าไม่อนุมัติแล้ว ผู้สมัครจะเห็นเหตุผลเมื่อเข้าสู่ระบบ ย้อนได้ที่สถานะ \"เก็บถาวร\"",
+  "review-returned": "ส่งใบสมัครกลับให้แก้ไขแล้ว ผู้สมัครจะเห็นเหตุผลเมื่อเข้าสู่ระบบ",
   "bulk-approve-failed": "อนุมัติไม่สำเร็จ สมาชิกที่เลือกอาจได้รับอนุมัติไปแล้ว หรือรหัสพนักงานซ้ำกับคนอื่น",
   "bulk-approved": "อนุมัติสมาชิกที่เลือกแล้ว",
   "bulk-none-selected": "ยังไม่ได้เลือกสมาชิก ติ๊กช่องหน้าชื่อก่อนกดอนุมัติ",
@@ -156,6 +162,9 @@ const statusMessages: Record<string, string> = {
 
 /** Banner tone for this page's own keys (the shared helper guesses from the wording). */
 const successKeys = new Set([
+  "application-reopened",
+  "review-rejected",
+  "review-returned",
   "bulk-approved",
   "rate-cleared",
   "rate-saved",
@@ -417,7 +426,11 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
               .order("created_at", { ascending: true })
               .limit(50)
           : Promise.resolve({ data: [], error: null }),
-        applyLifecycleFilter(membersQuery(supabase, clubId, "id, full_name"), "pending", ctx)
+        // Sent back for changes: last, after everyone who still waits for staff.
+        (schemaReady
+          ? applyLifecycleFilter(membersQuery(supabase, clubId, "id, full_name"), "pending", ctx).order("review_returned_at", { ascending: true, nullsFirst: true })
+          : applyLifecycleFilter(membersQuery(supabase, clubId, "id, full_name"), "pending", ctx)
+        )
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
           .range(0, REVIEW_QUEUE_LIMIT - 1),
@@ -495,6 +508,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   if (params.status === "updated" && params.ref) statusMessage = `${baseMessage} · เลขสมาชิกใหม่ ${params.ref}`;
   if (params.status === "type-failed" && params.ref) statusMessage = `${baseMessage}: ${memberTypeProblem(params.ref)}`;
   if (params.status === "approved-type-failed") statusMessage = `อนุมัติ${reviewedName ? ` ${reviewedName} ` : ""}แล้ว แต่ยังไม่ได้เปลี่ยนประเภทสมาชิก: ${memberTypeProblem(params.ref ?? "")}`;
+  if (reviewedName && params.status === "review-returned") statusMessage = `ส่งใบสมัครของ ${reviewedName} กลับให้แก้ไขแล้ว ผู้สมัครจะเห็นเหตุผลเมื่อเข้าสู่ระบบ`;
+  if (reviewedName && params.status === "review-rejected") statusMessage = `บันทึกว่าไม่อนุมัติ ${reviewedName} แล้ว ผู้สมัครจะเห็นเหตุผลเมื่อเข้าสู่ระบบ ย้อนได้ที่สถานะ "เก็บถาวร"`;
   if (params.status === "approved") {
     const linked = Number(params.linked ?? 0);
     const sessions = Number(params.sessions ?? 0);
@@ -694,6 +709,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
                 <span className="tabular-nums">{orUnset(member.member_code, "ยังไม่ออกเลข")}</span>
                 {member.employee_code ? <span className="hidden tabular-nums text-ink-subtle xl:inline">รหัส {member.employee_code}</span> : null}
                 <span className="xl:hidden">{lifecycleBadge}</span>
+                {waiting && member.review_returned_at ? <span className="text-xs font-semibold text-warning">ส่งกลับให้แก้ไขแล้ว</span> : null}
+                {waiting && !member.review_returned_at && member.resubmitted_at ? <span className="text-xs font-semibold text-info">แก้ไขแล้วส่งใหม่</span> : null}
               </span>
             </Link>
           </div>

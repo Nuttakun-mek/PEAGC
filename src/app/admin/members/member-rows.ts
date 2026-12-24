@@ -18,6 +18,8 @@ export type Sponsor = { full_name: string; member_code: string | null };
 
 export type MemberRow = {
   affiliation: string | null;
+  /** reason staff gave the applicant when sending the application back or turning it down */
+  applicant_message?: string | null;
   applicant_type?: string | null;
   archived_at?: string | null;
   avatar_url?: string | null;
@@ -60,6 +62,9 @@ export type MemberRow = {
   sponsor_member_id?: string | null;
   status: string;
   status_reason?: string | null;
+  /** sent back for changes (cleared when the applicant saves again) / saved again after that */
+  review_returned_at?: string | null;
+  resubmitted_at?: string | null;
   updated_at?: string | null;
   user_id?: string | null;
 };
@@ -105,6 +110,7 @@ export const employeeMatchLabels: Record<string, string> = {
 
 /** Stored reasons for ระงับ/หมดอายุ set by the daily job; free text from admins is shown as typed. */
 export const statusReasonLabels: Record<string, string> = {
+  application_rejected: "ไม่อนุมัติใบสมัคร",
   data_deletion_request: "ขอลบข้อมูล",
   left_directory: "ไม่อยู่ในฐานสมาคมเกินระยะผ่อนผัน",
   membership_expired: "ไม่ได้ต่ออายุตามกำหนด",

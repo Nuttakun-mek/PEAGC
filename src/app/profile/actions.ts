@@ -135,6 +135,19 @@ export async function savePersonalProfile(formData: FormData) {
 
   const admin = createAdminClient();
 
+  // Staff's last word on the application. Turned down: it stays closed until staff reopen it (the
+  // row is archived, and saving here would bring it back). Sent back: this save is the new version.
+  // Read apart from the rest so a database without these columns still saves the form.
+  const { data: reviewState } = await admin
+    .from("members")
+    .select("archived_at, status_reason, review_returned_at")
+    .eq("club_id", club.id)
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (reviewState?.archived_at && reviewState.status_reason === "application_rejected") {
+    redirect("/profile?status=application-rejected");
+  }
+
   // One employee code belongs to one member: refuse a code another account already uses.
   if (employeeCode) {
     const { data: codeOwner } = await admin
@@ -325,6 +338,10 @@ export async function savePersonalProfile(formData: FormData) {
   if (nextStatus === "pending_verification") {
     memberPayload.verification_note = null;
     memberPayload.verified_at = null;
+    if (reviewState?.review_returned_at) {
+      memberPayload.review_returned_at = null;
+      memberPayload.resubmitted_at = nowIso;
+    }
   }
   if (consentGiven && !existingMember?.pdpa_consent_at) {
     memberPayload.pdpa_consent_at = nowIso;

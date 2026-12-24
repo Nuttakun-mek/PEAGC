@@ -445,9 +445,11 @@ export async function updateMember(formData: FormData) {
 function backToReview(formData: FormData, memberId: string, status: string, extra: Record<string, string> = {}): never {
   const filters = parseMemberListParams(Object.fromEntries(new URLSearchParams(getString(formData, "list"))));
   const approved = status.startsWith("approved");
+  // Approved, turned down or sent back: this applicant is done for now, the queue moves on.
+  const moves = approved || status === "review-rejected" || status === "review-returned";
   const next = getString(formData, "next");
-  const review = approved ? (/^[0-9a-f-]{36}$/i.test(next) && next !== memberId ? next : "next") : memberId;
-  const leavesList = approved && (filters.lifecycle === "pending" || filters.reason !== "all");
+  const review = moves ? (/^[0-9a-f-]{36}$/i.test(next) && next !== memberId ? next : "next") : memberId;
+  const leavesList = (approved || status === "review-rejected") && (filters.lifecycle === "pending" || filters.reason !== "all");
   const query = memberListHref(filters, { page: leavesList ? 1 : filters.page }, { review, row: memberId, status, ...extra });
   redirect(`/admin/members${query}#review-queue`);
 }
@@ -576,6 +578,112 @@ export async function approveMember(formData: FormData) {
   backToReview(formData, memberId, "approved", { code, linked: String(linked), sessions: String(sessions), ...(chosenType?.is_instructor ? { teaches: "1" } : {}) });
 }
 
+/** Longest reason staff may give an applicant (the column allows 300 characters). */
+const APPLICANT_MESSAGE_MAX = 300;
+
+/**
+ * From the review card: send the application back for changes ("return": it keeps waiting and the
+ * applicant sees what to fix) or turn it down ("reject": archived, the applicant sees why). Both
+ * need a reason, which is what the applicant reads.
+ */
+export async function declineApplicant(formData: FormData) {
+  const memberId = getString(formData, "memberId");
+  const decision = getString(formData, "decision");
+  const reason = getString(formData, "reason").replace(/\s+/g, " ").trim();
+
+  if (!memberId || (decision !== "return" && decision !== "reject")) {
+    redirectMembers("missing-required");
+  }
+  if (!reason) {
+    backToReview(formData, memberId, "review-reason-required");
+  }
+  if (reason.length > APPLICANT_MESSAGE_MAX) {
+    backToReview(formData, memberId, "review-reason-long");
+  }
+  if (anyCorruptedText([reason])) {
+    backToReview(formData, memberId, "text-corrupted");
+  }
+
+  const { clubId, supabase, userId } = await requireAdminClub();
+  const { data: before } = await supabase
+    .from("members")
+    .select("id, status, archived_at, status_reason, full_name, email, applicant_message, review_returned_at, resubmitted_at")
+    .eq("club_id", clubId)
+    .eq("id", memberId)
+    .maybeSingle();
+
+  if (!before) {
+    backToReview(formData, memberId, "update-not-found");
+  }
+  // Another officer was faster, or it was opened twice.
+  if (before.status !== "pending_verification" || before.archived_at) {
+    backToReview(formData, memberId, "approve-closed");
+  }
+
+  const now = new Date().toISOString();
+  const update =
+    decision === "return"
+      ? { applicant_message: reason, resubmitted_at: null, review_returned_at: now, updated_by: userId }
+      : {
+          applicant_message: reason,
+          archived_at: now,
+          review_returned_at: null,
+          status: "archived",
+          status_reason: "application_rejected",
+          updated_by: userId,
+        };
+  const { data: saved, error } = await supabase
+    .from("members")
+    .update(update)
+    .eq("club_id", clubId)
+    .eq("id", memberId)
+    .eq("status", "pending_verification")
+    .is("archived_at", null)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    logDbError(`members.${decision}`, error);
+    backToReview(formData, memberId, failureStatus("review-decline-failed", error));
+  }
+  if (!saved) {
+    backToReview(formData, memberId, "approve-closed");
+  }
+
+  await supabase.from("audit_logs").insert({
+    action: decision === "return" ? "member.returned" : "member.rejected",
+    actor_user_id: userId,
+    after_data: update,
+    before_data: before,
+    club_id: clubId,
+    entity_id: memberId,
+    entity_type: "members",
+    metadata: { source: "admin.members" },
+  });
+
+  // Kept for when e-mail is switched on, like the approval notice; the applicant also sees it on sign-in.
+  if (before.email) {
+    await supabase.from("member_notifications").insert({
+      body:
+        decision === "return"
+          ? `เรียน ${before.full_name} เจ้าหน้าที่ขอให้แก้ไขใบสมัครสมาชิก PEAGC: ${reason} กรุณาเข้าสู่ระบบ แก้ข้อมูล แล้วกดบันทึกเพื่อส่งตรวจอีกครั้ง`
+          : `เรียน ${before.full_name} ใบสมัครสมาชิก PEAGC ของคุณไม่ผ่านการอนุมัติ เหตุผล: ${reason} หากข้อมูลไม่ถูกต้อง กรุณาติดต่อเจ้าหน้าที่ชมรม`,
+      channel: "email",
+      club_id: clubId,
+      created_by: userId,
+      member_id: memberId,
+      metadata: { source: "admin.members", trigger: decision === "return" ? "member.returned" : "member.rejected" },
+      notification_type: decision === "return" ? "member_returned" : "member_rejected",
+      recipient: before.email,
+      status: "queued",
+      subject: decision === "return" ? "PEAGC ขอให้แก้ไขใบสมัครสมาชิก" : "PEAGC ผลการพิจารณาใบสมัครสมาชิก",
+      updated_by: userId,
+    });
+  }
+
+  backToReview(formData, memberId, decision === "return" ? "review-returned" : "review-rejected");
+}
+
 const openRegistrationStatuses = ["registered", "pending_payment", "payment_review", "paid", "waitlist"];
 
 /**
@@ -667,18 +775,23 @@ export async function restoreMember(formData: FormData) {
   const { clubId, supabase, userId } = await requireAdminClub();
   const { data: archived } = await supabase
     .from("members")
-    .select("employee_code")
+    .select("employee_code, status_reason")
     .eq("club_id", clubId)
     .eq("id", memberId)
     .maybeSingle();
+  // A turned-down application goes back to waiting for review, not to an inactive member.
+  const reopens = archived?.status_reason === "application_rejected";
   const restoreOwner = await findEmployeeCodeOwner(supabase, clubId, archived?.employee_code ?? null, memberId);
   if (restoreOwner) {
     back("employee-code-taken", memberId, "archived", { ref: ownerRef(restoreOwner) });
   }
 
+  const restored = reopens
+    ? { applicant_message: null, archived_at: null, status: "pending_verification", status_reason: null }
+    : { archived_at: null, status: "inactive" };
   const { data: saved, error } = await supabase
     .from("members")
-    .update({ archived_at: null, status: "inactive", updated_by: userId })
+    .update({ ...restored, updated_by: userId })
     .eq("club_id", clubId)
     .eq("id", memberId)
     .select("id")
@@ -690,16 +803,16 @@ export async function restoreMember(formData: FormData) {
   }
 
   await supabase.from("audit_logs").insert({
-    action: "member.restored",
+    action: reopens ? "member.reopened" : "member.restored",
     actor_user_id: userId,
-    after_data: { archived_at: null, status: "inactive" },
+    after_data: restored,
     club_id: clubId,
     entity_id: memberId,
     entity_type: "members",
     metadata: { source: "admin.members" },
   });
 
-  back("member-restored", memberId);
+  back(reopens ? "application-reopened" : "member-restored", memberId);
 }
 
 // ---------- membership lifecycle (phase 2) ----------
