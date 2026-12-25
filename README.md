@@ -46,10 +46,29 @@ Order of Merit (`20261225090000_order_of_merit.sql`; apply it before deploying t
 
 ## Getting Started
 
+### One dev environment
+
+Work in **one clone inside WSL (Ubuntu)**, for example `~/code/PEAGC`, opened with VS Code's WSL
+extension. There is no dev container: it could not run the local Supabase stack, and it added a
+second set of packages.
+
+| Task | Needs |
+|---|---|
+| Edit and run the site (`npm run dev`) against the hosted Supabase | WSL + Node 22 |
+| Unit tests, type check, lint, build | WSL + Node 22 |
+| Local database (`npm run db:start`), `npm run test:e2e` | the above + Docker Desktop (WSL integration on) |
+| Deploy | a push to `main`; nothing on this machine |
+
+- Do not run the project from `C:` or `D:` (`/mnt/c`, `/mnt/d`): file access is slow, and installing
+  from both Windows and Linux mixes native packages.
+- WSL and Docker share one memory limit (WSL Settings → Memory and processor). Run one project's
+  Supabase at a time and stop it when done: `npm run db:stop` keeps the data.
+- If something hangs, run `npm run doctor`.
+
 Install dependencies:
 
 ```bash
-npm install
+npm ci
 ```
 
 Create a local environment file:
@@ -64,7 +83,7 @@ Run the development server:
 npm run dev
 ```
 
-Open [http://localhost:3555](http://localhost:3555).
+Open [http://127.0.0.1:3555](http://127.0.0.1:3555).
 
 ## Tests
 
@@ -90,7 +109,7 @@ Admin pages need these repository secrets (GitHub → Settings → Secrets and v
 this machine (`e2e/support/local-env.ts`), so it can never touch UAT or production.
 
 ```bash
-npx supabase start                 # local stack (Docker)
+npm run db:start                   # local stack (Docker)
 npx supabase migration up --local  # bring the local schema up to date
 npm run test:e2e                   # builds into .next-e2e with local keys, then runs the flow
 ```
