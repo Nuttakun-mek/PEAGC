@@ -514,6 +514,9 @@ export default async function AdminEventsPage({ searchParams }: AdminEventsPageP
               <Link className={buttonClass("secondary", "md")} href={access.isBypass ? "/admin/events/handicap?bypass=admin" : "/admin/events/handicap"}>
                 แต้มต่อชมรม
               </Link>
+              <Link className={buttonClass("secondary", "md")} href={access.isBypass ? "/admin/events/merit?bypass=admin" : "/admin/events/merit"}>
+                อันดับสะสม
+              </Link>
               <Link className={buttonClass("secondary", "md")} href={access.isBypass ? "/admin/events/courses?bypass=admin" : "/admin/events/courses"}>
                 <MapPin className="size-4" aria-hidden="true" />
                 สนามและที

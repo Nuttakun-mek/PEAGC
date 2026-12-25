@@ -12,6 +12,7 @@ import { EventsMemberHandicap } from "@/components/events-member-handicap";
 import { EventsRegistrationExtras } from "@/components/events-member-registration-extras";
 import { EventsMemberScoreCards } from "@/components/events-member-score-cards";
 import { MemberLiveScoringPrompt } from "@/components/member-live-scoring-prompt";
+import { MemberMeritLink } from "@/components/member-merit-link";
 import { MemberProjectLessons } from "@/components/member-project-lessons";
 import type { MemberHomeData } from "@/lib/members/member-home";
 import { withBoards } from "@/lib/hh69/class-board";
@@ -1306,6 +1307,7 @@ export async function MemberHome({
 
           {modules.scores ? (
             <MemberSection icon={ScoresIcon} id="scores" title="สกอร์และผลการแข่งขัน">
+              {modules.events && clubId && memberId && !access.isBypass && !viewer ? <MemberMeritLink clubId={clubId} /> : null}
               <EventsMemberScoreCards isBypass={access.isBypass} seen={viewer?.data.score_cards} />
               {latestScoredRegistration ? (
                 <section aria-label="สกอร์ล่าสุด" className="mb-4 overflow-hidden rounded-lg border border-line">
