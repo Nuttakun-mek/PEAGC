@@ -14,9 +14,13 @@ export const MOVE_PATH = "/member/classes/move";
 /** `from` in the URL when a class is taken with the credit left instead of moving one. */
 export const FROM_CREDIT = "credit";
 
-export const boardOpen = (rules: SelfServiceRules) => rules.self_cancel || rules.self_move || rules.waitlist;
-/** The database lets a learner take a class when either is on. */
-export const canTakeClasses = (rules: SelfServiceRules) => rules.self_move || rules.waitlist;
+export const boardOpen = (rules: SelfServiceRules) => rules.self_cancel || rules.self_move || rules.waitlist || Boolean(rules.makeup_self_book);
+/** The database lets a learner take a class of their group when either is on. */
+export const canTakeGroupClasses = (rules: SelfServiceRules) => rules.self_move || rules.waitlist;
+/** A make-up class open to the whole project (no group, not an extra class). */
+export const isOpenMakeup = (row: Pick<BoardClassRow, "is_extra" | "kind" | "round_id">) => row.kind === "makeup" && !row.is_extra && row.round_id === null;
+/** Some class can be taken by the learner themselves. */
+export const canTakeClasses = (rules: SelfServiceRules) => canTakeGroupClasses(rules) || Boolean(rules.makeup_self_book);
 
 export const boardAnchor = (bookingId: string) => `project-${bookingId}`;
 
@@ -89,13 +93,16 @@ const placeInLine = (position: number) => `คุณรออยู่ คิว
 export function classTap(board: ClassBoard, source: MoveSource, row: BoardClassRow, nowMs: number): Tap {
   const giveUp = source.row;
   if (row.my_seat) return no(row.my_seat === giveUp?.my_seat ? "คาบที่กำลังย้าย" : "คาบของคุณ");
+  const makeup = isOpenMakeup(row);
+  if (makeup ? !board.rules.makeup_self_book : !canTakeGroupClasses(board.rules)) return no(selfServiceProblem("disabled"));
   if (Date.parse(row.starts_at) <= nowMs) return no(selfServiceProblem("started"));
   if (!row.is_extra && board.credit + (giveUp ? 1 : 0) <= 0) return no(selfServiceProblem("no-credit"));
   const clash = ownClasses(board).some((own) => own !== giveUp && Date.parse(own.starts_at) < Date.parse(row.ends_at) && Date.parse(row.starts_at) < Date.parse(own.ends_at));
   if (clash) return no(selfServiceProblem("overlap"));
   if (passed(row.open_until, nowMs)) return no(selfServiceProblem("too-late"));
   if (freePlaces(row)) return { kind: "take" };
-  return queueTap(board, row, "full");
+  // Make-up classes have no queue.
+  return makeup ? no(selfServiceProblem("full")) : queueTap(board, row, "full");
 }
 
 /** Same as public.my_move_group. */
@@ -200,6 +207,7 @@ export function ruleLines(rules: SelfServiceRules): string[] {
   }
   if (rules.self_move) lines.push(`ย้ายทั้งกลุ่มได้ถึง${beforeRule(groupCutoffHours(rules))} นับจากคาบถัดไปของกลุ่มเดิมหรือกลุ่มใหม่ คาบไหนถึงก่อนใช้คาบนั้น`);
   if (rules.waitlist) lines.push(`คาบที่ไม่ว่างเข้าคิวรอได้ ใครมาก่อนได้ก่อน รอพร้อมกันได้ไม่เกิน ${rules.max_waits} คิว`);
+  if (rules.makeup_self_book) lines.push(`คาบสำรองที่ยังว่าง ลงเองได้ทุกกลุ่ม ใช้สิทธิ์ 1 ครั้ง เลือกได้ถึง${beforeRule(rules.waitlist_auto_hours)} ไม่มีคิวรอ`);
   return lines;
 }
 

@@ -9,6 +9,8 @@ export type MoveScope = "chosen" | "project" | "same_period";
 /** The rules of one project as the member's board receives them. */
 export type SelfServiceRules = {
   cancel_cutoff_hours: number;
+  /** make-up classes of the whole project, with the credit left (missing on an older database) */
+  makeup_self_book?: boolean;
   max_waits: number;
   move_cutoff_hours: number;
   move_scope: MoveScope;

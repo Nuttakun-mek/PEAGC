@@ -18,6 +18,7 @@ import { getSessionUser } from "@/lib/auth/session";
 import { type LessonsAdminTab, generatedStatusKey, slotCapacityProblem } from "@/lib/lessons/admin";
 import { bangkokDate, fromBangkokInputValue, getBookingPhase, parseTimeRangesDetailed } from "@/lib/lessons/booking";
 import { isCoachAwayError } from "@/lib/lessons/coach-away";
+import { coachOpenLimits } from "@/lib/lessons/coach-open";
 import { type PlannedSlot, type PlannerExistingSlot, applyConflictRows, plannerConflictLabels, planSlotsWithConflicts, venueCapacityWarning } from "@/lib/lessons/planner";
 import { lessonRulesFromForm } from "@/lib/lessons/rules";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
@@ -657,7 +658,7 @@ export async function saveLessonBookingSettings(formData: FormData) {
   const { clubId, supabase, userId } = await requireLessonAdminClub();
   const section = getString(formData, "section");
   const tab: LessonsAdminTab = section === "announcement" ? "announcement" : "settings";
-  const anchor = section === "window" ? "booking-window" : section === "rules" ? "rules" : undefined;
+  const anchor = section === "window" ? "booking-window" : section === "rules" ? "rules" : section === "coach-open" ? "coach-open" : undefined;
 
   const { data: before } = await supabase.from("lesson_booking_settings").select("*").eq("club_id", clubId).maybeSingle();
   const payload: Record<string, unknown> = { club_id: clubId, updated_by: userId };
@@ -682,6 +683,16 @@ export async function saveLessonBookingSettings(formData: FormData) {
       payload.max_bookings_per_member = Math.max(0, Math.trunc(getNumberOrNull(formData, "max_bookings_per_member") ?? 0));
       payload.cancel_cutoff_hours = Math.max(0, Math.trunc(getNumberOrNull(formData, "cancel_cutoff_hours") ?? 24));
     }
+  } else if (section === "coach-open") {
+    const days = Number(getString(formData, "coach_open_days_ahead"));
+    const seats = Number(getString(formData, "coach_open_max_seats"));
+    const { daysAhead, maxSeats } = coachOpenLimits;
+    if (!Number.isInteger(days) || days < daysAhead.min || days > daysAhead.max || !Number.isInteger(seats) || seats < maxSeats.min || seats > maxSeats.max) {
+      redirectLessons("coach-open-invalid", tab, anchor);
+    }
+    payload.coach_self_open = getBoolean(formData, "coach_self_open");
+    payload.coach_open_days_ahead = days;
+    payload.coach_open_max_seats = seats;
   } else if (section === "announcement") {
     const announcementTitle = getString(formData, "announcementTitle");
     const announcementBody = getString(formData, "announcementBody");
@@ -715,7 +726,11 @@ export async function saveLessonBookingSettings(formData: FormData) {
     metadata: { section, source: "admin.lessons" },
   });
 
-  redirectLessons(section === "announcement" ? "announcement-saved" : section === "rules" ? "rules-saved" : "settings-saved", tab, anchor);
+  redirectLessons(
+    section === "announcement" ? "announcement-saved" : section === "rules" ? "rules-saved" : section === "coach-open" ? "coach-open-saved" : "settings-saved",
+    tab,
+    anchor,
+  );
 }
 
 // ---------- recurring rounds (generator) ----------

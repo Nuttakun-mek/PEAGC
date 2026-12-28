@@ -27,6 +27,11 @@ const switches: { hint: string; key: RuleSwitch; label: string }[] = [
     key: "waitlist_enabled",
     label: "รอคิวเมื่อเต็ม",
   },
+  {
+    hint: "ผู้เรียนทุกกลุ่มในโครงการที่มีสิทธิ์เหลือ ลงคาบสำรองที่ยังว่างได้เอง ใช้สิทธิ์ 1 ครั้ง ยกเลิกแล้วคืนสิทธิ์ตามกติกาด้านล่าง ไม่มีคิวรอ คาบพิเศษยังเป็นเจ้าหน้าที่จัด ผู้สอนเปิดคาบสำรองเองได้เมื่อชมรมเปิดให้ผู้สอนเปิดรอบสอนเอง",
+    key: "makeup_self_book_enabled",
+    label: "ลงคาบสำรองเอง",
+  },
 ];
 
 const scopes: Record<MoveScope, { hint: string; label: string }> = {

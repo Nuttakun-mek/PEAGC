@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRightLeft, CalendarOff, ChevronRight, Clock3, MapPin, UserRoundX, UsersRound } from "lucide-react";
 
 import { CoachHeader } from "@/components/coach-header";
+import { CoachOpenSlots } from "@/components/coach-open-slots";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { CoachRequestItem } from "@/components/lessons-coach-requests";
 import { formatTimeRange } from "@/components/lesson-slot-table";
@@ -47,6 +48,7 @@ import { classQrOpen } from "@/lib/hh69/class-checkin";
 import { loadClassQrUrl } from "@/lib/hh69/class-checkin-load";
 import { type CoachAway, type CoachAwayConflict, awayDayCount, coachAwayStatusMessages, upcomingAway } from "@/lib/lessons/coach-away";
 import { loadAwayConflicts, loadCoachAway } from "@/lib/lessons/coach-away-load";
+import { coachOpenStatusMessages } from "@/lib/lessons/coach-open";
 import { teachingPay } from "@/lib/lessons/coach-pay";
 import { loadCoachRate, loadMyCoachPayRuns, type MyCoachPayRun } from "@/lib/lessons/coach-pay-load";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
@@ -247,7 +249,7 @@ export default async function CoachPage({ searchParams }: PageProps) {
   const recentFrom = addDays(today, -30);
   const shownRequests = requests.filter((row) => row.status === "pending" || (row.decided_at ?? row.created_at).slice(0, 10) >= recentFrom);
   const canAsk = !viewingOther && requestsAvailable;
-  const message = params.status ? (coachRequestStatusMessages[params.status] ?? coachAwayStatusMessages[params.status]) : undefined;
+  const message = params.status ? (coachRequestStatusMessages[params.status] ?? coachAwayStatusMessages[params.status] ?? coachOpenStatusMessages[params.status]) : undefined;
   const shownAway = upcomingAway(away, today);
   // Staff looking at an instructor may add and remove their days too; the preview only shows them.
   const canEditAway = !portal.isBypass;
@@ -462,6 +464,10 @@ export default async function CoachPage({ searchParams }: PageProps) {
                   ))}
                 </div>
               </MemberSection>
+            ) : null}
+
+            {portal.coach && portal.supabase && !viewingOther && !portal.isBypass ? (
+              <CoachOpenSlots clubId={portal.coach.club_id} coachId={portal.coach.id} supabase={portal.supabase} today={today} />
             ) : null}
 
             <MemberSection

@@ -92,6 +92,8 @@ import { type CoachCodeBook, coachCodeProblem, sampleCoachCodeBook } from "@/lib
 import { loadCoachCodeBook, loadCoachCodes } from "@/lib/lessons/coach-code-load";
 import { rpcErrorMessage } from "@/lib/lessons/errors";
 import { type ProjectSession, type ProjectSessionRow, SAMPLE_PROJECT_SESSION_ID, sampleProjectSessions, toProjectSession } from "@/lib/lessons/project-sessions";
+import { type CoachOpenSettings, defaultCoachOpenSettings } from "@/lib/lessons/coach-open";
+import { loadCoachOpenSettings } from "@/lib/lessons/coach-open-load";
 import { defaultLessonRules } from "@/lib/lessons/rules";
 import { lessonSampleData } from "@/lib/lessons/sample-data";
 import type { LessonClosure, LessonRosterRow } from "@/lib/lessons/types";
@@ -170,6 +172,8 @@ const statusMessages: Record<string, string> = {
   "day-failed": "บันทึกการเช็กชื่อไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",
   "project-class-created": "สร้างคาบของโครงการและลงชื่อผู้เรียนแล้ว สมาชิกเห็นในหน้า \"คาบเรียนของฉัน\"",
   "rules-saved": "บันทึกกติกาแล้ว",
+  "coach-open-saved": "บันทึกการตั้งค่าผู้สอนเปิดรอบสอนเองแล้ว",
+  "coach-open-invalid": "ตัวเลขไม่ถูกต้อง: ล่วงหน้า 1–180 วัน และที่นั่ง 1–50 ที่",
   "settings-save-failed": "บันทึกไม่สำเร็จ",
   "settings-saved": "บันทึกช่วงเปิดจองแล้ว",
   "settings-window-invalid": "เวลาปิดจองต้องอยู่หลังเวลาเปิดจอง",
@@ -321,6 +325,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
   let hours = new Map<string, { hours: number; rounds: number }>();
   let coachCodeBook: CoachCodeBook | null = null;
   let acks: number | null = null;
+  let coachOpen: CoachOpenSettings = defaultCoachOpenSettings;
   let coachRequests: CoachRequestRow[] = [];
   let projectSessions: ProjectSession[] = [];
   let scheduleStatus: Hh69ScheduleStatus[] = [];
@@ -408,6 +413,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
     const clubId = access.clubId;
     base = await loadLessonsBase(supabase, clubId);
     issues.push(...base.issues);
+    if (tab === "settings") coachOpen = await loadCoachOpenSettings(supabase, clubId);
 
     if (tab === "calendar" || tab === "create") {
       const db = supabase.schema("hh69");
@@ -913,7 +919,7 @@ export default async function AdminLessonsPage({ searchParams }: AdminLessonsPag
           />
         ) : null}
 
-        {tab === "settings" ? <LessonsAdminRules bypass={bypass} phase={bookingPhase} rules={rules} usesCredits={usesCredits} v2={v2} /> : null}
+        {tab === "settings" ? <LessonsAdminRules bypass={bypass} coachOpen={coachOpen} phase={bookingPhase} rules={rules} usesCredits={usesCredits} v2={v2} /> : null}
 
         {tab === "announcement" ? <LessonsAdminAnnouncement acks={bypass ? 18 : acks} bypass={bypass} rules={rules} /> : null}
       </div>

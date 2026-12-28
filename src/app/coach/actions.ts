@@ -5,6 +5,7 @@ import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { withStatus } from "@/lib/lessons/admin";
 import { bangkokDate } from "@/lib/lessons/booking";
 import { parseAwayDays } from "@/lib/lessons/coach-away";
+import { coachOpenLimits, parseCoachOpenForm } from "@/lib/lessons/coach-open";
 import { rpcErrorCode } from "@/lib/lessons/errors";
 import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 import { hh69Session } from "@/lib/hh69/db";
@@ -237,4 +238,80 @@ export async function removeCoachAway(formData: FormData) {
   const { error } = await supabase.rpc("remove_coach_away", { p_id: awayId });
   if (error) redirect(awayUrl(formData, errorQuery(error)));
   redirect(awayUrl(formData, "status=away-removed"));
+}
+
+// ---------- เปิดรอบสอนเอง ----------
+
+function openUrl(query: string) {
+  return `/coach?${query}#open`;
+}
+
+/**
+ * The instructor opens a round for themselves: a club round members book (coach_open_lesson_slot)
+ * or a make-up class of a project learners take with their credit (coach_open_project_class). The
+ * database checks the switches and every clash.
+ */
+export async function openCoachSlot(formData: FormData) {
+  const supabase = await requireSignedIn(formData);
+  const form = Object.fromEntries(["target", "programId", "date", "start", "end", "capacity", "venueId", "bayLabel", "note"].map((key) => [key, getString(formData, key)]));
+  const nowTime = new Date(Date.now() + 7 * 3600_000).toISOString().slice(11, 16);
+  // The form is checked again by the database with the club's real limits; here only the shape.
+  const parsed = parseCoachOpenForm(form, { daysAhead: coachOpenLimits.daysAhead.max, maxSeats: coachOpenLimits.maxSeats.max }, bangkokDate(), nowTime);
+  if ("error" in parsed) redirect(openUrl(`error=${parsed.error}`));
+  const input = parsed.value;
+
+  if (input.target.kind === "project") {
+    // A project class has a free-text place: the venue's name (and bay), then the note.
+    let place: string | null = null;
+    if (input.venueId) {
+      const { data: venue } = await supabase.from("lesson_venues").select("name").eq("id", input.venueId).maybeSingle();
+      if (!venue) redirect(openUrl("error=NO_VENUE"));
+      place = `${venue.name}${input.bayLabel ? ` · ช่อง ${input.bayLabel}` : ""}`;
+    }
+    if (input.note) place = place ? `${place} · ${input.note}` : input.note;
+    const { error } = await supabase.rpc("coach_open_project_class", {
+      p_date: input.date,
+      p_end: input.end,
+      p_place: place,
+      p_seats: input.capacity,
+      p_start: input.start,
+      target_cohort: input.target.cohortId,
+    });
+    if (error) redirect(openUrl(errorQuery(error)));
+    redirect(openUrl("status=class-opened"));
+  }
+
+  const { data, error } = await supabase.rpc("coach_open_lesson_slot", {
+    p_bay_label: input.bayLabel,
+    p_capacity: input.capacity,
+    p_date: input.date,
+    p_end: input.end,
+    p_note: input.note,
+    p_program_id: input.target.programId,
+    p_start: input.start,
+    p_venue_id: input.venueId,
+  });
+  if (error) redirect(openUrl(errorQuery(error)));
+  const id = (data as { id?: string } | null)?.id;
+  redirect(`/coach?status=slot-opened${id ? `&opened=${id}` : ""}#open`);
+}
+
+/** Takes back a make-up class the instructor opened, while nobody is in it. */
+export async function removeCoachClass(formData: FormData) {
+  const sessionId = getString(formData, "sessionId");
+  if (!UUID.test(sessionId)) redirect(openUrl("error=NO_SESSION"));
+  const supabase = await requireSignedIn(formData);
+  const { error } = await supabase.rpc("coach_remove_project_class", { target_session: sessionId });
+  if (error) redirect(openUrl(errorQuery(error)));
+  redirect(openUrl("status=class-removed"));
+}
+
+/** Takes back a round the instructor opened, while nobody has booked it. */
+export async function removeCoachSlot(formData: FormData) {
+  const slotId = getString(formData, "slotId");
+  if (!UUID.test(slotId)) redirect(openUrl("error=NO_SESSION"));
+  const supabase = await requireSignedIn(formData);
+  const { error } = await supabase.rpc("coach_remove_lesson_slot", { p_slot_id: slotId });
+  if (error) redirect(openUrl(errorQuery(error)));
+  redirect(openUrl("status=slot-removed"));
 }

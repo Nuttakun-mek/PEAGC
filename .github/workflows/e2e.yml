@@ -32,7 +32,7 @@ jobs:
 
       # Fresh database with every migration applied; services the flow does not use are skipped.
       - name: Start local Supabase
-        run: npx supabase start -x analytics,edge-runtime,functions,imgproxy,inbucket,meta,realtime,studio,vector
+        run: npx supabase start -x edge-runtime,imgproxy,logflare,mailpit,postgres-meta,realtime,studio,vector
 
       - name: E2E flow
         run: npm run test:e2e
