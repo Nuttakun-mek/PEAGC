@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, BadgeCheck, Check, ChevronDown, KeyRound } from "lucide-react";
 
 import { savePersonalProfile } from "@/app/profile/actions";
+import { dropCarriedEntry } from "@/app/profile/entry-actions";
 import { MembershipConsentFields, MembershipIdentityFields, MembershipPrivacyPanel } from "@/components/membership-profile";
 import { AvatarCropInput } from "@/components/avatar-crop-input";
 import { MemberAvatar } from "@/components/member-avatar";
@@ -11,6 +12,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { PageHeader } from "@/components/ui/page-header";
 import { buttonClass, fieldHint, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
+import { loadCarriedEntry } from "@/lib/members/entry-cookie";
 import { splitFullName } from "@/lib/membership/applicant-name";
 import { createClient } from "@/lib/supabase/server";
 import { orUnset } from "@/lib/display";
@@ -91,12 +93,14 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
         supabase
           .from("members")
           .select(
-            "avatar_url, title_prefix, first_name, last_name, full_name, nickname, phone, employee_code, position, work_line, bureau, division, department, section, affiliation, organization, handicap, skill_level, status, employee_match_status, association_member_type, association_member_code, association_membership_status",
+            "avatar_url, title_prefix, first_name, last_name, full_name, nickname, phone, employee_code, position, work_line, bureau, division, department, section, affiliation, organization, handicap, skill_level, status, employee_match_status, association_member_type, association_member_code, association_membership_status, archived_at, status_reason, applicant_message, review_returned_at, coach_request_status",
           )
           .eq("user_id", access.userId)
           .maybeSingle(),
       ])
     : [{ data: null }, { data: null }];
+  // Only a first application starts from the competition entry: what a member record has stays.
+  const carried = supabase && !member ? await loadCarriedEntry() : null;
 
   const statusMessage = params.status ? statusMessages[params.status] : null;
   const isFirstTime = !member;
@@ -112,29 +116,17 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
   const storedName = splitFullName(member?.full_name ?? profile?.display_name);
   const hasGolfDetails = member?.handicap != null || Boolean(member?.skill_level) || Boolean(member?.organization);
   // "requested" = chose ผู้สอน and waits for staff, "approved" = is an instructor.
-  let coachRequest: string | null = null;
-  if (supabase && member) {
-    const { data: coachRow, error: coachError } = await supabase.from("members").select("coach_request_status").eq("user_id", access.userId).maybeSingle();
-    if (!coachError) coachRequest = (coachRow?.coach_request_status as string | null) ?? null;
-  }
-  // Staff's last word: sent back for changes, or turned down (then the form is closed). Read apart
-  // from the member row so the page still opens on a database without these columns.
-  let review: { applicant_message: string | null; returned: boolean; rejected: boolean } = { applicant_message: null, rejected: false, returned: false };
-  if (supabase && member) {
-    const { data: reviewRow, error: reviewError } = await supabase
-      .from("members")
-      .select("archived_at, status_reason, applicant_message, review_returned_at")
-      .eq("user_id", access.userId)
-      .maybeSingle();
-    if (!reviewError && reviewRow) {
-      review = {
-        applicant_message: (reviewRow.applicant_message as string | null) ?? null,
-        rejected: Boolean(reviewRow.archived_at) && reviewRow.status_reason === "application_rejected",
-        returned: member.status === "pending_verification" && Boolean(reviewRow.review_returned_at),
-      };
-    }
-  }
-  const off = access.isBypass || review.rejected;
+  const coachRequest: string | null = member?.coach_request_status ?? null;
+  // Staff's last word: sent back for changes, or turned down (then the form is closed).
+  const returned = member?.status === "pending_verification" && Boolean(member.review_returned_at);
+  const rejected = Boolean(member?.archived_at) && member?.status_reason === "application_rejected";
+  const off = access.isBypass || rejected;
+  // Asked only when there is something in them: from a competition entry, or filled in by staff.
+  const extras = [
+    { label: "คำนำหน้า", max: 80, name: "titlePrefix", value: member?.title_prefix ?? carried?.values.title_prefix },
+    { label: "เลขสมาชิกสมาคมสโมสร", max: 80, name: "associationCode", value: member?.association_member_code ?? carried?.values.association_code },
+    { label: "สังกัด", max: 160, name: "department", value: member?.department ?? carried?.values.department },
+  ].filter((field) => field.value);
 
   return (
     <main className="min-h-screen bg-canvas px-4 py-5 text-ink sm:py-8">
@@ -195,15 +187,15 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
         {access.isBypass ? (
           <StatusBanner className="mt-4" tone="warning">โหมดตัวอย่าง ระบบจะไม่บันทึกข้อมูล กรุณาเข้าสู่ระบบเพื่อสมัครสมาชิก</StatusBanner>
-        ) : review.rejected ? (
+        ) : rejected ? (
           <StatusBanner className="mt-4" title="ใบสมัครไม่ผ่านการอนุมัติ" tone="error">
-            {review.applicant_message ? <span className="block">เหตุผล: {review.applicant_message}</span> : null}
+            {member?.applicant_message ? <span className="block">เหตุผล: {member.applicant_message}</span> : null}
             <span className="block">หากข้อมูลไม่ถูกต้อง กรุณาติดต่อเจ้าหน้าที่ชมรมเพื่อขอตรวจอีกครั้ง</span>
             <span className="block">ระบบจะลบข้อมูลส่วนตัวของใบสมัครนี้เมื่อครบ 90 วันหลังแจ้งผล</span>
           </StatusBanner>
-        ) : review.returned ? (
+        ) : returned ? (
           <StatusBanner className="mt-4" title="เจ้าหน้าที่ขอให้แก้ไขใบสมัคร" tone="warning">
-            {review.applicant_message ? <span className="block font-semibold">{review.applicant_message}</span> : null}
+            {member.applicant_message ? <span className="block font-semibold">{member.applicant_message}</span> : null}
             <span className="block">แก้ข้อมูลด้านล่าง แล้วกดบันทึกเพื่อส่งให้ตรวจอีกครั้ง</span>
           </StatusBanner>
         ) : member?.status === "pending_verification" ? (
@@ -212,9 +204,19 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
               ? "ส่งใบสมัครเป็นผู้สอนแล้ว รอเจ้าหน้าที่ตรวจสอบและอนุมัติ"
               : "ข้อมูลยังไม่ตรงกับฐานสมาชิกสมาคม กรุณาตรวจสอบรหัสพนักงานและชื่อ-นามสกุล หรือรอเจ้าหน้าที่ตรวจสอบและอนุมัติ"}
           </StatusBanner>
+        ) : carried ? (
+          <StatusBanner className="mt-4" title={`เติมข้อมูลจากใบสมัคร ${carried.event.name} ให้แล้ว`}>
+            <p>ตรวจดูและแก้ไขได้ทุกช่อง</p>
+            <form action={dropCarriedEntry}>
+              <button className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4" type="submit">
+                ไม่ใช่ข้อมูลของฉัน
+              </button>
+            </form>
+          </StatusBanner>
         ) : null}
 
-        <form action={savePersonalProfile} className="mt-4 divide-y divide-line rounded-xl border border-line bg-white shadow-card">
+        {/* The key: once the entry is dropped the fields start empty, instead of keeping what they showed. */}
+        <form action={savePersonalProfile} className="mt-4 divide-y divide-line rounded-xl border border-line bg-white shadow-card" key={carried ? "from-entry" : "own"}>
           <Section description="ระบุชื่อ-นามสกุลจริงโดยไม่ต้องใส่คำนำหน้าชื่อ" title="ข้อมูลผู้สมัคร">
             <AvatarCropInput
               disabled={off}
@@ -232,7 +234,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                   autoComplete="given-name"
                   className={inputClass}
                   data-required-message="กรุณากรอกชื่อ"
-                  defaultValue={member?.first_name ?? storedName.first}
+                  defaultValue={member?.first_name ?? carried?.values.first_name ?? storedName.first}
                   disabled={off}
                   maxLength={100}
                   name="firstName"
@@ -248,7 +250,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                   autoComplete="family-name"
                   className={inputClass}
                   data-required-message="กรุณากรอกนามสกุล"
-                  defaultValue={member?.last_name ?? storedName.last}
+                  defaultValue={member?.last_name ?? carried?.values.last_name ?? storedName.last}
                   disabled={off}
                   maxLength={100}
                   name="lastName"
@@ -283,7 +285,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                   className={`${inputClass} tabular-nums`}
                   data-invalid-message={PHONE_ERROR}
                   data-required-message="กรุณากรอกเบอร์โทรศัพท์มือถือ"
-                  defaultValue={(profile?.phone ?? member?.phone ?? "").replace(/\D/g, "")}
+                  defaultValue={(profile?.phone ?? member?.phone ?? carried?.values.phone ?? "").replace(/\D/g, "")}
                   disabled={off}
                   inputMode="numeric"
                   maxLength={10}
@@ -319,7 +321,7 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
             title="ประเภทสมาชิกและการยืนยันตัวตน"
           >
             <MembershipIdentityFields
-              defaultEmployeeCode={member?.employee_code}
+              defaultEmployeeCode={member ? member.employee_code : carried?.values.employee_code}
               disabled={off}
               inputClassName={inputClass}
               teaching={coachRequest}
@@ -349,6 +351,15 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
                     </div>
                   ))}
                 </dl>
+              </div>
+            ) : extras.length ? (
+              <div className="grid gap-4 sm:grid-cols-3">
+                {extras.map(({ label, max, name, value }) => (
+                  <label className="block" key={name}>
+                    <span className={fieldLabel}>{label}</span>
+                    <input className={inputClass} defaultValue={value} disabled={off} maxLength={max} name={name} />
+                  </label>
+                ))}
               </div>
             ) : null}
           </Section>

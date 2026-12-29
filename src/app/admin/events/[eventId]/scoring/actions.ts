@@ -1,13 +1,17 @@
 "use server";
 
-import { redirectAfterAction as redirect } from "@/lib/navigation";
+import { refresh } from "next/cache";
 
+import type { FormAnswer } from "@/components/use-form-answer";
 import { requireStaffClub } from "@/lib/auth/staff";
+import { auditEvent, requireEventStaff } from "@/lib/events/staff";
 import { receiveUpload } from "@/lib/files/direct-receive";
 import { readUploadSource } from "@/lib/files/direct-upload";
+import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { isOcrConfigured, readScorecard } from "@/lib/ocr/claude";
 import { interpretRow, matchRows } from "@/lib/ocr/notation";
 import { checkCard, describeCheck } from "@/lib/ocr/validate";
+import { forEachFew } from "@/lib/parallel";
 import { loadScoringData, parseCardInputs, scoringRoles, verifiedPlayerInputs } from "@/lib/scoring/data";
 import {
   type CompetitionRules,
@@ -21,9 +25,12 @@ import {
   selectableFormats,
   validateRules,
 } from "@/lib/scoring/engine";
+import { parseScorerMode } from "@/lib/scoring/group-card";
 import { PCC_MAX, PCC_MIN } from "@/lib/scoring/handicap";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { classifyDbError, logDbError } from "@/lib/supabase/errors";
+import { classifyDbError, failureStatus, logDbError } from "@/lib/supabase/errors";
+
+import { scoringMessages } from "./messages";
 
 function str(formData: FormData, key: string) {
   return String(formData.get(key) ?? "").trim();
@@ -37,6 +44,10 @@ function back(eventId: string, status: string, anchor = ""): never {
   redirect(`${base(eventId)}?status=${status}${anchor ? `#${anchor}` : ""}`);
 }
 
+/** Guard for changes that need nothing but the event. */
+const requireScoringStaff = (eventId: string) => requireEventStaff(eventId, "scoring", scoringRoles);
+
+/** Guard for changes that need the players, the rules or the cards. */
 async function requireScorer(eventId: string) {
   if (!eventId) redirect("/admin/events");
   const staff = await requireStaffClub(scoringRoles, base(eventId));
@@ -103,11 +114,16 @@ type TeeRow = {
   stroke_index: number[];
 };
 
-export async function saveCompetitionRules(formData: FormData) {
+/** Refusals answer in place, so nothing typed is lost; `field` gets the cursor. */
+const refuse = (status: string, field?: string): FormAnswer => ({ field, message: scoringMessages[status] ?? scoringMessages["rules-failed"] });
+
+/** The rules, and with the first save also whether the groups keep their own score. */
+export async function saveCompetitionRules(_previous: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const eventId = str(formData, "eventId");
-  const scorer = await requireScorer(eventId);
-  const flights = parseFlights(str(formData, "flights"));
-  if (!flights) back(eventId, "invalid-flights", "setup");
+  const staff = await requireScoringStaff(eventId);
+  const flightBy = str(formData, "flightBy");
+  const flights = flightBy === "handicap" ? parseFlights(str(formData, "flights")) : [];
+  if (!flights || (flightBy === "handicap" && !flights.length)) return refuse("invalid-flights", "flights");
 
   const rawSource = str(formData, "handicapSource") as HandicapSource;
   const handicapSource: HandicapSource = handicapSources.includes(rawSource) ? rawSource : "club";
@@ -119,26 +135,31 @@ export async function saveCompetitionRules(formData: FormData) {
 
   // A tee from the course list supplies pars, SI and ratings; otherwise the typed grid is used.
   const teeId = str(formData, "courseTeeId");
-  let tee: TeeRow | null = null;
-  if (teeId) {
-    const { data, error } = await scorer.supabase
-      .from("golf_course_tees")
-      .select("id, course_id, name, course_rating, slope_rating, par, stroke_index, golf_courses(name)")
-      .eq("club_id", scorer.clubId)
-      .eq("id", teeId)
-      .maybeSingle();
-    if (error) logDbError("scoring.rules tee", error);
-    if (!data) back(eventId, error && classifyDbError(error) === "schema-outdated" ? "db-outdated" : "tee-missing", "setup");
-    tee = data as unknown as TeeRow;
+  const [existing, teeResult] = await Promise.all([
+    staff.supabase.from("competitions").select("id, name, rules, status").eq("event_id", eventId).maybeSingle(),
+    teeId
+      ? staff.supabase
+          .from("golf_course_tees")
+          .select("id, course_id, name, course_rating, slope_rating, par, stroke_index, golf_courses(name)")
+          .eq("club_id", staff.clubId)
+          .eq("id", teeId)
+          .maybeSingle()
+      : null,
+  ]);
+  if (existing.error || teeResult?.error) {
+    logDbError("scoring.rules load", existing.error ?? teeResult?.error);
+    return refuse(failureStatus("rules-failed", existing.error ?? teeResult?.error));
   }
+  if (teeId && !teeResult?.data) return refuse("tee-missing", "courseTeeId");
+  const tee = (teeResult?.data ?? null) as unknown as TeeRow | null;
 
   const pars = tee ? tee.par.map(Number) : Array.from({ length: HOLES }, (_, i) => Number(str(formData, `par${i + 1}`)));
   const strokeIndex = tee ? tee.stroke_index.map(Number) : Array.from({ length: HOLES }, (_, i) => Number(str(formData, `si${i + 1}`)));
   const courseRating = tee ? (tee.course_rating === null ? null : Number(tee.course_rating)) : optionalNumber(formData, "courseRating");
   const slopeRating = tee ? tee.slope_rating : optionalNumber(formData, "slopeRating");
-  if (Number.isNaN(courseRating) || Number.isNaN(slopeRating) || (courseRating === null) !== (slopeRating === null)) {
-    back(eventId, "invalid-rating", "setup");
-  }
+  const missing = (rating: number | null, other: number | null) => Number.isNaN(rating) || (rating === null && other !== null);
+  if (missing(courseRating, slopeRating)) return refuse("invalid-rating", "courseRating");
+  if (missing(slopeRating, courseRating)) return refuse("invalid-rating", "slopeRating");
   const peoriaText = str(formData, "peoriaHoles");
 
   const rules: CompetitionRules = {
@@ -147,6 +168,8 @@ export async function saveCompetitionRules(formData: FormData) {
     courseName: tee?.golf_courses?.name ?? null,
     courseRating,
     courseTeeId: tee?.id ?? null,
+    divisions: staff.event.entry_divisions ?? [],
+    flightBy: flightBy === "division" ? "division" : "handicap",
     flights,
     format,
     handicapAllowance: Number(str(formData, "allowance") || 100),
@@ -159,49 +182,44 @@ export async function saveCompetitionRules(formData: FormData) {
     teeName: tee?.name ?? null,
   };
   const errors = validateRules(rules);
-  if (errors.some((error) => error.startsWith("Double Peoria") || error.startsWith("แต้มต่อสูงสุด"))) back(eventId, "invalid-peoria", "setup");
-  if (errors.some((error) => error.startsWith("Course rating") || error.startsWith("Slope"))) back(eventId, "invalid-rating", "setup");
-  if (errors.length) back(eventId, "invalid-rules", "setup");
+  if (errors.some((error) => error.startsWith("Double Peoria") || error.startsWith("แต้มต่อสูงสุด"))) return refuse("invalid-peoria", "peoriaHoles");
+  if (errors.some((error) => error.startsWith("Course rating") || error.startsWith("Slope"))) return refuse("invalid-rating", "courseRating");
+  if (errors.some((error) => error.startsWith("ไฟลท์"))) return refuse("invalid-flights", "flights");
+  if (errors.length) return refuse("invalid-rules");
 
-  const existing = scorer.data.competition;
-  const name = str(formData, "name") || scorer.data.event!.name;
-  const result = existing
-    ? await scorer.supabase
+  const before = existing.data;
+  const payload = { name: str(formData, "name") || staff.event.name, rules, updated_by: staff.userId };
+  const { data: saved, error } = before
+    ? await staff.supabase
         .from("competitions")
-        .update({ name, rules, updated_by: scorer.userId })
-        .eq("id", existing.id)
+        // Rules are what a competition waits for: from here on it is scored.
+        .update(before.status === "setup" ? { ...payload, status: "scoring" } : payload)
+        .eq("id", before.id)
         .select("id")
         .single()
-    : await scorer.supabase
+    : await staff.supabase
         .from("competitions")
-        .insert({
-          club_id: scorer.clubId,
-          created_by: scorer.userId,
-          event_id: eventId,
-          name,
-          rules,
-          status: "scoring",
-          updated_by: scorer.userId,
-        })
+        .insert({ ...payload, club_id: staff.clubId, created_by: staff.userId, event_id: eventId, player_scoring: formData.get("playerScoring") === "on", status: "scoring" })
         .select("id")
         .single();
-
-  if (result.error || !result.data) back(eventId, "rules-failed", "setup");
-  await audit(scorer, existing ? "competition.rules_updated" : "competition.created", "competitions", result.data.id, { rules });
+  if (error || !saved) {
+    logDbError("scoring.rules save", error);
+    return refuse(failureStatus("rules-failed", error));
+  }
+  await auditEvent(staff, before ? "competition.rules_updated" : "competition.created", "competitions", saved.id, { after: { rules }, before: before && { rules: before.rules } });
 
   // The event's default tee follows the competition's tee: per-player tees are checked against
   // the event's course. Service role: scoring officers cannot edit events; checked above.
-  const event = scorer.data.event as { course_tee_id?: string | null };
-  if (tee && "course_tee_id" in event && event.course_tee_id !== tee.id) {
-    const { error } = await createAdminClient()
+  if (tee && staff.event.course_tee_id !== tee.id) {
+    const { error: teeError } = await createAdminClient()
       .from("events")
-      .update({ course_id: null, course_tee_id: tee.id, updated_by: scorer.userId })
-      .eq("club_id", scorer.clubId)
+      .update({ course_id: null, course_tee_id: tee.id, updated_by: staff.userId })
+      .eq("club_id", staff.clubId)
       .eq("id", eventId);
-    if (error) logDbError("scoring.rules event tee", error);
-    else await audit(scorer, "event.default_tee_synced", "events", eventId, { course_tee_id: tee.id, previous: event.course_tee_id ?? null });
+    if (teeError) logDbError("scoring.rules event tee", teeError);
+    else await auditEvent(staff, "event.default_tee_synced", "events", eventId, { after: { course_tee_id: tee.id }, before: { course_tee_id: staff.event.course_tee_id } });
   }
-  back(eventId, "rules-saved", "setup");
+  back(eventId, before ? "rules-saved" : "rules-created", before ? "setup" : "");
 }
 
 // ---------- playing conditions (PCC) ----------
@@ -302,7 +320,8 @@ export async function saveScoreEntry(formData: FormData) {
     source: "manual",
     strokes: card.strokes,
   });
-  back(eventId, verifyNow ? "entry-verified" : "entry-saved", `card-${registrationId}`);
+  // To the top of the list: the cards still waiting for something stand first there.
+  back(eventId, verifyNow ? "entry-verified" : "entry-saved", "cards");
 }
 
 export async function verifyScoreEntry(formData: FormData) {
@@ -321,7 +340,7 @@ export async function verifyScoreEntry(formData: FormData) {
     previous_entry_id: previous,
     registration_id: entry.event_registration_id,
   });
-  back(eventId, "entry-verified", `card-${entry.event_registration_id}`);
+  back(eventId, "entry-verified", "cards");
 }
 
 // ---------- OCR ----------
@@ -537,8 +556,8 @@ export async function confirmEntryAsStaff(formData: FormData) {
     const code = (error.message ?? "").match(/[A-Z_]{6,}/)?.[0];
     back(eventId, classifyDbError(error) === "schema-outdated" ? "db-outdated" : (code && confirmErrorStatus[code]) || "confirm-failed", `card-${entry.event_registration_id}`);
   }
-  const verified = Boolean((data as { verified?: boolean } | null)?.verified);
-  back(eventId, verified ? "entry-verified" : role === "player" ? "player-confirmed" : "marker-confirmed", `card-${entry.event_registration_id}`);
+  if ((data as { verified?: boolean } | null)?.verified) back(eventId, "entry-verified", "cards");
+  back(eventId, role === "player" ? "player-confirmed" : "marker-confirmed", `card-${entry.event_registration_id}`);
 }
 
 // ---------- official handicap index (Handicap Index ทางการ) ----------
@@ -560,7 +579,7 @@ export async function setOfficialHandicap(formData: FormData) {
   back(eventId, "official-index-saved", "handicaps");
 }
 
-// ---------- publish & prizes ----------
+// ---------- publish ----------
 
 export async function publishLeaderboard(formData: FormData) {
   const eventId = str(formData, "eventId");
@@ -570,7 +589,16 @@ export async function publishLeaderboard(formData: FormData) {
   if (!inputs.length) back(eventId, "nothing-verified", "leaderboard");
 
   const board = computeLeaderboard(rules, inputs);
-  const version = (competition.published_version ?? 0) + 1;
+  // Not from published_version: an attempt that stopped half-way has used up a number already.
+  const { data: newest } = await scorer.supabase
+    .from("leaderboard_snapshots")
+    .select("version")
+    .eq("competition_id", competition.id)
+    .order("version", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const version = (newest?.version ?? 0) + 1;
+  const publishedAt = new Date().toISOString();
   const { error: snapshotError } = await scorer.supabase.from("leaderboard_snapshots").insert({
     club_id: scorer.clubId,
     competition_id: competition.id,
@@ -579,123 +607,167 @@ export async function publishLeaderboard(formData: FormData) {
     rule_version: competition.rule_version,
     version,
   });
-  if (snapshotError) back(eventId, "publish-failed", "leaderboard");
 
-  // Denormalise the published result onto registrations + hole scores for the member portal.
+  // The members' pages read their own result from the registration and the hole table.
   // Service role: scoring officers have no write access to registrations by design.
   const admin = createAdminClient();
-  const memberByRegistration = new Map(scorer.data.players.map((player) => [player.registrationId, player.memberId]));
-  const parsByRegistration = new Map(scorer.data.players.map((player) => [player.registrationId, player.tee?.pars ?? rules.pars]));
-  for (const row of board.overall) {
-    await admin
-      .from("event_registrations")
-      .update({
-        flight: row.flight || null,
-        gross_score: row.gross,
-        handicap_used: row.handicapIndex,
-        net_score: row.net,
-        overall_rank: row.rank,
-        score_status: "published",
-        scored_at: new Date().toISOString(),
-        scored_by: scorer.userId,
-        stableford_points: row.points,
-      })
-      .eq("id", row.id)
-      .eq("club_id", scorer.clubId);
+  const problems = snapshotError ? [snapshotError] : [];
+  if (!snapshotError) {
+    await forEachFew(board.overall, async (row) => {
+      const { error } = await admin
+        .from("event_registrations")
+        .update({
+          flight: row.flight || null,
+          gross_score: row.gross,
+          handicap_used: row.handicapIndex,
+          net_score: row.net,
+          // Divisions are ranked apart, so "อันดับ 3" is the third of the division.
+          overall_rank: rules.flightBy === "division" ? row.flightRank : row.rank,
+          score_status: "published",
+          scored_at: publishedAt,
+          scored_by: scorer.userId,
+          stableford_points: row.points,
+        })
+        .eq("id", row.id)
+        .eq("club_id", scorer.clubId);
+      if (error) problems.push(error);
+    });
 
-    const memberId = memberByRegistration.get(row.id);
-    const holes = row.strokes.flatMap((strokes, i) =>
-      strokes === null || !memberId
-        ? []
-        : [{
-            club_id: scorer.clubId,
-            created_by: scorer.userId,
-            event_registration_id: row.id,
-            hole_number: i + 1,
-            member_id: memberId,
-            par: (parsByRegistration.get(row.id) ?? rules.pars)[i],
-            strokes,
-            updated_by: scorer.userId,
-          }],
-    );
-    if (holes.length) await admin.from("golf_hole_scores").upsert(holes, { onConflict: "event_registration_id,hole_number" });
+    const players = new Map(scorer.data.players.map((player) => [player.registrationId, player]));
+    const holes = board.overall.flatMap((row) => {
+      const player = players.get(row.id);
+      const memberId = player?.memberId;
+      if (!memberId) return [];
+      const pars = player.tee?.pars ?? rules.pars;
+      return row.strokes.flatMap((strokes, index) =>
+        strokes === null
+          ? []
+          : [{
+              club_id: scorer.clubId,
+              created_by: scorer.userId,
+              event_registration_id: row.id,
+              hole_number: index + 1,
+              member_id: memberId,
+              par: pars[index],
+              strokes,
+              updated_by: scorer.userId,
+            }],
+      );
+    });
+    if (holes.length) {
+      const { error } = await admin.from("golf_hole_scores").upsert(holes, { onConflict: "event_registration_id,hole_number" });
+      if (error) problems.push(error);
+    }
   }
 
-  await scorer.supabase
-    .from("competitions")
-    .update({ published_at: new Date().toISOString(), published_by: scorer.userId, published_version: version, status: "published", updated_by: scorer.userId })
-    .eq("id", competition.id);
+  // Announced only when all of it is stored; pressing again does it all over.
+  if (!problems.length) {
+    const { error } = await scorer.supabase
+      .from("competitions")
+      .update({ published_at: publishedAt, published_by: scorer.userId, published_version: version, status: "published", updated_by: scorer.userId })
+      .eq("id", competition.id);
+    if (error) problems.push(error);
+  }
+  if (problems.length) {
+    logDbError("scoring.publish", problems[0]);
+    back(eventId, "publish-failed", "leaderboard");
+  }
   await audit(scorer, "leaderboard.published", "competitions", competition.id, { players: inputs.length, rule_version: competition.rule_version, version });
   back(eventId, "published", "leaderboard");
 }
 
-export async function awardPrizes(formData: FormData) {
-  const eventId = str(formData, "eventId");
-  const topN = Math.min(10, Math.max(1, Number(str(formData, "topN")) || 3));
-  const scorer = await requireScorer(eventId);
-  const { competition, rules } = requireCompetition(scorer, eventId);
-  if (competition.status !== "published") back(eventId, "publish-first", "leaderboard");
-
-  const board = computeLeaderboard(rules, verifiedPlayerInputs(scorer.data));
-  const memberByRegistration = new Map(scorer.data.players.map((player) => [player.registrationId, player.memberId]));
-  const awards: { member_id: string; title: string }[] = [];
-  const add = (registrationId: string, title: string) => {
-    const memberId = memberByRegistration.get(registrationId);
-    if (memberId) awards.push({ member_id: memberId, title });
-  };
-
-  board.overall.filter((row) => row.rank !== null && row.rank <= topN).forEach((row) => add(row.id, `อันดับ ${row.rank} ${competition.name}`));
-  board.flights.forEach((flight) =>
-    flight.players
-      .filter((row) => row.flightRank !== null && row.flightRank <= topN)
-      .forEach((row) => add(row.id, `ไฟลท์ ${flight.name} อันดับ ${row.flightRank} ${competition.name}`)),
-  );
-
-  const admin = createAdminClient();
-  const { data: existing } = await admin.from("member_awards").select("member_id, title").eq("event_id", eventId);
-  const have = new Set((existing ?? []).map((row) => `${row.member_id}|${row.title}`));
-  const fresh = awards.filter((award) => !have.has(`${award.member_id}|${award.title}`));
-  const awardedAt = (scorer.data.event as { event_date: string }).event_date;
-
-  if (fresh.length) {
-    const { error } = await admin.from("member_awards").insert(
-      fresh.map((award) => ({
-        ...award,
-        award_type: "competition",
-        awarded_at: awardedAt,
-        club_id: scorer.clubId,
-        created_by: scorer.userId,
-        event_id: eventId,
-      })),
-    );
-    if (error) back(eventId, "awards-failed", "leaderboard");
-  }
-
-  await audit(scorer, "competition.prizes_awarded", "competitions", competition.id, { count: fresh.length, top_n: topN });
-  back(eventId, "awards-saved", "leaderboard");
-}
-
 // ---------- group scoring and live standings ----------
 
-/** Staff switches: groups keep their own score, and whether the live standings show publicly. */
+/** Staff switches: groups keep their own score, who types it, and whether the live standings show publicly. */
 export async function saveLiveSettings(formData: FormData) {
   const eventId = str(formData, "eventId");
-  const scorer = await requireScorer(eventId);
-  const { competition } = requireCompetition(scorer, eventId);
-  const playerScoring = formData.get("playerScoring") === "on";
-  const boardHidden = formData.get("boardHidden") === "on";
-  const { error } = await scorer.supabase
+  const staff = await requireScoringStaff(eventId);
+  const settings = {
+    live_board_hidden: formData.get("boardHidden") === "on",
+    player_scoring: formData.get("playerScoring") === "on",
+    scorer_mode: parseScorerMode(formData.get("scorerMode")),
+  };
+  const { data, error } = await staff.supabase
     .from("competitions")
-    .update({ live_board_hidden: boardHidden, player_scoring: playerScoring, updated_by: scorer.userId })
-    .eq("id", competition.id);
-  if (error) {
-    if (classifyDbError(error) === "schema-outdated") back(eventId, "live-unavailable", "live");
-    logDbError("scoring.live settings", error);
-    back(eventId, "live-failed", "live");
-  }
-  await audit(scorer, "competition.live_settings", "competitions", competition.id, {
-    live_board_hidden: boardHidden,
-    player_scoring: playerScoring,
-  });
+    .update({ ...settings, updated_by: staff.userId })
+    .eq("event_id", eventId)
+    .select("id")
+    .maybeSingle();
+  if (error) logDbError("scoring.live settings", error);
+  if (error || !data) back(eventId, error ? failureStatus("live-failed", error) : "no-competition", "live");
+  await auditEvent(staff, "competition.live_settings", "competitions", data.id, { after: settings });
   back(eventId, "live-saved", "live");
+}
+
+/** One link (QR) for every group that has none yet. */
+export async function createScoreLinks(formData: FormData) {
+  const eventId = str(formData, "eventId");
+  const staff = await requireScoringStaff(eventId);
+  const { data, error } = await staff.supabase.from("event_pairing_groups").select("id, group_no, event_score_links(enabled)").eq("event_id", eventId).order("group_no");
+  if (error) logDbError("scoring.links groups", error);
+  const missing = ((data ?? []) as unknown as { event_score_links: object | null; group_no: number; id: string }[]).filter((group) => !group.event_score_links);
+  if (missing.length) {
+    const { error: failed } = await staff.supabase.from("event_score_links").upsert(
+      missing.map((group) => ({ club_id: staff.clubId, created_by: staff.userId, event_id: eventId, pairing_group_id: group.id })),
+      { ignoreDuplicates: true, onConflict: "pairing_group_id" },
+    );
+    if (failed) {
+      logDbError("scoring.links create", failed);
+      back(eventId, failureStatus("link-failed", failed), "groups");
+    }
+    await auditEvent(staff, "score_link.created", "event_score_links", null, { after: { groups: missing.map((group) => group.group_no) } });
+  }
+  back(eventId, error ? failureStatus("link-failed", error) : "links-created", "groups");
+}
+
+const linkChanges = {
+  /** A new address for the group; the old QR stops at once. */
+  new: () => ({ action: "score_link.renewed", status: "link-changed", values: { enabled: true, sign_failures: 0, sign_locked_until: null, token: crypto.randomUUID() } }),
+  off: () => ({ action: "score_link.switched_off", status: "link-off-saved", values: { enabled: false } }),
+  on: () => ({ action: "score_link.switched_on", status: "link-on-saved", values: { enabled: true } }),
+};
+
+export async function changeScoreLink(formData: FormData) {
+  const eventId = str(formData, "eventId");
+  const groupId = str(formData, "groupId");
+  const staff = await requireScoringStaff(eventId);
+  const change = linkChanges[str(formData, "change") as keyof typeof linkChanges]?.();
+  if (!change) back(eventId, "link-failed", "groups");
+  const { data, error } = await staff.supabase
+    .from("event_score_links")
+    .update(change.values)
+    .eq("event_id", eventId)
+    .eq("pairing_group_id", groupId)
+    .select("event_pairing_groups(group_no)")
+    .maybeSingle();
+  if (error) logDbError("scoring.link change", error);
+  if (error || !data) back(eventId, failureStatus("link-failed", error), "groups");
+  const groupNo = (data as unknown as { event_pairing_groups: { group_no: number } }).event_pairing_groups.group_no;
+  // Never the address itself: whoever reads the log must not be able to open the group's page.
+  await auditEvent(staff, change.action, "event_score_links", groupId, { metadata: { group_no: groupNo } });
+  back(eventId, change.status, `group-${groupNo}`);
+}
+
+/** Who keeps score for one group (null = nobody in particular). Called by the picker, so it answers. */
+export async function setGroupScorer(eventId: string, groupId: string, registrationId: string | null) {
+  const staff = await requireScoringStaff(eventId);
+  const { data, error } = await staff.supabase.rpc("set_group_scorer", { p_group: groupId, p_registration: registrationId });
+  if (error) logDbError("scoring.scorer", error);
+  refresh();
+  return !error && data === "saved";
+}
+
+/** The group's finished cards at once: paper cards that were signed, or players without a phone number. */
+export async function confirmGroupCards(formData: FormData) {
+  const eventId = str(formData, "eventId");
+  const groupId = str(formData, "groupId");
+  const staff = await requireScoringStaff(eventId);
+  const { data, error } = await staff.supabase.rpc("confirm_group_cards", { p_group: groupId });
+  if (error) {
+    logDbError("scoring.group cards", error);
+    back(eventId, failureStatus("confirm-failed", error), "groups");
+  }
+  if (!data) back(eventId, "group-confirm-pending", "groups");
+  await auditEvent(staff, "score.group_confirmed", "event_pairing_groups", groupId, { after: { cards: Number(data) } });
+  back(eventId, "group-confirm-saved", "groups");
 }

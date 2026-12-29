@@ -1,5 +1,8 @@
 "use server";
 
+import { cookies } from "next/headers";
+
+import { ENTRY_COOKIE } from "@/lib/members/entry-cookie";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { readApplicantName } from "@/lib/membership/applicant-name";
 import { type MemberType, generalType } from "@/lib/membership/member-type";
@@ -82,8 +85,6 @@ export async function savePersonalProfile(formData: FormData) {
   const applicantType = (asInstructor ? !typedCode : getString(formData, "applicantType") === "external") ? "external" : "staff";
   const employeeCode = applicantType === "staff" ? typedCode : "";
   const sponsorCode = getString(formData, "sponsorCode").replace(/\s+/g, "").toUpperCase();
-  const department = getString(formData, "department");
-  const affiliation = getString(formData, "affiliation");
   const organization = getString(formData, "organization");
   const handicap = getNumberOrNull(formData, "handicap");
   const skillLevel = getString(formData, "skillLevel");
@@ -112,7 +113,7 @@ export async function savePersonalProfile(formData: FormData) {
   if (!isValidHandicap(handicap) || (getString(formData, "handicap") && handicap === null)) {
     redirect("/profile?status=handicap-invalid");
   }
-  if (anyCorruptedText([fullName, nickname, lineId, department, affiliation, organization])) {
+  if (anyCorruptedText([fullName, nickname, lineId, organization, ...["titlePrefix", "associationCode", "department"].map((name) => getString(formData, name))])) {
     redirect("/profile?status=text-corrupted");
   }
 
@@ -255,6 +256,9 @@ export async function savePersonalProfile(formData: FormData) {
     applicantType === "staff"
       ? Boolean(existingMember?.employee_code) && normalizeEmployeeCode(existingMember?.employee_code) === employeeCode
       : !existingMember?.employee_code;
+  // The form shows these only when they have something in them. Not shown: what the club has stays,
+  // unless the code now names somebody else.
+  const optional = (name: string) => (formData.has(name) ? getString(formData, name) || null : sameIdentity ? undefined : null);
   let nextStatus: string;
   if (previousStatus && STICKY_STATUSES.includes(previousStatus)) {
     nextStatus = previousStatus;
@@ -290,14 +294,14 @@ export async function savePersonalProfile(formData: FormData) {
 
   const memberPayload: Record<string, unknown> = {
       avatar_url: avatarUrl || undefined,
-      association_member_code: liveDirectory?.association_member_code ?? null,
+      association_member_code: verifiedDirectory?.association_member_code ?? optional("associationCode"),
       association_member_type: liveDirectory?.member_type ?? null,
       association_membership_status: liveDirectory?.membership_status ?? null,
       bureau: verifiedDirectory?.bureau ?? null,
       club_id: club.id,
       email: user.email,
-      affiliation: verifiedDirectory?.affiliation ?? affiliation,
-      department: verifiedDirectory?.department ?? department,
+      affiliation: verifiedDirectory?.affiliation ?? optional("affiliation"),
+      department: verifiedDirectory?.department ?? optional("department"),
       division: verifiedDirectory?.division ?? null,
       employee_code: employeeCode || null,
       employee_directory_id: applicantType === "staff" ? (liveDirectory?.id ?? null) : null,
@@ -326,7 +330,7 @@ export async function savePersonalProfile(formData: FormData) {
       section: verifiedDirectory?.section ?? null,
       skill_level: skillLevel || null,
       status: nextStatus,
-      title_prefix: verifiedDirectory?.title_prefix ?? null,
+      title_prefix: verifiedDirectory?.title_prefix ?? optional("titlePrefix"),
       updated_by: user.id,
       user_id: user.id,
       work_line: verifiedDirectory?.work_line ?? null,
@@ -402,5 +406,7 @@ export async function savePersonalProfile(formData: FormData) {
     if (coachError) logDbError("profile.coach_request", coachError);
   }
 
+  // The competition entry they started from has done its work.
+  (await cookies()).delete(ENTRY_COOKIE);
   redirect(nextStatus === "pending_verification" ? "/member?status=pending-review" : "/member?status=profile-saved");
 }

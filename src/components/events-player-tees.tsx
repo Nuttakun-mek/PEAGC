@@ -42,11 +42,14 @@ function courseHcp(index: number | null, tee: EventTee | undefined) {
  * prefix นาง / นางสาว) on another tee, and one tee select per player.
  */
 export function EventsPlayerTees({
+  canEdit,
   data,
   eventId,
   open,
   players,
 }: {
+  /** may change the event itself, where the course is chosen; others choose it with the competition's rules */
+  canEdit: boolean;
   data: EventTees;
   eventId: string;
   open: boolean;
@@ -62,7 +65,7 @@ export function EventsPlayerTees({
 
   if (!data.available) {
     return (
-      <section className="mt-8 scroll-mt-20 rounded-xl border border-line bg-white p-5 shadow-card" id="tees">
+      <section className="mt-6 scroll-mt-20 rounded-xl border border-line bg-white p-5 shadow-card" id="tees">
         {heading}
         <StatusBanner className="mt-3" tone="warning">
           ตั้งทีรายคน (เช่น ผู้หญิงใช้ทีแดง) ใช้ได้หลังอัปเดตฐานข้อมูล ตอนนี้ทุกคนใช้ทีของกิจกรรม
@@ -77,12 +80,12 @@ export function EventsPlayerTees({
 
   if (!data.courseId || !defaultTee) {
     return (
-      <section className="mt-8 scroll-mt-20 rounded-xl border border-line bg-white p-5 shadow-card" id="tees">
+      <section className="mt-6 scroll-mt-20 rounded-xl border border-line bg-white p-5 shadow-card" id="tees">
         {heading}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-canvas px-4 py-3">
-          <p className="text-sm text-ink-muted">ยังไม่ได้เลือกสนามและทีของกิจกรรม เลือกในกติกาการแข่งขันก่อน แล้วจึงตั้งทีรายคนได้</p>
-          <Link className={buttonClass("secondary", "sm")} href={`/admin/events/${eventId}/scoring#setup`}>
-            ไปที่กติกาการแข่งขัน
+          <p className="text-sm text-ink-muted">ยังไม่ได้เลือกสนามและทีของกิจกรรม เลือกก่อน แล้วจึงตั้งทีรายคนได้</p>
+          <Link className={buttonClass("secondary", "sm")} href={canEdit ? `/admin/events?edit=${eventId}#setup-course` : `/admin/events/${eventId}/scoring#setup`}>
+            เลือกสนามและที
           </Link>
         </div>
       </section>
@@ -100,7 +103,7 @@ export function EventsPlayerTees({
   const suggested = others.find((tee) => tee.color === "red") ?? others[0];
 
   return (
-    <section className="mt-8 scroll-mt-20 rounded-xl border border-line bg-white shadow-card" id="tees">
+    <section className="mt-6 scroll-mt-20 rounded-xl border border-line bg-white shadow-card" id="tees">
       <div className="border-b border-line p-5">
         {heading}
         <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-sm text-ink-muted">
@@ -147,7 +150,7 @@ export function EventsPlayerTees({
                 ตั้งให้ <span className="tabular-nums">{women}</span> คน
               </ConfirmSubmitButton>
               <p className={`${fieldHint} sm:col-span-2`}>
-                ดูจากคำนำหน้าในทะเบียนสมาคม
+                ดูจากคำนำหน้าในทะเบียนสมาคม หรือที่กรอกในใบสมัคร
                 {unknown ? <> · ไม่มีคำนำหน้าหรือเป็นยศ/ตำแหน่ง <span className="tabular-nums">{unknown}</span> คน ตั้งเองในรายชื่อด้านล่าง</> : null}
               </p>
             </form>

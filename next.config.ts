@@ -8,11 +8,11 @@ const nextConfig: NextConfig = {
   // That E2E build uses its own tsconfig (so tsconfig.json is never rewritten) and skips the type
   // check, which `npm run typecheck` and the normal build already do.
   ...(process.env.PEAGC_DIST_DIR ? { typescript: { ignoreBuildErrors: true, tsconfigPath: "tsconfig.e2e.json" } } : {}),
-  // The per-event share image reads the Sarabun fonts and the crest from disk at request time;
-  // make sure Vercel bundles them with that function.
-  outputFileTracingIncludes: {
-    "/events/**": ["./src/app/fonts/Sarabun-Regular.ttf", "./src/app/fonts/Sarabun-SemiBold.ttf", "./public/brand/peagc-crest-256.png"],
-  },
+  // The share images of an event and of its sign-up link read the Sarabun fonts and the crest from
+  // disk at request time; make sure Vercel bundles them with those functions.
+  outputFileTracingIncludes: Object.fromEntries(
+    ["/apply/**", "/events/**"].map((route) => [route, ["./src/app/fonts/Sarabun-Regular.ttf", "./src/app/fonts/Sarabun-SemiBold.ttf", "./public/brand/peagc-crest-256.png"]]),
+  ),
   // Browser hardening on every response. No full script CSP yet (inline Next scripts would need
   // nonces); form-action is left open because OAuth sign-in redirects a form post to the provider.
   async headers() {

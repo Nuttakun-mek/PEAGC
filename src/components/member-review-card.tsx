@@ -92,6 +92,8 @@ export function MemberReviewCard({
   member: {
     /** what staff told the applicant when they sent the application back */
     applicant_message?: string | null;
+    /** typed by the applicant on the profile form or the competition entry it started from */
+    association_member_code?: string | null;
     coach_request_status?: string | null;
     department: string | null;
     employee_code: string | null;
@@ -154,6 +156,7 @@ export function MemberReviewCard({
               { label: "ชื่อ", value: member.full_name },
               { label: "รหัสพนักงาน", value: member.employee_code },
               { label: "เบอร์โทร", value: formatPhone(member.phone) },
+              ...(member.association_member_code ? [{ label: "เลข สฟภ.", value: member.association_member_code }] : []),
               { label: "หน่วยงาน", value: member.department || member.organization },
             ]}
             title="ข้อมูลที่กรอกตอนสมัคร"

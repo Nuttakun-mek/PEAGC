@@ -3,18 +3,21 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { recordAudit } from "@/lib/audit";
-import { receiveUpload } from "@/lib/files/direct-receive";
+import { type ReceivedUpload, receiveUpload } from "@/lib/files/direct-receive";
 import type { UploadSource } from "@/lib/files/direct-upload";
 import { discardStoredFile } from "@/lib/files/store";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { classifyDbError, logDbError } from "@/lib/supabase/errors";
+import { classifyDbError } from "@/lib/supabase/errors";
 
-import { checkFileDuplicates, duplicateWarningText, isTransactionRefTaken } from "./duplicates";
+import { type DecidableEntry, decisionEntryColumns } from "./decision";
+import { type DuplicateCandidate, type DuplicateCheck, checkFileDuplicates, duplicateWarningText, transactionRefHolder } from "./duplicates";
 import { paymentItemTitle } from "./labels";
+import { logPaymentError } from "./log";
 import { notifyPaymentDecision } from "./notify";
 import { type PaymentSettings, loadPaymentSettings } from "./settings";
+import { type SlipQrRead, readSlipQr } from "./slip-qr-reader";
 import { checkSlipWithSlipOk, getSlipOkConfig, slipOkRejectionReason } from "./slipok";
-import type { PaymentVerification } from "./verification";
+import { type PaymentVerification, type SlipQrCheck, readVerification } from "./verification";
 import { evaluateSlip } from "./verify";
 
 export const PAYMENT_PROOF_BUCKET = "payment-proofs";
@@ -24,30 +27,40 @@ export const paymentProofCategories = [PAYMENT_PROOF_CATEGORY, "event_payment_pr
 
 export type SlipPurpose = "event" | "lesson_package" | "membership_fee" | "other";
 
-export type StorePaymentSlipInput = {
+/** What the slip pays for and who pays; everything about a payment except the slip itself. */
+export type SlipPaymentInput = {
   amount: number;
   clubId: string;
   description?: string | null;
   eventRegistrationId?: string | null;
   /** Re-upload for this payment row (e.g. after a rejection) instead of inserting a new one. */
   existingPaymentId?: string | null;
-  /** The slip sent in the form, or a direct upload ticket (`readUploadSource`) for big files. */
-  file: UploadSource;
-  memberId: string;
+  /** Null for an entrant who is not a member (or not linked to one yet). */
+  memberId: string | null;
   /** The slip may not be older than this (when the registration/order was created). */
   notBefore?: string | null;
+  /** Name on the account that paid, typed next to the slip. Leave out on forms that do not ask for it. */
+  payerName?: string | null;
   purpose: SlipPurpose;
   referenceId?: string | null;
-  /** Transfer time typed by the member; the time read from the slip QR wins when available. */
+  /** Transfer time typed by the payer; the time an automatic check returns wins when available. */
   transferredAt?: string | null;
-  userId: string;
+  /** Null when nobody is signed in. */
+  userId: string | null;
+};
+
+export type StorePaymentSlipInput = SlipPaymentInput & {
+  /** The slip sent in the form, or a direct upload ticket (`readUploadSource`) for big files. */
+  file: UploadSource;
 };
 
 export type StorePaymentSlipError = "invalid-file" | "too-large" | "duplicate-slip" | "upload-failed" | "db-failed";
 
+export type StorePaymentSlipFailure = { error: StorePaymentSlipError; message: string; ok: false };
+
 export type StorePaymentSlipResult =
   | { ok: true; paymentId: string; status: "review" | "approved"; warnings: string[] }
-  | { error: StorePaymentSlipError; message: string; ok: false };
+  | StorePaymentSlipFailure;
 
 const errorMessages: Record<StorePaymentSlipError, string> = {
   "db-failed": "บันทึกสลิปไม่สำเร็จ ลองอีกครั้ง",
@@ -57,9 +70,80 @@ const errorMessages: Record<StorePaymentSlipError, string> = {
   "upload-failed": "อัปโหลดไม่สำเร็จ ลองอีกครั้ง",
 };
 
-function fail(error: StorePaymentSlipError, message = errorMessages[error]): StorePaymentSlipResult {
+function fail(error: StorePaymentSlipError, message = errorMessages[error]): StorePaymentSlipFailure {
   return { error, message, ok: false };
 }
+
+// ---------- 1. look at the slip (writes nothing) ----------
+
+/** A slip that may be stored: the file, the QR found on it, and other payments with the same file. */
+export type CheckedSlip = { duplicates: DuplicateCheck; qr: SlipQrCheck; upload: ReceivedUpload };
+
+export type CheckPaymentSlipResult =
+  | { ok: true; slip: CheckedSlip }
+  /** `usedBy`: the payment that already has this slip, when that is the reason. */
+  | (StorePaymentSlipFailure & { usedBy?: string });
+
+function toQrCheck(read: SlipQrRead): SlipQrCheck {
+  const checkedAt = new Date().toISOString();
+  if (read.kind === "slip") {
+    return { bank_code: read.bankCode, bank_name: read.bankName, checked_at: checkedAt, payload: read.payload, reference: read.reference, state: "read" };
+  }
+  return { checked_at: checkedAt, state: read.kind === "skipped" ? read.reason : read.kind };
+}
+
+/** The payment that already uses this bank reference, or null. */
+async function findReferenceHolder(admin: SupabaseClient, clubId: string, reference: string, currentPaymentId?: string | null) {
+  const { data, error } = await admin.from("payment_records").select("id, status").eq("club_id", clubId).eq("slip_transaction_ref", reference).limit(20);
+  if (error) logPaymentError("same reference", error);
+  return transactionRefHolder((data ?? []) as DuplicateCandidate[], currentPaymentId);
+}
+
+/**
+ * Checks a slip without storing anything: the real file type and size, the QR on it, and whether
+ * the same file or the same bank transaction already paid for something else. A form that has more
+ * to save (an entry) calls this first, so a slip that cannot be used stops it before anything is
+ * written. Not being able to read the QR is never an error.
+ * On failure a file already uploaded straight to storage is deleted; after success the caller
+ * passes the slip to `saveCheckedSlip` or calls `slip.upload.discard()`.
+ */
+export async function checkPaymentSlip(
+  admin: SupabaseClient,
+  { clubId, currentPaymentId, file: source, userId }: { clubId: string; currentPaymentId?: string | null; file: UploadSource; userId: string | null },
+): Promise<CheckPaymentSlipResult> {
+  const upload = await receiveUpload(admin, source, { target: "slip", userId });
+  if (!upload.ok) {
+    const error = upload.problem === "too-large" ? "too-large" : upload.problem === "upload-missing" ? "upload-failed" : "invalid-file";
+    return fail(error, upload.message);
+  }
+
+  // Layer 1: the same file (sha256) on another payment of this club.
+  const { data: sameFile, error: sameFileError } = await admin
+    .from("payment_records")
+    .select("id, status, created_at")
+    .eq("club_id", clubId)
+    .eq("slip_sha256", upload.file.sha256)
+    .limit(20);
+  if (sameFileError) logPaymentError("same file", sameFileError);
+  const duplicates = checkFileDuplicates((sameFile ?? []) as DuplicateCandidate[], currentPaymentId);
+  if (duplicates.blocked) {
+    await upload.discard();
+    const usedBy = duplicates.warnings.find((warning) => warning.status === "approved")?.payment_id;
+    return { ...fail("duplicate-slip", "สลิปนี้ใช้ชำระรายการอื่นที่อนุมัติแล้ว ใช้สลิปของการโอนครั้งนี้"), usedBy };
+  }
+
+  // Layer 2: the same bank transaction, even in another picture of the same slip.
+  const qr = toQrCheck(await readSlipQr(upload.file));
+  const holder = qr.reference ? await findReferenceHolder(admin, clubId, qr.reference, currentPaymentId) : null;
+  if (holder) {
+    await upload.discard();
+    return { ...fail("duplicate-slip"), usedBy: holder.id };
+  }
+
+  return { ok: true, slip: { duplicates, qr, upload } };
+}
+
+// ---------- 2. store it ----------
 
 type ExistingPayment = { id: string; slip_file_id: string | null; status: string; verification: unknown };
 
@@ -69,7 +153,7 @@ async function runAutomaticCheck({
   settings,
 }: {
   file: { bytes: Uint8Array; ext: string; kind: string; mime: string };
-  input: StorePaymentSlipInput;
+  input: SlipPaymentInput;
   settings: PaymentSettings | null;
 }): Promise<PaymentVerification["auto"]> {
   const config = getSlipOkConfig();
@@ -110,37 +194,29 @@ async function runAutomaticCheck({
   };
 }
 
-async function eventName(admin: SupabaseClient, registrationId: string | null | undefined) {
+/** The entry a slip is for: the event's name for the notice, and whether it was made on the entry form. */
+async function loadEntry(admin: SupabaseClient, registrationId: string | null | undefined) {
   if (!registrationId) return null;
-  const { data } = await admin.from("event_registrations").select("events(name)").eq("id", registrationId).maybeSingle();
-  const related = (data as { events?: { name?: string } | Array<{ name?: string }> | null } | null)?.events;
-  return (Array.isArray(related) ? related[0]?.name : related?.name) ?? null;
+  const { data } = await admin.from("event_registrations").select(decisionEntryColumns).eq("id", registrationId).maybeSingle();
+  return data as unknown as DecidableEntry | null;
 }
 
 /**
- * Stores a member's transfer slip for any payment purpose:
- *  1. checks the real file type (magic bytes) and size, hashes it (sha256); a file the browser
- *     uploaded straight to storage (direct upload) is downloaded and checked the same way;
- *  2. refuses a file already used for an approved payment, warns about other re-use;
- *  3. uploads it to the private `payment-proofs` bucket at `{purpose}/{yyyy}/{mm}/{uuid}.{ext}`
+ * Stores a slip that `checkPaymentSlip` let through:
+ *  1. uploads it to the private `payment-proofs` bucket at `{purpose}/{yyyy}/{mm}/{uuid}.{ext}`
  *     and records it in `files`;
- *  4. runs the automatic slip check when SlipOK is configured (never blocks on errors);
- *  5. inserts or updates the `payment_records` row with status 'review', and when every check
+ *  2. runs the automatic slip check when SlipOK is configured (never blocks on errors);
+ *  3. inserts or updates the `payment_records` row with status 'review', and when every check
  *     passes approves it in a second update (so "after update of status" triggers fire),
  *     writes audit_logs and notifies the member.
- * Callers check first that this member may pay for this item; the service-role client is used.
+ * The bank reference on the row (from the automatic check, else from the slip's QR) is unique per
+ * club, so of two people sending the same transfer at the same moment only one gets through.
  */
-export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<StorePaymentSlipResult> {
-  const admin = createAdminClient();
-  const received = await receiveUpload(admin, input.file, { target: "slip", userId: input.userId });
-  if (!received.ok) {
-    const error = received.problem === "too-large" ? "too-large" : received.problem === "upload-missing" ? "upload-failed" : "invalid-file";
-    return fail(error, received.message);
-  }
-  const file = received.file;
+export async function saveCheckedSlip(admin: SupabaseClient, { duplicates, qr, upload }: CheckedSlip, input: SlipPaymentInput): Promise<StorePaymentSlipResult> {
+  const file = upload.file;
   // A direct upload that is not used below is deleted, so no object is left without a `files` row.
   const refuse = async (error: StorePaymentSlipError, message?: string) => {
-    await received.discard();
+    await upload.discard();
     return fail(error, message);
   };
 
@@ -169,20 +245,7 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
     }
   }
 
-  // Layer 1: the same file (sha256) on another payment of this club.
-  const { data: sameFile, error: sameFileError } = await admin
-    .from("payment_records")
-    .select("id, status, created_at")
-    .eq("club_id", input.clubId)
-    .eq("slip_sha256", file.sha256)
-    .limit(20);
-  if (sameFileError) logDbError("payment_records.same_sha256", sameFileError);
-  const duplicates = checkFileDuplicates((sameFile ?? []) as Array<{ id: string; status: string }>, existing?.id);
-  if (duplicates.blocked) {
-    return refuse("duplicate-slip", "สลิปนี้ใช้ชำระรายการอื่นที่อนุมัติแล้ว ใช้สลิปของการโอนครั้งนี้");
-  }
-
-  const storedResult = await received.store({
+  const storedResult = await upload.store({
     category: PAYMENT_PROOF_CATEGORY,
     clubId: input.clubId,
     pathCategory: input.purpose,
@@ -201,21 +264,14 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
     auto = { checked_at: new Date().toISOString(), provider: "slipok", reasons: [], state: "unavailable" };
   }
 
-  // Layer 2: the bank transaction reference read from the slip QR.
-  if (auto?.trans_ref) {
-    const { data: sameRef } = await admin
-      .from("payment_records")
-      .select("id, status")
-      .eq("club_id", input.clubId)
-      .eq("slip_transaction_ref", auto.trans_ref);
-    if (isTransactionRefTaken((sameRef ?? []) as Array<{ id: string; status: string }>, existing?.id)) {
-      await discardStoredFile(admin, PAYMENT_PROOF_BUCKET, stored);
-      return fail("duplicate-slip");
-    }
+  // The reference the automatic check returned, when it is not the one already looked up.
+  if (auto?.trans_ref && auto.trans_ref !== qr.reference && (await findReferenceHolder(admin, input.clubId, auto.trans_ref, existing?.id))) {
+    await discardStoredFile(admin, PAYMENT_PROOF_BUCKET, stored);
+    return fail("duplicate-slip");
   }
 
   const now = new Date().toISOString();
-  const previous = (existing?.verification ?? {}) as PaymentVerification;
+  const previous = readVerification(existing?.verification);
   const verification: PaymentVerification = {
     auto,
     duplicates: duplicates.warnings,
@@ -223,8 +279,9 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
     file: { height: file.dimensions?.height ?? null, mime: file.mime, sha256: file.sha256, size: file.size, width: file.dimensions?.width ?? null },
     history: [
       ...(previous.history ?? []),
-      ...(existing?.slip_file_id ? [{ file_id: existing.slip_file_id, replaced_at: now }] : []),
+      ...(existing?.slip_file_id ? [{ file_id: existing.slip_file_id, reason: previous.rejection?.reason, replaced_at: now }] : []),
     ],
+    qr,
     version: 1,
   };
 
@@ -244,23 +301,26 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
     purpose: input.purpose,
     reference_id: input.referenceId ?? null,
     slip_sha256: file.sha256,
-    slip_transaction_ref: auto?.trans_ref ?? null,
+    slip_transaction_ref: auto?.trans_ref ?? qr.reference ?? null,
     verification,
+    // Only forms that ask for it: member payments keep working on a database without the column.
+    ...(input.payerName === undefined ? {} : { payer_name: input.payerName }),
   };
 
+  // The status condition: somebody may have approved this very payment since it was read above.
   const write = (values: Record<string, unknown>) =>
     existing
-      ? admin.from("payment_records").update(values).eq("id", existing.id).eq("club_id", input.clubId).select("id").single()
+      ? admin.from("payment_records").update(values).eq("id", existing.id).eq("club_id", input.clubId).in("status", ["pending", "review", "rejected"]).select("id").single()
       : admin.from("payment_records").insert({ ...values, created_by: input.userId }).select("id").single();
 
   let saved = await write(payload);
   // Databases without the phase 2 columns still take an event slip the old way.
   if (saved.error && classifyDbError(saved.error) === "schema-outdated" && input.purpose === "event") {
-    logDbError("payment_records.slip (legacy retry)", saved.error);
+    logPaymentError("slip (legacy retry)", saved.error);
     saved = await write(legacyPayload);
   }
   if (saved.error || !saved.data) {
-    logDbError("payment_records.slip", saved.error);
+    logPaymentError("slip", saved.error);
     await discardStoredFile(admin, PAYMENT_PROOF_BUCKET, stored);
     return fail(classifyDbError(saved.error) === "duplicate" ? "duplicate-slip" : "db-failed");
   }
@@ -281,7 +341,7 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
     .select("id")
     .maybeSingle();
   if (approved.error || !approved.data) {
-    logDbError("payment_records.auto_approve", approved.error);
+    logPaymentError("auto approve", approved.error);
     return { ok: true, paymentId, status: "review", warnings };
   }
 
@@ -296,15 +356,13 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
     metadata: { amount: input.amount, purpose: input.purpose, source: "slipok", uploaded_by: input.userId },
   });
   // receipt_no is assigned by a trigger (payments migration); older databases have none.
-  const { data: receipt } = await admin.from("payment_records").select("receipt_no").eq("id", paymentId).maybeSingle();
+  const [{ data: receipt }, entry] = await Promise.all([admin.from("payment_records").select("receipt_no").eq("id", paymentId).maybeSingle(), loadEntry(admin, input.eventRegistrationId)]);
   await notifyPaymentDecision(admin, {
     actorUserId: null,
     amount: input.amount,
     clubId: input.clubId,
-    itemTitle: paymentItemTitle(input.purpose, {
-      description: input.description,
-      eventName: input.purpose === "event" ? await eventName(admin, input.eventRegistrationId) : null,
-    }),
+    formEntryId: entry?.event_entries ? entry.id : null,
+    itemTitle: paymentItemTitle(input.purpose, { description: input.description, eventName: entry?.events?.name }),
     memberId: input.memberId,
     paymentId,
     purpose: input.purpose,
@@ -313,4 +371,16 @@ export async function storePaymentSlip(input: StorePaymentSlipInput): Promise<St
   });
 
   return { ok: true, paymentId, status: "approved", warnings };
+}
+
+/**
+ * A member's transfer slip for any payment purpose: checks it (`checkPaymentSlip`) and stores it
+ * (`saveCheckedSlip`) in one go. A file already used for an approved payment, or a bank
+ * transaction already used at all, is refused; other re-use of the same file is only a warning.
+ * Callers check first that this person may pay for this item; the service-role client is used.
+ */
+export async function storePaymentSlip({ file, ...input }: StorePaymentSlipInput): Promise<StorePaymentSlipResult> {
+  const admin = createAdminClient();
+  const checked = await checkPaymentSlip(admin, { clubId: input.clubId, currentPaymentId: input.existingPaymentId, file, userId: input.userId });
+  return checked.ok ? saveCheckedSlip(admin, checked.slip, input) : fail(checked.error, checked.message);
 }

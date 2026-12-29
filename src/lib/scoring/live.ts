@@ -16,6 +16,7 @@ import {
   HOLES,
   type PlayerInput,
   flightFor,
+  flightOrder,
   playingHandicapFor,
   rulesForTee,
   scorePlayer,
@@ -134,7 +135,7 @@ export function computeLiveBoard(rules: CompetitionRules, players: LiveInput[]):
   const base = players.map((player) => {
     const standing = liveStanding(rules, player);
     return {
-      flight: flightFor(rules, player.handicapIndex),
+      flight: flightFor(rules, player.handicapIndex, player.division),
       handicapIndex: player.handicapIndex,
       id: player.id,
       name: player.name,
@@ -148,16 +149,13 @@ export function computeLiveBoard(rules: CompetitionRules, players: LiveInput[]):
 
   const overall = rankRows(metric, base);
   const flightRanks = new Map<string, number>();
-  const flightNames = [...rules.flights.map((flight) => flight.name), "ไม่มีแต้มต่อ", "นอกไฟลท์"];
-  const flights = rules.flights.length
-    ? flightNames
-        .map((name) => {
-          const ranked = rankRows(metric, base.filter((row) => row.flight === name));
-          ranked.ranks.forEach((rank, id) => flightRanks.set(id, rank));
-          return { name, order: ranked.order };
-        })
-        .filter((flight) => flight.order.length)
-    : [];
+  const flights = flightOrder(rules)
+    .map((name) => {
+      const ranked = rankRows(metric, base.filter((row) => row.flight === name));
+      ranked.ranks.forEach((rank, id) => flightRanks.set(id, rank));
+      return { name, order: ranked.order };
+    })
+    .filter((flight) => flight.order.length);
 
   const finish = (row: (typeof base)[number]): LiveRow => ({
     ...row,

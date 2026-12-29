@@ -1,6 +1,5 @@
 import Link from "next/link";
-import type { LucideIcon } from "lucide-react";
-import { ArrowLeft, Check, ListTodo, LogOut, MapPin, ShieldAlert, UserPlus, UsersRound } from "lucide-react";
+import { ArrowLeft, Check, ListTodo, LogOut, MapPin, ShieldAlert } from "lucide-react";
 
 import { signOut } from "@/app/actions/auth";
 import { staffHomeFor } from "@/lib/auth/roles";
@@ -9,14 +8,18 @@ import { AuthCard } from "@/components/auth-card";
 import { CLUB_NAME, ClubCrest } from "@/components/brand";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { EventsMemberHandicap } from "@/components/events-member-handicap";
-import { EventsRegistrationExtras } from "@/components/events-member-registration-extras";
 import { EventsMemberScoreCards } from "@/components/events-member-score-cards";
+import { EmptyNote, EventTodos, MemberEventsSection, Meta, NO_VENUE, NextEvent, type OpenEvent, type SeatCount, TodoItem } from "@/components/member-events-section";
 import { MemberLiveScoringPrompt } from "@/components/member-live-scoring-prompt";
 import { MemberMeritLink } from "@/components/member-merit-link";
 import { MemberProjectLessons } from "@/components/member-project-lessons";
+import { SignupHistory } from "@/components/member-signup-history";
 import type { MemberHomeData } from "@/lib/members/member-home";
+import { type MyEvent, loadMyEvents, myEventLink, needsAction, noticeLink, rankLabel } from "@/lib/members/my-events";
+import { signupHistory } from "@/lib/members/signup-history";
 import { withBoards } from "@/lib/hh69/class-board";
 import { loadLearnerExtras, sampleLearnerExtras } from "@/lib/hh69/learner-load";
+import { courseSummary } from "@/lib/hh69/learner-summary";
 import { loadMyProjects, sampleMyProjects } from "@/lib/hh69/my-projects";
 import { myProjects as myProjectsOf } from "@/lib/hh69/project-flow";
 import type { ClassBoard } from "@/lib/hh69/self-service";
@@ -25,27 +28,14 @@ import { MembershipMemberCard } from "@/components/membership-member-card";
 import { MemberSection, memberCard } from "@/components/member-section";
 import { EnvBadge } from "@/components/env-badge";
 import { MemberTabBar } from "@/components/member-tab-bar";
-import { PaymentSlipInput } from "@/components/payment-slip-input";
 import { MemberPaymentHistory } from "@/components/payments-member-history";
 import { PointsMemberSection } from "@/components/points-member-section";
-import { PromptPayPaymentCard } from "@/components/promptpay-payment-card";
 import { PushToggle } from "@/components/push-toggle";
 import { StatusBanner, toneForStatus } from "@/components/status-banner";
-import { SubmitButton } from "@/components/submit-button";
-import { DateTimeField } from "@/components/ui/date-fields";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { type ControlSize, buttonClass } from "@/components/ui/styles";
-import {
-  UNSET,
-  formatBaht,
-  formatFee,
-  formatThaiDate,
-  formatThaiDateLong,
-  formatThaiDateShort,
-  formatThaiDateTime,
-  formatThaiTime,
-  orUnset,
-} from "@/lib/display";
+import { buttonClass } from "@/components/ui/styles";
+import { UNSET, formatThaiDate, formatThaiDateLong, formatThaiDateShort, formatThaiDateTime, formatThaiTime } from "@/lib/display";
+import { usesEntryForm } from "@/lib/entries/labels";
 import { appIcons } from "@/lib/icons";
 import {
   type LessonBookingSettings,
@@ -56,21 +46,15 @@ import {
   needsAnnouncementAck,
 } from "@/lib/lessons/booking";
 import type { AccessContext } from "@/lib/auth/access";
-import { type ModuleState, defaultModuleState } from "@/lib/modules";
+import type { ModuleState } from "@/lib/modules";
 import { getClubModules } from "@/lib/modules-server";
 import { sampleMemberNotifications } from "@/lib/notifications/samples";
 import { loadPaymentSettings } from "@/lib/payments/settings";
 import { pushPublicKey } from "@/lib/push/config";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { logDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
 
-import {
-  markNotificationsRead,
-  cancelEventRegistration,
-  cancelLessonBooking,
-  registerForEvent,
-  uploadEventPaymentProof,
-} from "@/app/member/actions";
+import { cancelLessonBooking, markNotificationsRead } from "@/app/member/actions";
 
 /** An instructor or a staff member on their own member page: the way back to where they work. */
 function WorkLink({ href }: { href: string | null }) {
@@ -108,25 +92,13 @@ const AwardIcon = appIcons.awards;
 const CalendarIcon = appIcons.calendar;
 const CoachIcon = appIcons.coach;
 const EditIcon = appIcons.edit;
-const EventsIcon = appIcons.events;
+const EnrollIcon = appIcons.enroll;
 const LessonsIcon = appIcons.lessons;
 const NewsIcon = appIcons.news;
 const NotificationsIcon = appIcons.notifications;
-const PaymentsIcon = appIcons.payments;
 const RescheduleIcon = appIcons.reschedule;
 const ScoresIcon = appIcons.scores;
-const UploadIcon = appIcons.upload;
 const WaitlistIcon = appIcons.waitlist;
-
-/** Where a notice points (metadata.link, a path inside the app), or null. */
-function notificationLink(item: object) {
-  const metadata = "metadata" in item ? item.metadata : null;
-  const link = metadata && typeof metadata === "object" && "link" in metadata ? metadata.link : null;
-  return typeof link === "string" && /^\/(?!\/)/.test(link) ? link : null;
-}
-
-/** Shown wherever an event or lesson has no venue yet. */
-const NO_VENUE = "รอแจ้งสนาม";
 
 const statusMessages: Record<string, string> = {
   "admin-required": "บัญชีนี้ไม่มีสิทธิ์ผู้ดูแล",
@@ -178,12 +150,15 @@ const statusMessages: Record<string, string> = {
   "payment-proof-save-failed": "บันทึกสลิปไม่สำเร็จ ลองอีกครั้ง",
   "payment-proof-submitted": "ส่งสลิปแล้ว รอผู้ดูแลตรวจสอบ",
   "payment-proof-upload-failed": "อัปโหลดไม่สำเร็จ ลองอีกครั้ง",
-  "registration-cancel-closed": "ยกเลิกไม่ได้ เนื่องจากชำระเงินแล้ว",
+  "registration-cancel-closed": "รายการนี้ยกเลิกเองไม่ได้แล้ว ติดต่อเจ้าหน้าที่ชมรม",
   "registration-cancel-failed": "ยกเลิกไม่สำเร็จ ลองอีกครั้ง",
+  "registration-cancel-locked": "ส่งสลิปแล้ว ติดต่อเจ้าหน้าที่เพื่อยกเลิก",
   "registration-cancelled": "ยกเลิกการสมัครแล้ว",
   "registration-closed": "กิจกรรมนี้ปิดรับสมัครแล้ว",
   "registration-failed": "สมัครไม่สำเร็จ ลองอีกครั้ง",
   "registration-full": "กิจกรรมนี้เต็มแล้ว",
+  "entry-not-open": "ยังไม่ถึงเวลาเปิดรับสมัคร",
+  "use-entry-form": "กิจกรรมนี้ต้องกรอกใบสมัคร กด “กรอกใบสมัคร” ที่หัวข้อกิจกรรมออกรอบ",
   "handicap-failed": "บันทึก Handicap Index ทางการไม่สำเร็จ ลองอีกครั้ง",
   "handicap-invalid": "Handicap Index ต้องอยู่ระหว่าง +10 ถึง 54",
   "handicap-saved": "บันทึก Handicap Index ทางการแล้ว",
@@ -197,27 +172,19 @@ const statusMessages: Record<string, string> = {
   "score-verified": "ยืนยันครบแล้ว สกอร์นำไปจัดอันดับแล้ว",
 };
 
-const eventRegistrationStatusLabels: Record<string, string> = {
-  checked_in: "ลงทะเบียนหน้างานแล้ว",
-  paid: "ชำระเงินแล้ว",
-  payment_review: "รอตรวจสลิป",
-  pending_payment: "รอชำระเงิน",
-  registered: "สมัครแล้ว",
-  waitlist: "คิวสำรอง",
-};
-
 const skillLevelLabels: Record<string, string> = {
   advanced: "ชำนาญ",
   beginner: "เริ่มต้น",
   intermediate: "ปานกลาง",
 };
 
-/** Registration states the member may still cancel themselves (same list the server action accepts). */
-const cancellableRegistration = ["registered", "pending_payment", "payment_review", "waitlist"];
-
 const sampleOpenEvents = [
   {
     capacity: 72,
+    entry_close_at: null,
+    entry_mode: "member",
+    entry_open_at: null,
+    entry_slug: null,
     event_date: "2026-08-15",
     id: "sample-event-1",
     member_price: 2200,
@@ -232,38 +199,42 @@ const sampleOpenEvents = [
   },
 ];
 
-const sampleScoreHistory = [
+const samplePlayed: MyEvent[] = [
   {
-    events: {
-      event_date: "2026-06-20",
-      name: "ออกรอบกระชับมิตร PEAGC",
-      venue: "สนามกอล์ฟกรุงเทพ",
-    },
-    flight: "B",
-    gross_score: 88,
-    handicap_used: 14.2,
+    date: "2026-06-20",
     id: "sample-score-1",
-    net_score: 73.8,
-    overall_rank: 6,
-    score_status: "published",
-    stableford_points: 34,
+    name: "ออกรอบกระชับมิตร PEAGC",
+    score: { flight: "B", gross: 88, net: 73.8, points: 34, rank: 6, status: "published" },
+    signedUpAt: "2026-06-02T03:00:00Z",
+    venue: "สนามกอล์ฟกรุงเทพ",
   },
   {
-    events: {
-      event_date: "2026-05-18",
-      name: "ออกรอบประจำเดือน PEAGC",
-      venue: "สนามกอล์ฟรอยัล",
-    },
-    flight: "B",
-    gross_score: 91,
-    handicap_used: 14.5,
+    date: "2026-05-18",
     id: "sample-score-2",
-    net_score: 76.5,
-    overall_rank: 11,
-    score_status: "verified",
-    stableford_points: 31,
+    name: "ออกรอบประจำเดือน PEAGC",
+    score: { flight: "B", gross: 91, net: 76.5, points: 31, rank: 11, status: "verified" },
+    signedUpAt: "2026-05-04T03:00:00Z",
+    venue: "สนามกอล์ฟรอยัล",
   },
-];
+].map((played) => ({
+  ahead: false,
+  cancel: null,
+  checkedInAt: null,
+  division: null,
+  eventId: played.id,
+  fee: 2200,
+  group: null,
+  onForm: false,
+  owesSlip: false,
+  pay: "accepted",
+  reason: null,
+  selection: null,
+  situation: "results",
+  status: "checked_in",
+  teeOff: null,
+  type: "golf_round",
+  ...played,
+}));
 
 function firstRelated<T>(value: T | T[] | null | undefined) {
   return Array.isArray(value) ? (value[0] ?? null) : value;
@@ -316,27 +287,108 @@ function isVisibleForMember<
   );
 }
 
-function getScoreStatusLabel(status: string | null | undefined) {
-  if (status === "published") {
-    return "ประกาศผลแล้ว";
-  }
+const scoreStatusLabels: Record<string, string> = {
+  draft: "ร่างคะแนน",
+  published: "ประกาศผลแล้ว",
+  submitted: "ส่งคะแนนแล้ว",
+  verified: "ตรวจแล้ว",
+};
 
-  if (status === "verified") {
-    return "ตรวจแล้ว";
-  }
+/** Rounds under "สกอร์และผลการแข่งขัน"; the older ones stand in "ประวัติการสมัคร". */
+const SCORES_SHOWN = 5;
 
-  if (status === "submitted") {
-    return "ส่งคะแนนแล้ว";
-  }
+type HoleScore = { hole_number: number; par: number | null; strokes: number | null };
 
-  if (status === "draft") {
-    return "ร่างคะแนน";
-  }
-
-  return "ยังไม่ลงคะแนน";
+function HoleTable({ scores }: { scores: HoleScore[] }) {
+  const byHole = new Map(scores.map((score) => [score.hole_number, score]));
+  const holes = Array.from({ length: 18 }, (_, index) => index + 1);
+  const rowHead = "px-2 py-2 text-left text-xs font-medium text-ink-subtle";
+  return (
+    <div className="mt-3 overflow-x-auto rounded-md border border-line">
+      <table className="w-full min-w-[720px] text-center text-sm tabular-nums">
+        <caption className="sr-only">สกอร์รายหลุม</caption>
+        <thead>
+          <tr className="border-b border-line">
+            <th className={rowHead} scope="row">
+              หลุม
+            </th>
+            {holes.map((hole) => (
+              <th className="border-l border-line px-1 py-2 text-xs font-medium text-ink-subtle" key={hole} scope="col">
+                {hole}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="border-b border-line">
+            <th className={rowHead} scope="row">
+              พาร์
+            </th>
+            {holes.map((hole) => (
+              <td className="border-l border-line px-1 py-2 text-ink-muted" key={hole}>
+                {byHole.get(hole)?.par ?? ""}
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <th className={rowHead} scope="row">
+              สกอร์
+            </th>
+            {holes.map((hole) => (
+              <td className="border-l border-line px-1 py-2 font-semibold text-ink" key={hole}>
+                {byHole.get(hole)?.strokes ?? ""}
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
-type PairingGroup = { group_no?: number | null; start_hole?: number | null; tee_time?: string | null };
+/** One round played; `children`: its holes. */
+function ScoreItem({ children, event, query }: { children: React.ReactNode; event: MyEvent; query: string }) {
+  const { score } = event;
+  if (!score) return null;
+  const { href, label } = myEventLink(event);
+  const figures: [string, number | string | null][] = [
+    ["สกอร์รวม (Gross)", score.gross],
+    ["สกอร์สุทธิ (Net)", score.net],
+    ["สเตเบิลฟอร์ด", score.points],
+    [score.flight === event.division ? "ประเภท" : "ไฟลท์", score.flight],
+    [rankLabel(event), score.rank],
+  ];
+  return (
+    <li className="rounded-lg border border-line p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="font-semibold text-ink">{event.name}</p>
+          <p className="mt-0.5 text-sm text-ink-muted">
+            {formatThaiDateShort(event.date)} · {event.venue || NO_VENUE}
+          </p>
+        </div>
+        <StatusBadge kind="score" status={score.status}>
+          {scoreStatusLabels[score.status] ?? score.status}
+        </StatusBadge>
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
+        {figures.map(([figure, value]) =>
+          value === null ? null : (
+            <div className="min-w-0 rounded-md bg-canvas px-3 py-2" key={figure}>
+              <dt className="text-xs font-medium text-ink-subtle">{figure}</dt>
+              <dd className="mt-0.5 font-semibold tabular-nums text-ink">{value}</dd>
+            </div>
+          ),
+        )}
+      </dl>
+      {children}
+      <Link className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href={href + query}>
+        {label}
+        <span className="sr-only"> {event.name}</span>
+      </Link>
+    </li>
+  );
+}
 
 /** "17:00:00", "18:30:00" → "17:00–18:30 น.". */
 function formatTimeRange(start: string | null | undefined, end: string | null | undefined) {
@@ -352,89 +404,6 @@ function lessonNotOver(date: string | null | undefined, endTime: string | null |
 
 function isPastCancelCutoff(deadline: Date) {
   return Date.now() > deadline.getTime();
-}
-
-/** Upcoming items soonest first, then past items newest first. */
-function upcomingThenPast<T>(items: T[], isUpcoming: (item: T) => boolean, sortKey: (item: T) => string) {
-  const upcoming = items.filter(isUpcoming).sort((a, b) => sortKey(a).localeCompare(sortKey(b)));
-  const past = items.filter((item) => !isUpcoming(item)).sort((a, b) => sortKey(b).localeCompare(sortKey(a)));
-  return [...upcoming, ...past];
-}
-
-function groupText(group: PairingGroup) {
-  return [
-    `ก๊วน ${group.group_no ?? UNSET}`,
-    group.tee_time ? `ออกตัว ${formatThaiTime(group.tee_time)}` : null,
-    group.start_hole ? `หลุม ${group.start_hole}` : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
-
-/** Icon + one line of detail (date, venue, coach …). `label` names the icon for screen readers. */
-function Meta({ children, icon: Icon, label }: { children: React.ReactNode; icon: LucideIcon; label?: string }) {
-  return (
-    <p className="flex items-start gap-2">
-      <Icon className="mt-1 size-4 shrink-0 text-ink-subtle" aria-hidden="true" />
-      <span className="min-w-0">
-        {label ? <span className="sr-only">{label}: </span> : null}
-        {children}
-      </span>
-    </p>
-  );
-}
-
-function EmptyNote({ children }: { children: React.ReactNode }) {
-  return <p className="rounded-lg bg-canvas px-4 py-4 text-sm text-ink-muted">{children}</p>;
-}
-
-function CancelRegistrationForm({
-  className = "",
-  eventName,
-  registrationId,
-  size = "md",
-}: {
-  className?: string;
-  eventName: string;
-  registrationId: string;
-  size?: ControlSize;
-}) {
-  return (
-    <form action={cancelEventRegistration} className={className}>
-      <input name="registrationId" type="hidden" value={registrationId} />
-      <ConfirmSubmitButton
-        className={`${buttonClass("danger", size)} w-full`}
-        confirmLabel="ยกเลิกการสมัคร"
-        message={`ยกเลิกการสมัคร “${eventName}” ใช่หรือไม่`}
-        title="ยกเลิกการสมัครกิจกรรม"
-      >
-        ยกเลิกการสมัคร
-      </ConfirmSubmitButton>
-    </form>
-  );
-}
-
-/** One thing the member has to do, with the button or form that does it. */
-function TodoItem({
-  children,
-  icon: Icon,
-  title,
-}: {
-  children?: React.ReactNode;
-  icon: LucideIcon;
-  title: React.ReactNode;
-}) {
-  return (
-    <li className="flex gap-3 py-4 first:pt-0 last:pb-0">
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-warning-bg text-warning">
-        <Icon className="size-4" aria-hidden="true" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-base font-semibold text-ink">{title}</p>
-        {children ? <div className="mt-1 text-sm text-ink-muted">{children}</div> : null}
-      </div>
-    </li>
-  );
 }
 
 /** One timestamp per request (server component). */
@@ -496,36 +465,33 @@ export async function MemberHome({
   const currentMember = member ?? demoMember;
   // One name everywhere: the member's full name (the same name admins see).
   const displayName = currentMember?.full_name || access.displayName;
-  const profileHref = access.isBypass ? "/profile?bypass=member" : "/profile";
-  const lessonsHref = access.isBypass ? "/member/lessons?bypass=member" : "/member/lessons";
+  const query = access.isBypass ? "?bypass=member" : "";
+  const profileHref = `/profile${query}`;
+  const lessonsHref = `/member/lessons${query}`;
   const isPending = currentMember?.status === "pending_verification";
   const isActive = currentMember?.status === "active";
-  // Staff sent the application back for changes, or turned it down: say so with their reason.
-  // Read apart from the member row so the page still opens on a database without these columns.
-  const review = { message: null as string | null, rejected: false, returned: false };
-  if (supabase && member && (member.status === "pending_verification" || member.status === "archived")) {
-    const { data: reviewRow, error: reviewError } = await supabase
-      .from("members")
-      .select("status_reason, applicant_message, review_returned_at")
-      .eq("id", member.id)
-      .maybeSingle();
-    if (!reviewError && reviewRow) {
-      review.message = (reviewRow.applicant_message as string | null) ?? null;
-      review.rejected = member.status === "archived" && reviewRow.status_reason === "application_rejected";
-      review.returned = isPending && Boolean(reviewRow.review_returned_at);
-    }
-  }
-  // Admin on/off switches per module (see /admin/settings). Demo mode shows everything.
-  const modules: ModuleState = access.isBypass
-    ? { events: true, lessons: true, news: true, scores: true }
-    : supabase && currentMember?.club_id
-      ? await getClubModules(supabase, currentMember.club_id)
-      : { ...defaultModuleState };
-  const nothingOpen = !Object.values(modules).some(Boolean);
   // Not in the preview, nor when staff look at someone else's page.
+  const ownUserId = access.isBypass || viewer ? null : access.userId;
+  const inReview = member?.status === "pending_verification" || member?.status === "archived";
+  const [{ data: reviewRow }, modules, roles] = await Promise.all([
+    // Read apart from the member row so the page still opens on a database without these columns.
+    supabase && member && inReview
+      ? supabase.from("members").select("status_reason, applicant_message, review_returned_at").eq("id", member.id).maybeSingle()
+      : { data: null },
+    // Admin on/off switches per module (see /admin/settings). Demo mode shows everything.
+    supabase ? getClubModules(supabase, currentMember?.club_id) : ({ events: true, lessons: true, news: true, scores: true } satisfies ModuleState),
+    ownUserId ? getSessionRoles(ownUserId) : [],
+  ]);
+  // Staff sent the application back for changes, or turned it down: say so with their reason.
+  const review = {
+    message: (reviewRow?.applicant_message as string | null | undefined) ?? null,
+    rejected: member?.status === "archived" && reviewRow?.status_reason === "application_rejected",
+    returned: isPending && Boolean(reviewRow?.review_returned_at),
+  };
+  const nothingOpen = !Object.values(modules).some(Boolean);
   // แจ้งเตือนบนมือถือ: only for the member themselves, and only once the site has its push keys.
-  const pushKey = access.isBypass || viewer || !access.userId ? null : pushPublicKey();
-  const workHref = access.isBypass || viewer || !access.userId ? null : staffHomeFor((await getSessionRoles(access.userId)).map((role) => role.role_key));
+  const pushKey = ownUserId ? pushPublicKey() : null;
+  const workHref = ownUserId ? staffHomeFor(roles.map((role) => role.role_key)) : null;
 
   if (!currentMember && !access.isBypass) {
     return (
@@ -552,15 +518,16 @@ export async function MemberHome({
   type QueueRow = { booking_id: string; capacity: number; queue_position: number; slot_id: string; waitlist_capacity: number };
   const memberId = currentMember?.id;
   const clubId = currentMember?.club_id;
+  const today = bangkokDate();
   // The learner's own course figures and class ratings; not when staff look at a member's page.
   const learnerJob = !viewer && supabase && memberId && isActive ? loadLearnerExtras(supabase) : Promise.resolve(undefined);
   const [
     { data: openEvents },
-    { data: registrations },
+    { error: eventsError, events: myEvents },
     { data: lessonBookings },
+    { data: packages },
     { data: lessonSettingsRow },
     { data: myQueue },
-    { data: scoreHistory },
     { data: announcements },
     { data: awards },
     { data: notifications },
@@ -571,23 +538,16 @@ export async function MemberHome({
         ? { data: [] }
         : supabase
             .from("events")
-            .select("id, name, venue, event_date, tee_off_time, capacity, member_price, target_work_lines, target_bureaus, target_divisions, target_departments, target_sections")
+            .select("id, name, venue, event_date, tee_off_time, capacity, member_price, entry_mode, entry_slug, entry_open_at, entry_close_at, target_work_lines, target_bureaus, target_divisions, target_departments, target_sections")
             .eq("status", "open")
             .is("archived_at", null)
+            .gte("event_date", today)
             .order("event_date", { ascending: true })
-            .limit(5)
+            .limit(10)
       : { data: sampleOpenEvents },
-    supabase && memberId && modules.events
-      ? supabase
-          .from("event_registrations")
-          .select(
-            "id, event_id, status, created_at, checked_in_at, promoted_at, events(name, event_date, tee_off_time, venue, member_price, status), event_pairing_groups(group_no, tee_time, start_hole)",
-          )
-          .eq("member_id", memberId)
-          .not("status", "in", "(cancelled,no_show)")
-          .order("created_at", { ascending: false })
-          .limit(20)
-      : { data: [] },
+    supabase && memberId && (modules.events || modules.scores)
+      ? loadMyEvents(supabase, memberId, !viewer || viewer.payments)
+      : { error: null, events: supabase ? [] : samplePlayed },
     supabase && memberId && modules.lessons
       ? supabase
           .from("lesson_bookings")
@@ -597,7 +557,15 @@ export async function MemberHome({
           .eq("member_id", memberId)
           .not("status", "in", "(cancelled,late_cancelled,closed)")
           .order("booked_at", { ascending: false })
-          .limit(20)
+          .limit(100)
+      : { data: [] },
+    supabase && memberId && modules.lessons
+      ? supabase
+          .from("lesson_enrollment_balances")
+          .select("enrollment_id, package_name, credits_total, credits_used, status, expires_at, created_at")
+          .eq("member_id", memberId)
+          .order("created_at", { ascending: false })
+          .limit(50)
       : { data: [] },
     supabase && clubId
       ? supabase
@@ -607,17 +575,6 @@ export async function MemberHome({
           .maybeSingle()
       : { data: null },
     viewer ? { data: viewer.data.queue as QueueRow[] } : supabase && memberId && modules.lessons ? supabase.rpc("my_lesson_bookings") : { data: [] as QueueRow[] },
-    supabase && memberId && modules.scores
-      ? supabase
-          .from("event_registrations")
-          .select(
-            "id, gross_score, net_score, stableford_points, handicap_used, flight, overall_rank, score_status, events(name, event_date, venue)",
-          )
-          .eq("member_id", memberId)
-          .not("status", "in", "(cancelled,no_show)")
-          .order("created_at", { ascending: false })
-          .limit(12)
-      : { data: supabase ? [] : sampleScoreHistory },
     supabase && clubId && modules.news
       ? supabase.from("club_announcements").select("id, title, summary, category, published_at, is_pinned").eq("club_id", clubId).eq("status", "published").order("is_pinned", { ascending: false }).order("published_at", { ascending: false }).limit(4)
       : { data: [] },
@@ -631,48 +588,34 @@ export async function MemberHome({
           .eq("member_id", memberId)
           .order("created_at", { ascending: false })
           .limit(8)
-      : { data: access.isBypass ? sampleMemberNotifications(bangkokDate()) : [] },
+      : { data: access.isBypass ? sampleMemberNotifications(today) : [] },
     // Seats from a sign-up project are already theirs, so they show even while booking is closed.
     viewer ? withBoards(myProjectsOf(viewer.data.projects, requestTime()), viewer.data.boards) : supabase && memberId && isActive ? loadMyProjects(supabase) : access.isBypass ? sampleMyProjects(requestTime()) : [],
   ]);
 
+  logDbError("member.events", eventsError);
   const learner = (await learnerJob) ?? (access.isBypass ? sampleLearnerExtras(myProjects) : undefined);
-  const visibleOpenEvents =
-    openEvents?.filter((event) => isVisibleForMember(event, currentMember)) ?? [];
-  const latestScoredRegistration = scoreHistory?.find((score) => score.score_status !== "not_entered");
+  // Offered again only to somebody who gave up their place themselves, not to somebody turned down.
+  const entered = new Set(myEvents.filter((event) => event.situation !== "withdrawn").map((event) => event.eventId));
+  const openForMe: OpenEvent[] = (openEvents ?? []).filter(
+    (event) => !entered.has(event.id) && (usesEntryForm(event.entry_mode) || isVisibleForMember(event, currentMember)),
+  );
+  const limited = openForMe.filter((event) => event.capacity).map((event) => event.id);
+  const eventTodos = modules.events ? myEvents.filter(needsAction) : [];
+  const scored = modules.scores ? myEvents.filter((event) => event.score).sort((a, b) => b.date.localeCompare(a.date)) : [];
+  const latestScored = scored[0];
 
   // Second batch: queries that depend on the first.
-  const [{ data: memberPayments }, { data: seatCountRows }, { data: holeScores }] = await Promise.all([
-    memberId && registrations?.length && !access.isBypass && (!viewer || viewer.payments)
-      ? createAdminClient()
-          .from("payment_records")
-          .select("id, event_registration_id, status, transferred_at, slip_file_id")
-          .in("event_registration_id", registrations.map((item) => item.id))
-          .order("created_at", { ascending: true })
-      : { data: [] },
-    supabase && !access.isBypass && visibleOpenEvents.length
-      ? supabase.rpc("event_seat_counts", { p_event_ids: visibleOpenEvents.map((event) => event.id) })
-      : { data: [] },
+  const [{ data: seatCounts }, { data: holeScores }, paymentSettings] = await Promise.all([
+    supabase && limited.length ? supabase.rpc("event_seat_counts", { p_event_ids: limited }) : { data: [] },
     // only the round that is displayed, not every hole the member ever played
-    supabase && memberId && latestScoredRegistration?.id
-      ? supabase
-          .from("golf_hole_scores")
-          .select("event_registration_id, hole_number, par, strokes, putts")
-          .eq("member_id", memberId)
-          .eq("event_registration_id", latestScoredRegistration.id)
-          .order("hole_number")
+    supabase && memberId && latestScored
+      ? supabase.from("golf_hole_scores").select("hole_number, par, strokes").eq("member_id", memberId).eq("event_registration_id", latestScored.id).order("hole_number")
       : { data: [] },
+    // The slip of an entry made on the form goes through that entry's own page.
+    supabase && eventTodos.some((event) => event.owesSlip && !event.onForm) ? loadPaymentSettings(supabase, clubId) : null,
   ]);
 
-  const paymentByRegistration = new Map(
-    memberPayments?.map((payment) => [payment.event_registration_id, payment]) ?? [],
-  );
-  const registrationByEvent = new Map(
-    registrations?.map((item) => [item.event_id, item]) ?? [],
-  );
-  const seatsByEvent = new Map(
-    ((seatCountRows ?? []) as { event_id: string; seats: number; waitlist: number }[]).map((row) => [row.event_id, row]),
-  );
   const lessonSettings: LessonBookingSettings = lessonSettingsRow
     ? { ...defaultLessonBookingSettings, ...lessonSettingsRow }
     : access.isBypass
@@ -685,10 +628,8 @@ export async function MemberHome({
     !access.isBypass && needsAnnouncementAck(lessonSettings, currentMember?.lesson_announcement_ack_version);
   const canRegister = !access.isBypass && currentMember?.status === "active";
   const unreadCount = notifications?.filter((item) => !item.read_at).length ?? 0;
-  const latestHoleScores = holeScores ?? [];
-  const today = bangkokDate();
 
-  // ---- the member's own lessons and events: upcoming soonest first, then past ----
+  // ---- the member's own lessons and events ----
   const myLessons = (lessonBookings ?? []).flatMap((booking) => {
     const slot = firstRelated(booking.lesson_slots);
     if (!slot) return [];
@@ -712,38 +653,35 @@ export async function MemberHome({
     ["booked", "waitlist", "offered"].includes(item.booking.status) &&
     item.slot.status !== "cancelled" &&
     lessonNotOver(item.slot.lesson_date, item.slot.end_time);
-  const sortedLessons = upcomingThenPast(myLessons, lessonIsAhead, (item) => `${item.slot.lesson_date} ${item.slot.start_time}`);
-  const nextLesson = sortedLessons.find((item) => lessonIsAhead(item) && !item.waitlisted);
+  const lessonTime = (item: MyLesson) => `${item.slot.lesson_date} ${item.slot.start_time}`;
+  const nextLesson = myLessons.filter((item) => lessonIsAhead(item) && !item.waitlisted).sort((a, b) => lessonTime(a).localeCompare(lessonTime(b)))[0];
   // Seats offered from the waitlist (lessons v2) wait for the member's yes: a to-do item.
   const lessonOffers = modules.lessons ? myLessons.filter((item) => item.booking.status === "offered" && lessonIsAhead(item)) : [];
 
-  const myRegistrations = (registrations ?? []).map((registration) => ({
-    event: firstRelated(registration.events),
-    group: firstRelated(registration.event_pairing_groups) as PairingGroup | null,
-    registration,
-  }));
-  type MyRegistration = (typeof myRegistrations)[number];
-  const eventIsAhead = ({ event }: MyRegistration) =>
-    Boolean(event?.event_date && event.event_date >= today && event.status !== "cancelled");
-  const sortedRegistrations = upcomingThenPast(
-    myRegistrations,
-    eventIsAhead,
-    (item) => `${item.event?.event_date ?? ""} ${item.event?.tee_off_time ?? ""}`,
-  );
-  const nextEvent = sortedRegistrations.find((item) => eventIsAhead(item) && item.registration.status !== "waitlist");
-  const pendingSlips = sortedRegistrations.filter(
-    (item) => item.registration.status === "pending_payment" && Number(item.event?.member_price ?? 0) > 0,
-  );
-  const paymentSettings = pendingSlips.length && supabase ? await loadPaymentSettings(supabase, clubId) : null;
-  // Open events not signed up for yet; signed-up ones are listed under "ที่สมัครไว้".
-  const signUpEvents = visibleOpenEvents.filter((event) => !registrationByEvent.has(event.id));
+  const eventTime = (event: MyEvent) => `${event.date} ${event.group?.teeTime ?? event.teeOff ?? ""}`;
+  const eventsAhead = modules.events ? myEvents.filter((event) => event.ahead).sort((a, b) => eventTime(a).localeCompare(eventTime(b))) : [];
+  // What the person has to do themselves comes first, then by date.
+  const mine = [...eventsAhead.filter(needsAction), ...eventsAhead.filter((event) => !needsAction(event))];
+  const nextEvent = eventsAhead.find((event) => !["event_cancelled", "rejected", "waitlist"].includes(event.situation));
+
+  const history = signupHistory({
+    bookings: myLessons.map(({ booking, program, slot }) => ({ bookedAt: booking.booked_at, course: program?.name ?? slot.title, date: slot.lesson_date, status: booking.status })),
+    events: myEvents,
+    packages: packages ?? [],
+    projects: myProjects.map((project) => {
+      const { absent, came, finished, required } = courseSummary(project, learner?.progress[project.bookingId]);
+      return { absent, came, finished, id: project.bookingId, required, signedUpAt: null, startsAt: project.lessons[0]?.startsAt ?? null, title: project.title };
+    }),
+    query,
+    today,
+  });
 
   // ---- สิ่งที่ต้องทำ ----
   const needsProfile = !access.isBypass && !access.isProfileComplete;
   const blockedOther = !access.isBypass && Boolean(currentMember) && !isActive && !isPending;
   const needsAck = modules.lessons && mustAckAnnouncement;
   const todoCount =
-    pendingSlips.length +
+    eventTodos.length +
     [isPending, blockedOther, needsProfile, needsAck, lessonOffers.length > 0, unreadCount > 0].filter(Boolean).length;
   // Activation steps: only shown until the member is active.
   const showPipeline = !isActive;
@@ -814,51 +752,8 @@ export async function MemberHome({
       ),
     });
   }
-  if (nextEvent?.event) {
-    const event = nextEvent.event;
-    const { group, registration } = nextEvent;
-    const needsSlip = registration.status === "pending_payment" && Number(event.member_price ?? 0) > 0;
-    nextItems.push({
-      key: `event-${registration.id}`,
-      sortKey: `${event.event_date} ${event.tee_off_time ?? ""}`,
-      node: (
-        <>
-          <div className="flex flex-wrap items-start justify-between gap-2">
-            <p className="flex min-w-0 items-start gap-1.5 text-sm font-medium text-ink-muted">
-              <EventsIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              {event.name ?? "กิจกรรมออกรอบ"}
-            </p>
-            <StatusBadge kind="registration" status={registration.status}>
-              {eventRegistrationStatusLabels[registration.status] ?? registration.status}
-            </StatusBadge>
-          </div>
-          <p className="mt-2 text-h3 font-semibold text-ink">{formatThaiDateLong(event.event_date)}</p>
-          {event.tee_off_time ? (
-            <p className="text-h3 font-semibold tabular-nums text-brand-600">ออกรอบ {formatThaiTime(event.tee_off_time)}</p>
-          ) : null}
-          <div className="mt-2 grid gap-1 text-base text-ink-muted">
-            <Meta icon={MapPin} label="สนาม">{event.venue || NO_VENUE}</Meta>
-            {group ? <Meta icon={UsersRound} label="ก๊วน">{groupText(group)}</Meta> : null}
-          </div>
-          {needsSlip ? (
-            <p className="mt-2 text-sm font-medium text-warning">
-              ยังไม่ได้แนบสลิป{" "}
-              <a className="font-semibold text-brand-600 underline underline-offset-4" href="#todo">
-                แนบสลิป
-              </a>
-            </p>
-          ) : null}
-          {event.status === "open" && cancellableRegistration.includes(registration.status) ? (
-            <CancelRegistrationForm
-              className="mt-4 sm:w-fit"
-              eventName={event.name ?? "กิจกรรม"}
-              registrationId={registration.id}
-              size="lg"
-            />
-          ) : null}
-        </>
-      ),
-    });
+  if (nextEvent) {
+    nextItems.push({ key: `event-${nextEvent.id}`, node: <NextEvent event={nextEvent} query={query} />, sortKey: eventTime(nextEvent) });
   }
   nextItems.sort((a, b) => a.sortKey.localeCompare(b.sortKey));
   const nextEmptyText = modules.lessons && modules.events
@@ -867,9 +762,6 @@ export async function MemberHome({
       ? "ยังไม่มีรอบเรียนที่จองไว้"
       : "ยังไม่มีกิจกรรมที่สมัครไว้";
 
-  const latestScoreEvent = latestScoredRegistration ? firstRelated(latestScoredRegistration.events) : null;
-  const holeByNumber = new Map(latestHoleScores.map((hole) => [hole.hole_number, hole]));
-  const holes = Array.from({ length: 18 }, (_, index) => index + 1);
   // Known values are shown; missing ones the member can fill in themselves are named once, above the button.
   const details = [
     { label: "แต้มต่อ", own: true, value: currentMember?.handicap == null ? "" : String(currentMember.handicap) },
@@ -911,6 +803,12 @@ export async function MemberHome({
 
             {access.isBypass ? (
               <StatusBanner tone="warning">โหมดทดลอง ข้อมูลในหน้านี้เป็นตัวอย่าง</StatusBanner>
+            ) : null}
+
+            {eventsError ? (
+              <StatusBanner title="โหลดรายการที่สมัครไว้ไม่สำเร็จ" tone="error">
+                ข้อมูลการสมัครและสลิปยังอยู่ครบ โหลดหน้านี้ใหม่อีกครั้ง
+              </StatusBanner>
             ) : null}
 
             {modules.events && memberId && !access.isBypass && !viewer ? <MemberLiveScoringPrompt /> : null}
@@ -1000,6 +898,7 @@ export async function MemberHome({
                     ) : isPending ? (
                       <TodoItem icon={ShieldAlert} title="รอผู้ดูแลตรวจสอบข้อมูลสมาชิก">
                         <p>ตรวจแล้วจึงจองเรียนและสมัครกิจกรรมได้ อนุมัติแล้วจะแจ้งทางอีเมล</p>
+                        <p>การแข่งขันและคอร์สที่เคยสมัครด้วยรหัสพนักงานและชื่อเดียวกัน จะเข้ามาในบัญชีนี้เองหลังอนุมัติ</p>
                         <Link className={todoLink} href={profileHref}>
                           ตรวจข้อมูลของฉัน
                         </Link>
@@ -1040,38 +939,7 @@ export async function MemberHome({
                         </a>
                       </TodoItem>
                     ) : null}
-                    {pendingSlips.map(({ event, registration }) => {
-                      const payment = paymentByRegistration.get(registration.id);
-                      return (
-                        <TodoItem icon={PaymentsIcon} key={registration.id} title={`แนบสลิปค่าสมัคร ${event?.name ?? "กิจกรรม"}`}>
-                          <p>
-                            ยอดโอน <span className="font-semibold tabular-nums text-ink">{formatBaht(event?.member_price)}</span>
-                            {" · "}
-                            {formatThaiDateShort(event?.event_date)}
-                          </p>
-                          {payment?.status === "rejected" ? (
-                            <p className="mt-1 font-medium text-danger">สลิปเดิมไม่ผ่านการตรวจ ส่งใหม่อีกครั้ง</p>
-                          ) : null}
-                          <PromptPayPaymentCard
-                            amount={Number(event?.member_price ?? 0)}
-                            className="mt-3"
-                            description={`ค่าสมัคร ${event?.name ?? "กิจกรรม"}`}
-                            settings={paymentSettings}
-                          />
-                          <form action={uploadEventPaymentProof} className="mt-3 grid gap-3 sm:grid-cols-2 sm:items-start">
-                            <input name="registrationId" type="hidden" value={registration.id} />
-                            <PaymentSlipInput name="paymentProof" purpose="event" required />
-                            <DateTimeField defaultTime="12:00" label="วันและเวลาที่โอน" name="transferredAt" />
-                            <SubmitButton
-                              className={`${buttonClass("primary", "lg")} w-full sm:col-span-2 sm:w-fit`}
-                              pendingText="กำลังส่งสลิป..."
-                            >
-                              <UploadIcon className="size-4" aria-hidden="true" /> ส่งสลิป
-                            </SubmitButton>
-                          </form>
-                        </TodoItem>
-                      );
-                    })}
+                    <EventTodos events={eventTodos} paymentSettings={paymentSettings} />
                     {unreadCount ? (
                       <TodoItem icon={NotificationsIcon} title={`แจ้งเตือนใหม่ ${unreadCount} รายการ`}>
                         <a className={todoLink} href="#inbox">
@@ -1098,190 +966,19 @@ export async function MemberHome({
           ) : null}
 
           {modules.events ? (
-            <MemberSection
-              description={
-                access.isBypass
-                  ? "โหมดทดลอง สมัครจริงไม่ได้"
-                  : !canRegister
-                    ? "สมัครได้เมื่อสมาชิกได้รับการอนุมัติแล้ว"
-                    : undefined
-              }
-              icon={EventsIcon}
-              id="events"
-              title="กิจกรรมออกรอบ"
-            >
-              <h3 className="text-base font-semibold text-ink">เปิดรับสมัคร</h3>
-              {signUpEvents.length ? (
-                <ul className="mt-2 grid gap-3">
-                  {signUpEvents.map((event) => {
-                    const counts = seatsByEvent.get(event.id);
-                    const full = Boolean(event.capacity) && (counts?.seats ?? 0) >= event.capacity;
-                    const seatsLeft = counts && event.capacity ? event.capacity - counts.seats : null;
-                    const fee = Number(event.member_price ?? 0);
-                    const teeOff = event.tee_off_time ? ` · ออกรอบ ${formatThaiTime(event.tee_off_time)}` : "";
-                    return (
-                      <li className="rounded-lg border border-line p-4" key={event.id}>
-                        <p className="text-h3 font-semibold text-ink">{event.name}</p>
-                        <div className="mt-2 grid gap-1 text-sm text-ink-muted">
-                          <Meta icon={CalendarIcon} label="วันที่">
-                            {formatThaiDateShort(event.event_date)}
-                            {teeOff}
-                          </Meta>
-                          <Meta icon={MapPin} label="สนาม">{event.venue || NO_VENUE}</Meta>
-                          {event.capacity ? (
-                            <Meta icon={UsersRound} label="จำนวนที่รับ">
-                              <span className="tabular-nums">
-                                รับ {event.capacity} คน
-                                {seatsLeft === null
-                                  ? ""
-                                  : seatsLeft > 0
-                                    ? ` · เหลือ ${seatsLeft} ที่`
-                                    : ` · เต็มแล้ว (สำรอง ${counts?.waitlist ?? 0} คน)`}
-                              </span>
-                            </Meta>
-                          ) : null}
-                        </div>
-                        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                          <p className="text-base text-ink-muted">
-                            ค่าสมัคร <span className="font-semibold tabular-nums text-ink">{formatFee(event.member_price)}</span>
-                          </p>
-                          {canRegister ? (
-                            <form action={registerForEvent} className="w-full sm:w-auto">
-                              <input name="eventId" type="hidden" value={event.id} />
-                              <ConfirmSubmitButton
-                                className={`${buttonClass("primary", "lg")} w-full`}
-                                confirmLabel={full ? "ต่อคิวสำรอง" : "สมัคร"}
-                                details={
-                                  <>
-                                    <dl className="grid gap-1.5 rounded-lg bg-canvas p-3">
-                                      <div>
-                                        <dt className="sr-only">กิจกรรม</dt>
-                                        <dd className="font-semibold text-ink">{event.name}</dd>
-                                      </div>
-                                      <div className="flex gap-2">
-                                        <dt className="w-16 shrink-0 text-ink-subtle">วันที่</dt>
-                                        <dd>
-                                          {formatThaiDateLong(event.event_date)}
-                                          {teeOff}
-                                        </dd>
-                                      </div>
-                                      <div className="flex gap-2">
-                                        <dt className="w-16 shrink-0 text-ink-subtle">สนาม</dt>
-                                        <dd>{event.venue || NO_VENUE}</dd>
-                                      </div>
-                                      <div className="flex gap-2">
-                                        <dt className="w-16 shrink-0 text-ink-subtle">ค่าสมัคร</dt>
-                                        <dd className="font-semibold tabular-nums text-ink">{formatFee(event.member_price)}</dd>
-                                      </div>
-                                    </dl>
-                                    {fee > 0 && !full ? <p className="mt-2">หลังสมัคร แนบสลิปโอนเงินในหน้านี้</p> : null}
-                                  </>
-                                }
-                                message={
-                                  full
-                                    ? "กิจกรรมเต็มแล้ว จะได้อยู่ในคิวสำรอง มีที่ว่างจะเลื่อนให้และแจ้งให้ทราบ"
-                                    : "ตรวจรายละเอียดก่อนสมัคร"
-                                }
-                                title={full ? "ยืนยันต่อคิวสำรอง" : "ยืนยันสมัครกิจกรรม"}
-                                tone="primary"
-                              >
-                                {full ? (
-                                  <WaitlistIcon className="size-4" aria-hidden="true" />
-                                ) : (
-                                  <UserPlus className="size-4" aria-hidden="true" />
-                                )}
-                                {full ? "ต่อคิวสำรอง" : "สมัครกิจกรรม"}
-                              </ConfirmSubmitButton>
-                            </form>
-                          ) : null}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <div className="mt-2">
-                  <EmptyNote>
-                    {visibleOpenEvents.length
-                      ? "สมัครครบทุกกิจกรรมที่เปิดอยู่แล้ว"
-                      : "ยังไม่มีกิจกรรมที่เปิดรับสมัคร ติดตามประกาศจากชมรม"}
-                  </EmptyNote>
-                </div>
-              )}
+            <MemberEventsSection
+              canRegister={canRegister}
+              mine={mine}
+              open={openForMe}
+              preview={access.isBypass}
+              query={query}
+              seats={(seatCounts ?? []) as SeatCount[]}
+            />
+          ) : null}
 
-              {sortedRegistrations.length ? (
-                <div className="mt-6">
-                  <h3 className="text-base font-semibold text-ink">ที่สมัครไว้</h3>
-                  <ul className="mt-2 divide-y divide-line">
-                    {sortedRegistrations.map((item) => {
-                      const { event, group, registration } = item;
-                      return (
-                        <li className="py-3" key={registration.id}>
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <p className="min-w-0 font-semibold text-ink">{event?.name ?? "กิจกรรม"}</p>
-                            <StatusBadge kind="registration" status={registration.status}>
-                              {eventRegistrationStatusLabels[registration.status] ?? registration.status}
-                            </StatusBadge>
-                          </div>
-                          <div className="mt-1.5 grid gap-1 text-sm text-ink-muted sm:flex sm:flex-wrap sm:gap-x-4">
-                            <Meta icon={CalendarIcon} label="วันที่">
-                              {formatThaiDateShort(event?.event_date)}
-                              {event?.tee_off_time ? ` · ออกรอบ ${formatThaiTime(event.tee_off_time)}` : ""}
-                            </Meta>
-                            <Meta icon={MapPin} label="สนาม">{event?.venue || NO_VENUE}</Meta>
-                          </div>
-                          {group ? (
-                            <p className="mt-1.5 flex items-start gap-2 text-sm font-medium text-ink">
-                              <UsersRound className="mt-1 size-4 shrink-0 text-ink-subtle" aria-hidden="true" />
-                              {groupText(group)}
-                            </p>
-                          ) : eventIsAhead(item) && registration.status !== "waitlist" ? (
-                            <p className="mt-1.5 text-sm text-ink-subtle">ก๊วนและเวลาออกตัวจะแจ้งที่นี่เมื่อจัดก๊วนแล้ว</p>
-                          ) : null}
-                          {registration.checked_in_at && registration.status !== "checked_in" ? (
-                            <p className="mt-1.5 flex items-center gap-1.5 text-sm font-medium text-success">
-                              <Check className="size-4" aria-hidden="true" />
-                              เช็กอินแล้ว
-                            </p>
-                          ) : null}
-                          {registration.status === "waitlist" ? (
-                            <p className="mt-1.5 flex items-start gap-2 text-sm text-warning">
-                              <WaitlistIcon className="mt-1 size-4 shrink-0" aria-hidden="true" />
-                              มีที่ว่างจะเลื่อนให้และแจ้งให้ทราบ
-                            </p>
-                          ) : null}
-                          {registration.status === "pending_payment" && Number(event?.member_price ?? 0) > 0 ? (
-                            <p className="mt-1.5 text-sm font-medium text-warning">
-                              ยังไม่ได้แนบสลิป{" "}
-                              <a className="font-semibold text-brand-600 underline underline-offset-4" href="#todo">
-                                แนบสลิป
-                              </a>
-                            </p>
-                          ) : null}
-                          {registration.status === "payment_review" ? (
-                            <p className="mt-1.5 text-sm text-ink-muted">ได้รับสลิปแล้ว ผู้ดูแลกำลังตรวจ</p>
-                          ) : null}
-                          <EventsRegistrationExtras
-                            allEventIds={sortedRegistrations.map((entry) => entry.registration.event_id).join(",")}
-                            eventDate={event?.event_date}
-                            eventId={registration.event_id}
-                            isBypass={access.isBypass}
-                            registrationId={registration.id}
-                            status={registration.status}
-                          />
-                          {event?.status === "open" && cancellableRegistration.includes(registration.status) ? (
-                            <CancelRegistrationForm
-                              className="mt-3 w-fit"
-                              eventName={event?.name ?? "กิจกรรม"}
-                              registrationId={registration.id}
-                            />
-                          ) : null}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              ) : null}
+          {history.length ? (
+            <MemberSection icon={EnrollIcon} id="sign-ups" title="ประวัติการสมัคร">
+              <SignupHistory rows={history} />
             </MemberSection>
           ) : null}
 
@@ -1309,116 +1006,22 @@ export async function MemberHome({
             <MemberSection icon={ScoresIcon} id="scores" title="สกอร์และผลการแข่งขัน">
               {modules.events && clubId && memberId && !access.isBypass && !viewer ? <MemberMeritLink clubId={clubId} /> : null}
               <EventsMemberScoreCards isBypass={access.isBypass} seen={viewer?.data.score_cards} />
-              {latestScoredRegistration ? (
-                <section aria-label="สกอร์ล่าสุด" className="mb-4 overflow-hidden rounded-lg border border-line">
-                  <div className="flex flex-wrap items-end justify-between gap-3 bg-canvas px-4 py-3">
-                    <div className="min-w-0">
-                      <p className="text-xs font-medium text-ink-subtle">สกอร์ล่าสุด</p>
-                      <p className="font-semibold text-ink">{latestScoreEvent?.name ?? "รายการล่าสุด"}</p>
-                      {latestScoreEvent?.event_date ? (
-                        <p className="text-sm text-ink-muted">{formatThaiDateShort(latestScoreEvent.event_date)}</p>
-                      ) : null}
-                    </div>
-                    <dl className="flex gap-6 text-center">
-                      <div>
-                        <dt className="text-xs font-medium text-ink-subtle">สกอร์รวม (Gross)</dt>
-                        <dd className="text-kpi font-semibold tabular-nums text-ink">
-                          {latestScoredRegistration.gross_score ?? <span className="text-sm font-medium text-ink-subtle">{UNSET}</span>}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-medium text-ink-subtle">สกอร์สุทธิ (Net)</dt>
-                        <dd className="text-kpi font-semibold tabular-nums text-brand-600">
-                          {latestScoredRegistration.net_score ?? <span className="text-sm font-medium text-ink-subtle">{UNSET}</span>}
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-                  {latestHoleScores.length ? (
-                    <div className="overflow-x-auto border-t border-line">
-                      <table className="w-full min-w-[720px] text-center text-sm tabular-nums">
-                        <caption className="sr-only">สกอร์รายหลุม</caption>
-                        <thead>
-                          <tr className="border-b border-line">
-                            <th className="px-2 py-2 text-left text-xs font-medium text-ink-subtle" scope="row">
-                              หลุม
-                            </th>
-                            {holes.map((hole) => (
-                              <th className="border-l border-line px-1 py-2 text-xs font-medium text-ink-subtle" key={hole} scope="col">
-                                {hole}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          <tr className="border-b border-line">
-                            <th className="px-2 py-2 text-left text-xs font-medium text-ink-subtle" scope="row">
-                              พาร์
-                            </th>
-                            {holes.map((hole) => (
-                              <td className="border-l border-line px-1 py-2 text-ink-muted" key={hole}>
-                                {holeByNumber.get(hole)?.par ?? ""}
-                              </td>
-                            ))}
-                          </tr>
-                          <tr>
-                            <th className="px-2 py-2 text-left text-xs font-medium text-ink-subtle" scope="row">
-                              สกอร์
-                            </th>
-                            {holes.map((hole) => (
-                              <td className="border-l border-line px-1 py-2 font-semibold text-ink" key={hole}>
-                                {holeByNumber.get(hole)?.strokes ?? ""}
-                              </td>
-                            ))}
-                          </tr>
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : null}
-                </section>
-              ) : null}
-
-              {scoreHistory?.length ? (
+              {scored.length ? (
                 <ul className="grid gap-3">
-                  {scoreHistory.map((score) => {
-                    const event = firstRelated(score.events);
-                    const entered = Boolean(score.score_status) && score.score_status !== "not_entered";
-                    return (
-                      <li className="rounded-lg border border-line p-4" key={score.id}>
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="font-semibold text-ink">{event?.name ?? "กิจกรรม"}</p>
-                            <p className="mt-0.5 text-sm text-ink-muted">
-                              {formatThaiDateShort(event?.event_date)} · {event?.venue || NO_VENUE}
-                            </p>
-                          </div>
-                          <StatusBadge kind="score" status={score.score_status ?? "not_entered"}>
-                            {getScoreStatusLabel(score.score_status)}
-                          </StatusBadge>
-                        </div>
-                        {entered ? (
-                          <dl className="mt-3 grid grid-cols-3 gap-2 sm:grid-cols-5">
-                            {[
-                              ["สกอร์รวม (Gross)", orUnset(score.gross_score)],
-                              ["สกอร์สุทธิ (Net)", orUnset(score.net_score)],
-                              ["สเตเบิลฟอร์ด", orUnset(score.stableford_points)],
-                              ["ไฟลท์", orUnset(score.flight)],
-                              ["อันดับ", score.overall_rank ? String(score.overall_rank) : UNSET],
-                            ].map(([label, value]) => (
-                              <div className="min-w-0 rounded-md bg-canvas px-3 py-2" key={label}>
-                                <dt className="text-xs font-medium text-ink-subtle">{label}</dt>
-                                <dd className="mt-0.5 font-semibold tabular-nums text-ink">{value}</dd>
-                              </div>
-                            ))}
-                          </dl>
-                        ) : null}
-                      </li>
-                    );
-                  })}
+                  {scored.slice(0, SCORES_SHOWN).map((event) => (
+                    <ScoreItem event={event} key={event.id} query={query}>
+                      {event === latestScored && holeScores?.length ? <HoleTable scores={holeScores} /> : null}
+                    </ScoreItem>
+                  ))}
                 </ul>
               ) : (
                 <EmptyNote>ยังไม่มีสกอร์ ผลจะขึ้นที่นี่หลังผู้ดูแลประกาศผล</EmptyNote>
               )}
+              {scored.length > SCORES_SHOWN ? (
+                <a className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href="#sign-ups">
+                  รายการก่อนหน้านี้อยู่ในประวัติการสมัคร
+                </a>
+              ) : null}
 
               <div className="mt-6">
                 <h3 className="flex items-center gap-2 text-base font-semibold text-ink">
@@ -1505,26 +1108,29 @@ export async function MemberHome({
               ) : null}
               {notifications?.length ? null : <p className="text-sm text-ink-muted">ยังไม่มีแจ้งเตือน</p>}
               <ul className="grid gap-2">
-                {(notifications ?? []).map((item) => (
-                  <li
-                    className={`rounded-lg px-3 py-2.5 ${item.read_at ? "bg-canvas" : "border-l-4 border-gold-500 bg-white ring-1 ring-inset ring-line"}`}
-                    key={item.id}
-                  >
-                    <p className="text-sm font-semibold text-ink">
-                      {item.read_at ? null : <span className="sr-only">ใหม่: </span>}
-                      {item.subject}
-                    </p>
-                    <p className="mt-0.5 whitespace-pre-line text-sm text-ink-muted">{item.body}</p>
-                    <p className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-xs text-ink-subtle">
-                      {formatThaiDateTime(item.created_at)}
-                      {notificationLink(item) ? (
-                        <Link className="inline-flex min-h-11 items-center text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href={notificationLink(item) as string}>
-                          ดูรายละเอียด
-                        </Link>
-                      ) : null}
-                    </p>
-                  </li>
-                ))}
+                {(notifications ?? []).map((item) => {
+                  const link = noticeLink("metadata" in item ? item.metadata : null);
+                  return (
+                    <li
+                      className={`rounded-lg px-3 py-2.5 ${item.read_at ? "bg-canvas" : "border-l-4 border-gold-500 bg-white ring-1 ring-inset ring-line"}`}
+                      key={item.id}
+                    >
+                      <p className="text-sm font-semibold text-ink">
+                        {item.read_at ? null : <span className="sr-only">ใหม่: </span>}
+                        {item.subject}
+                      </p>
+                      <p className="mt-0.5 whitespace-pre-line text-sm text-ink-muted">{item.body}</p>
+                      <p className="mt-1 flex flex-wrap items-center justify-between gap-x-3 text-xs text-ink-subtle">
+                        {formatThaiDateTime(item.created_at)}
+                        {link ? (
+                          <Link className="inline-flex min-h-11 items-center text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href={link}>
+                            ดูรายละเอียด
+                          </Link>
+                        ) : null}
+                      </p>
+                    </li>
+                  );
+                })}
               </ul>
             </MemberSection>
           ) : null}

@@ -15,21 +15,30 @@ export async function notifyPaymentDecision(
   {
     actorUserId,
     amount,
+    canSendAgain = true,
     clubId,
+    formEntryId,
     itemTitle,
     memberId,
     paymentId,
     purpose,
+    reason,
     receiptNo,
     status,
   }: {
     actorUserId: string | null;
     amount: number;
+    /** After a refusal: false when a new slip makes no sense (the entry was cancelled). */
+    canSendAgain?: boolean;
     clubId: string;
+    /** An entry made on the entry form (its registration id): it has a page of its own, with the slip form on it. */
+    formEntryId?: string | null;
     itemTitle: string;
     memberId: string | null;
     paymentId: string;
     purpose: string;
+    /** Why the slip was refused, in words for the payer. */
+    reason?: string | null;
     receiptNo?: string | null;
     status: "approved" | "rejected" | "refunded";
   },
@@ -42,7 +51,10 @@ export async function notifyPaymentDecision(
       subject: "ชำระเงินเรียบร้อย",
     },
     refunded: { body: `${itemTitle} ยอด ${money} คืนเงินแล้ว`, subject: "คืนเงินแล้ว" },
-    rejected: { body: `${itemTitle} สลิปไม่ผ่านการตรวจ ส่งสลิปใหม่ในหน้าสมาชิก หรือติดต่อเหรัญญิก`, subject: "สลิปไม่ผ่านการตรวจ" },
+    rejected: {
+      body: `${itemTitle} สลิปไม่ผ่านการตรวจ${reason?.trim() ? `: ${reason.trim()}` : ""} ${canSendAgain ? `ส่งสลิปใหม่ใน${formEntryId ? "หน้าการแข่งขันนี้" : "หน้าสมาชิก"} หรือติดต่อเหรัญญิก` : "ติดต่อเหรัญญิกถ้ามีข้อสงสัย"}`,
+      subject: "สลิปไม่ผ่านการตรวจ",
+    },
   }[status];
 
   try {
@@ -53,7 +65,7 @@ export async function notifyPaymentDecision(
       created_by: actorUserId,
       member_id: memberId,
       metadata: {
-        link: status === "approved" ? `/receipts/${paymentId}` : "/member#todo",
+        link: formEntryId ? `/member/events/${formEntryId}#payment` : status === "approved" ? `/receipts/${paymentId}` : "/member#todo",
         payment_id: paymentId,
         purpose,
         receipt_no: receiptNo ?? null,

@@ -116,7 +116,7 @@ describe("mergeAuditRows", () => {
 describe("buildMemberPreview", () => {
   it("lists appointments, slips to attach, unread notices and expiring membership", () => {
     const items = buildMemberPreview({
-      events: [{ date: "2026-12-20", id: "e1", name: "ออกรอบประจำเดือน", status: "pending_payment" }],
+      events: [{ date: "2026-12-20", id: "e1", name: "ออกรอบประจำเดือน", state: { label: "รอชำระเงิน", tone: "warning" } }],
       lessons: [{ date: "2026-11-25", id: "l1", status: "waitlist", title: "พื้นฐานวงสวิง" }],
       membership: { daysLeft: 10, endsOn: "2026-12-03", state: "expiring" },
       pendingPayments: [{ amount: 1000, id: "p1", label: "ค่าออกรอบ" }],
@@ -124,6 +124,7 @@ describe("buildMemberPreview", () => {
     });
     expect(items.map((item) => item.kind)).toEqual(["lesson", "event", "payment", "notification", "membership"]);
     expect(items[0].detail).toBe("อยู่ในคิวสำรอง");
+    expect(items[1]).toMatchObject({ detail: "รอชำระเงิน", tone: "warning" });
     expect(items[2].title).toBe("ค่าออกรอบ 1,000 บาท");
     expect(items[4].detail).toBe("เหลือ 10 วัน");
   });

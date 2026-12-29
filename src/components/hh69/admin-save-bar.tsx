@@ -21,10 +21,23 @@ function snapshot(form: HTMLFormElement) {
  * Put it as the last child of the <form>; the form should be keyed by what was saved so the bar
  * starts clean after each save.
  */
-export function Hh69SaveBar({ disabled, hint, label }: { disabled: boolean; /** shown while nothing is changed */ hint: string; label: string }) {
+export function Hh69SaveBar({
+  disabled,
+  hint,
+  label,
+  pending: sentByPage,
+}: {
+  disabled: boolean;
+  /** shown while nothing is changed */
+  hint: string;
+  label: string;
+  /** For a form its page sends itself (onSubmit + transition): the browser's form status does not see that. */
+  pending?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [dirty, setDirty] = useState(false);
-  const { pending } = useFormStatus();
+  const status = useFormStatus();
+  const pending = sentByPage ?? status.pending;
   // While the save is on its way, leaving the page is what should happen.
   const sending = useRef(false);
   useEffect(() => {
@@ -91,9 +104,9 @@ export function Hh69SaveBar({ disabled, hint, label }: { disabled: boolean; /** 
       <p aria-live="polite" className={`text-sm ${dirty ? "font-semibold text-warning" : "text-ink-muted"}`}>
         {dirty ? "มีการแก้ไขที่ยังไม่บันทึก" : hint}
       </p>
-      <SubmitButton className={`${buttonClass("primary", "lg")} w-full sm:w-fit`} disabled={disabled} pendingText="กำลังบันทึก...">
+      <SubmitButton className={`${buttonClass("primary", "lg")} w-full sm:w-fit`} disabled={disabled || pending} pendingText="กำลังบันทึก...">
         <SaveIcon aria-hidden="true" className="size-4" />
-        {label}
+        {sentByPage ? "กำลังบันทึก..." : label}
       </SubmitButton>
     </div>
   );

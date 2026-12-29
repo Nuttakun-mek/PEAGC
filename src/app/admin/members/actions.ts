@@ -684,7 +684,7 @@ export async function declineApplicant(formData: FormData) {
   backToReview(formData, memberId, decision === "return" ? "review-returned" : "review-rejected");
 }
 
-const openRegistrationStatuses = ["registered", "pending_payment", "payment_review", "paid", "waitlist"];
+const openRegistrationStatuses = ["registered", "pending_review", "pending_payment", "payment_review", "paid", "waitlist"];
 
 /**
  * Soft-delete: the member disappears from lists, pickers and reports but the row, its number

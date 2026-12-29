@@ -19,7 +19,8 @@ const MAX_ROUNDS = 5;
  * rows with `deleted_at`. Slips still pending or in review are never touched; payment records and
  * receipts stay. Idempotent: a file is listed only until it is marked.
  * Also deletes direct uploads (big slips / scorecards sent straight to storage) that were never
- * finalized by a form and are older than a day.
+ * finalized by a form and are older than a day, and bank statement lines that belong to no payment
+ * 90 days after they were imported (they hold names of other people).
  */
 export async function GET(request: Request) {
   const secret = process.env.CRON_SECRET;
@@ -35,6 +36,9 @@ export async function GET(request: Request) {
     console.error("[cron.payments] abandoned uploads:", error instanceof Error ? error.message : String(error));
     abandoned = { error: "abandoned-uploads-failed" };
   }
+  const { data: bankLines, error: bankError } = await admin.rpc("purge_unmatched_bank_lines");
+  if (bankError) logDbError("cron.payments bank lines", bankError);
+
   const perClub = new Map<string, number>();
   let deleted = 0;
   let failed = 0;
@@ -43,7 +47,7 @@ export async function GET(request: Request) {
     const { data, error } = await admin.rpc("payment_slip_files_due_for_purge", { p_limit: 500 });
     if (error) {
       logDbError("cron.payments purge list", error);
-      return NextResponse.json({ abandoned, deleted, error: "purge-list-failed", failed }, { status: 500 });
+      return NextResponse.json({ abandoned, bankLines, deleted, error: "purge-list-failed", failed }, { status: 500 });
     }
     const due = (data ?? []) as DueFile[];
     if (!due.length) break;
@@ -94,5 +98,5 @@ export async function GET(request: Request) {
     });
   }
 
-  return NextResponse.json({ abandoned, deleted, failed });
+  return NextResponse.json({ abandoned, bankLines, deleted, failed });
 }

@@ -24,6 +24,8 @@ export type MemberRow = {
   personal_data_erased_at?: string | null;
   applicant_type?: string | null;
   archived_at?: string | null;
+  /** typed by the applicant, until the association directory confirms or replaces it */
+  association_member_code?: string | null;
   avatar_url?: string | null;
   coach_request_status?: string | null;
   created_at?: string | null;

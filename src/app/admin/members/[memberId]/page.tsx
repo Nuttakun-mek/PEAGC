@@ -5,6 +5,8 @@ import { BadgeCheck, ChevronDown, Eye, History, KeyRound } from "lucide-react";
 import { LessonApplicantMemberPanel } from "@/components/lesson-applicant-member-panel";
 import { MemberPasswordReset } from "@/components/member-password-reset";
 import { MemberAvatar } from "@/components/member-avatar";
+import { SignupHistory } from "@/components/member-signup-history";
+import { MemberScoringProfile } from "@/components/score-analysis-profile";
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -27,6 +29,7 @@ import {
 } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { employeeMatchReasonLabels } from "@/lib/labels";
+import { creditSummary } from "@/lib/lessons/credits";
 import {
   bookingStatusLabels,
   effectiveMatchStatus,
@@ -42,10 +45,10 @@ import {
   notificationTypeLabels,
   paymentPurposeLabels,
   paymentStatusLabels,
-  registrationStatusLabels,
 } from "@/lib/members/member-360";
 import { type Member360Data, sampleMember360 } from "@/lib/members/member-360-data";
 import { isMemberId, loadMember360 } from "@/lib/members/member-360-load";
+import { checkedScore, eventState, rankLabel } from "@/lib/members/my-events";
 import { createClient } from "@/lib/supabase/server";
 
 export const metadata = { title: "ข้อมูลสมาชิก" };
@@ -131,6 +134,19 @@ function Section({
       </div>
       {children}
     </section>
+  );
+}
+
+/** What is over, folded: the list of sign-ups above already names it. */
+function Past({ children, count }: { children: React.ReactNode; count: number }) {
+  return (
+    <details className="group/past mt-5">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-ink-muted [&::-webkit-details-marker]:hidden">
+        ย้อนหลัง <span className="tabular-nums">{count.toLocaleString("th-TH")}</span> รายการล่าสุด
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-ink-subtle transition group-open/past:rotate-180" />
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -266,6 +282,7 @@ function DirectoryCard({ data, suffix }: { data: Member360Data; suffix: string }
   const linked = Boolean(member.employee_directory_id);
   const status = effectiveMatchStatus(member.employee_match_status, linked ? directory : null, linked);
   const reason = member.employee_match_detail?.reason ? employeeMatchReasonLabels[member.employee_match_detail.reason] : null;
+  const typedNumber = member.association_member_code === directory?.association_member_code ? null : member.association_member_code;
   const code = directory?.employee_code ?? member.employee_code;
   return (
     <Section
@@ -309,6 +326,11 @@ function DirectoryCard({ data, suffix }: { data: Member360Data; suffix: string }
       ) : (
         <p className={emptyText}>{member.employee_code ? "ไม่พบรหัสพนักงานนี้ในฐานสมาชิกสมาคม" : "ยังไม่ได้กรอกรหัสพนักงาน"}</p>
       )}
+      {typedNumber ? (
+        <p className="mt-3 text-sm text-ink-muted">
+          เลขสมาชิกสมาคมสโมสรที่สมาชิกแจ้ง <span className="font-medium tabular-nums text-ink">{typedNumber}</span>
+        </p>
+      ) : null}
     </Section>
   );
 }
@@ -390,7 +412,8 @@ function PointsCard({ data }: { data: Member360Data }) {
 }
 
 function LessonsSection({ data }: { data: Member360Data }) {
-  const { credits, lessons, packages } = data;
+  const { lessons, packages } = data;
+  const credits = packages && creditSummary(packages);
   const columns: Column[] = [{ label: "วันที่" }, { label: "รอบเรียน" }, { label: "ผู้สอน" }, { label: "สถานะ" }];
   const grid = "md:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)_minmax(0,1fr)_7rem]";
   const toRows = (rows: Member360Data["lessons"]["upcoming"]) =>
@@ -415,24 +438,16 @@ function LessonsSection({ data }: { data: Member360Data }) {
 
   return (
     <Section icon={appIcons.lessons} id="lessons" title="การเรียน">
-      {(packages.available && packages.rows.length) || (credits.available && credits.balance !== null) ? (
+      {credits ? (
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {credits.available && credits.balance !== null ? (
-            <p className="rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink-muted">
-              เครดิตเรียนคงเหลือ <span className="text-h3 font-semibold tabular-nums text-ink">{credits.balance.toLocaleString("th-TH")}</span> ครั้ง
-            </p>
-          ) : null}
-          {packages.rows.map((row) => (
-            <div className="rounded-lg border border-line bg-canvas px-3 py-2 text-sm" key={row.id}>
-              <p className="font-medium text-ink">{row.name}</p>
-              <p className="text-ink-muted">
-                {row.creditsLeft !== null ? (
-                  <>
-                    เหลือ <span className="tabular-nums">{row.creditsLeft.toLocaleString("th-TH")}</span>
-                    {row.creditsTotal !== null ? <span className="tabular-nums"> / {row.creditsTotal.toLocaleString("th-TH")}</span> : null} ครั้ง
-                  </>
-                ) : null}
-                {row.expiresOn ? ` · หมดอายุ ${formatThaiDate(row.expiresOn)}` : ""}
+          <p className="rounded-lg border border-line bg-canvas px-3 py-2 text-sm text-ink-muted">
+            เครดิตเรียนคงเหลือ <span className="text-h3 font-semibold tabular-nums text-ink">{credits.available.toLocaleString("th-TH")}</span> ครั้ง
+          </p>
+          {credits.usable.map((row) => (
+            <div className="rounded-lg border border-line bg-canvas px-3 py-2 text-sm" key={row.enrollment_id}>
+              <p className="font-medium text-ink">{row.package_name}</p>
+              <p className="tabular-nums text-ink-muted">
+                เหลือ {row.credits_remaining.toLocaleString("th-TH")} ครั้ง · หมดอายุ {formatThaiDate(row.expires_at)}
               </p>
             </div>
           ))}
@@ -444,10 +459,9 @@ function LessonsSection({ data }: { data: Member360Data }) {
           <h3 className={subTitle}>รอบที่จะถึง</h3>
           {lessons.upcoming.length ? <RowList columns={columns} grid={grid} rows={toRows(lessons.upcoming)} /> : <p className={emptyText}>ไม่มีรอบเรียนที่จองไว้</p>}
           {lessons.past.length ? (
-            <>
-              <h3 className={subTitle}>ย้อนหลัง {lessons.past.length.toLocaleString("th-TH")} รอบล่าสุด</h3>
+            <Past count={lessons.past.length}>
               <RowList columns={columns} grid={grid} rows={toRows(lessons.past)} />
-            </>
+            </Past>
           ) : null}
         </>
       ) : (
@@ -460,41 +474,47 @@ function LessonsSection({ data }: { data: Member360Data }) {
 function EventsSection({ data, suffix }: { data: Member360Data; suffix: string }) {
   const { events } = data;
   const columns: Column[] = [{ label: "วันที่" }, { label: "กิจกรรม" }, { label: "สถานะ" }, { label: "เช็กอิน · สกอร์", named: true }];
-  const grid = "md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)_9rem_minmax(0,1.2fr)]";
+  const grid = "md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)_minmax(0,1.2fr)_minmax(0,1.2fr)]";
   const toRows = (rows: Member360Data["events"]["upcoming"]) =>
-    rows.map((row) => ({
-      cells: [
-        <span className="whitespace-nowrap" key="date">
-          {formatThaiDateShort(row.date)}
-        </span>,
-        <>
-          <Link className={link} href={`/admin/events/${row.eventId}${suffix}`}>
-            {row.name}
-          </Link>
-          {row.venue ? <span className="block text-xs text-ink-subtle">{row.venue}</span> : null}
-        </>,
-        <StatusBadge key="status" kind="registration" status={row.status}>
-          {registrationStatusLabels[row.status] ?? row.status}
-        </StatusBadge>,
-        <>
-          {row.checkedInAt ? <span className="block">เช็กอิน {formatThaiDateTime(row.checkedInAt)}</span> : null}
-          {row.score ? (
-            <span className="block tabular-nums text-ink-muted">
-              {[
-                row.score.gross !== null ? `สกอร์ ${row.score.gross}` : null,
-                row.score.net !== null ? `สุทธิ ${row.score.net}` : null,
-                row.score.points !== null ? `${row.score.points} คะแนน` : null,
-                row.score.rank !== null ? `อันดับ ${row.score.rank}` : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
+    rows.map((row) => {
+      const state = eventState(row);
+      const score = checkedScore(row);
+      return {
+        cells: [
+          <span className="whitespace-nowrap" key="date">
+            {formatThaiDateShort(row.date)}
+          </span>,
+          <>
+            <Link className={link} href={`/admin/events/${row.eventId}${suffix}`}>
+              {row.name}
+            </Link>
+            <span className="block text-xs text-ink-subtle">
+              {[row.venue, row.division && `ประเภท${row.division}`, row.group && `ก๊วน ${row.group.no}`].filter(Boolean).join(" · ")}
             </span>
-          ) : null}
-          {!row.checkedInAt && !row.score ? <span className="text-ink-subtle">ยังไม่มี</span> : null}
-        </>,
-      ],
-      key: row.id,
-    }));
+          </>,
+          <StatusBadge key="status" tone={state.tone}>
+            <span className="whitespace-normal">{state.label}</span>
+          </StatusBadge>,
+          <>
+            {row.checkedInAt ? <span className="block">เช็กอิน {formatThaiDateTime(row.checkedInAt)}</span> : null}
+            {score ? (
+              <span className="block tabular-nums text-ink-muted">
+                {[
+                  score.gross !== null ? `สกอร์ ${score.gross}` : null,
+                  score.net !== null ? `สุทธิ ${score.net}` : null,
+                  score.points !== null ? `${score.points} คะแนน` : null,
+                  score.rank !== null ? `${rankLabel(row)} ${score.rank}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            ) : null}
+            {!row.checkedInAt && !score ? <span className="text-ink-subtle">ยังไม่มี</span> : null}
+          </>,
+        ],
+        key: row.id,
+      };
+    });
 
   return (
     <Section icon={appIcons.events} id="events" title="กิจกรรม">
@@ -503,10 +523,9 @@ function EventsSection({ data, suffix }: { data: Member360Data; suffix: string }
           <h3 className={subTitle}>ที่จะถึง</h3>
           {events.upcoming.length ? <RowList columns={columns} grid={grid} rows={toRows(events.upcoming)} /> : <p className={emptyText}>ไม่มีกิจกรรมที่สมัครไว้</p>}
           {events.past.length ? (
-            <>
-              <h3 className={subTitle}>ย้อนหลัง</h3>
+            <Past count={events.past.length}>
               <RowList columns={columns} grid={grid} rows={toRows(events.past)} />
-            </>
+            </Past>
           ) : null}
         </>
       ) : (
@@ -751,9 +770,19 @@ export default async function Member360Page({ params, searchParams }: PageProps)
             <PointsCard data={data} />
           </div>
           <div className="grid min-w-0 gap-4 lg:order-1 lg:gap-6">
+            <Section icon={appIcons.enroll} id="sign-ups" title="ประวัติการสมัคร">
+              {data.history.length ? (
+                <div className="mt-4">
+                  <SignupHistory rows={data.history} />
+                </div>
+              ) : (
+                <p className={emptyText}>ยังไม่เคยสมัครเรียนหรือกิจกรรม</p>
+              )}
+            </Section>
             <LessonsSection data={data} />
             <LessonApplicantMemberPanel clubId={access.clubId} isBypass={access.isBypass} memberId={member.id} query={query} />
             <EventsSection data={data} suffix={suffix} />
+            {access.isBypass ? null : <MemberScoringProfile memberId={member.id} />}
             <PaymentsSection data={data} suffix={suffix} />
             <NotificationsSection data={data} />
             <AuditSection data={data} suffix={suffix} />

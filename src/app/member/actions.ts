@@ -5,6 +5,7 @@ import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { eventErrorToStatus } from "@/lib/events/pairing";
+import { loadMyEvent } from "@/lib/members/my-events";
 import { requireModuleOpen } from "@/lib/modules-server";
 import { recordAudit } from "@/lib/audit";
 import { fromBangkokInputValue, rpcErrorToStatus } from "@/lib/lessons/booking";
@@ -193,40 +194,33 @@ export async function cancelEventRegistration(formData: FormData) {
     redirect("/member?status=registration-cancel-failed");
   }
 
+  // Read with the server's rights (only this member's own row), so that no payment can be overlooked.
   const admin = createAdminClient();
-  const { data: registration } = await admin
-    .from("event_registrations")
-    .select("id, event_id, status")
-    .eq("id", registrationId)
-    .eq("club_id", member.club_id)
-    .eq("member_id", member.id)
-    .maybeSingle();
-
-  if (
-    !registration ||
-    !["registered", "pending_payment", "payment_review", "waitlist"].includes(registration.status)
-  ) {
-    redirect("/member?status=registration-cancel-closed");
+  const event = await loadMyEvent(admin, member.id, registrationId);
+  if (event?.cancel !== "self") {
+    redirect(`/member?status=${event?.cancel === "ask" ? "registration-cancel-locked" : "registration-cancel-closed"}`);
   }
 
-  const { error } = await admin
+  // Only from the state just read: staff may have decided about it in the same moment.
+  const { data: cancelled, error } = await admin
     .from("event_registrations")
     .update({ status: "cancelled", updated_by: user.id })
-    .eq("id", registration.id)
-    .eq("member_id", member.id);
+    .eq("id", event.id)
+    .eq("status", event.status)
+    .select("id");
 
-  if (error) {
+  if (error || !cancelled.length) {
     redirect("/member?status=registration-cancel-failed");
   }
 
   await admin.from("audit_logs").insert({
     action: "event_registration.cancelled_by_member",
     actor_user_id: user.id,
-    before_data: registration,
+    before_data: { event_id: event.eventId, id: event.id, status: event.status },
     club_id: member.club_id,
-    entity_id: registration.id,
+    entity_id: event.id,
     entity_type: "event_registrations",
-    metadata: { event_id: registration.event_id, source: "member.portal" },
+    metadata: { event_id: event.eventId, source: "member.portal" },
   });
 
   redirect("/member?status=registration-cancelled");

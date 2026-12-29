@@ -96,8 +96,10 @@ test("staff send the application back: it keeps waiting and carries the reason",
 test("the applicant sees what to fix, saves again, and staff see it came back", async ({ page }) => {
   await signIn(page, login);
   await expect(page).toHaveURL(/\/member/);
-  await expect(page.getByText("เจ้าหน้าที่ขอให้แก้ไขใบสมัคร")).toBeVisible();
-  await expect(page.getByText(returnReason)).toBeVisible();
+  await expect(page.getByText("เจ้าหน้าที่ขอให้แก้ไขใบสมัคร", { exact: true })).toBeVisible();
+  await expect(page.getByText(returnReason, { exact: true })).toBeVisible();
+  // The same is in the member's inbox (and went to their phone).
+  await expect(page.locator("#inbox")).toContainText(returnReason);
 
   await page.getByRole("link", { name: "แก้ไขใบสมัคร" }).click();
   await expect(page).toHaveURL(/\/profile/);

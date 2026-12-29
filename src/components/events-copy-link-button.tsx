@@ -6,10 +6,23 @@ import { useState } from "react";
 import { buttonClass } from "@/components/ui/styles";
 
 /**
- * Copies the public link of an event (`/events/<id>`) so staff can paste it into a chat group;
- * the page has a preview image and description. Falls back to the share sheet / a prompt.
+ * Copies a public link (the event page, or its sign-up form) so staff can paste it into a chat
+ * group; the page has a preview image and description. Falls back to the share sheet / a prompt.
  */
-export function EventsCopyLinkButton({ path, title }: { path: string; title: string }) {
+export function EventsCopyLinkButton({
+  label = "คัดลอกลิงก์กิจกรรม",
+  path,
+  size = "md",
+  title,
+  variant = "secondary",
+}: {
+  label?: string;
+  path: string;
+  size?: "sm" | "md" | "lg";
+  title: string;
+  /** "primary" where sending the link is the one thing to do next. */
+  variant?: "primary" | "secondary";
+}) {
   const [copied, setCopied] = useState(false);
 
   async function copy() {
@@ -28,9 +41,9 @@ export function EventsCopyLinkButton({ path, title }: { path: string; title: str
   }
 
   return (
-    <button className={buttonClass("secondary", "md")} onClick={copy} type="button">
+    <button className={buttonClass(variant, size)} onClick={copy} type="button">
       {copied ? <Check className="size-4" aria-hidden="true" /> : <Link2 className="size-4" aria-hidden="true" />}
-      <span aria-live="polite">{copied ? "คัดลอกแล้ว" : "คัดลอกลิงก์กิจกรรม"}</span>
+      <span aria-live="polite">{copied ? "คัดลอกแล้ว" : label}</span>
     </button>
   );
 }

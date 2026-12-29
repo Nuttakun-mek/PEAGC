@@ -234,6 +234,8 @@ test("staff see the group's progress and can hide the live standings", async ({ 
   await signIn(page, admin);
   await expect(page).toHaveURL(/\/admin/);
   await page.goto(`/admin/events/${eventId}/scoring`);
+  // The group keeps the score, so the cards nobody waits for are folded.
+  for (const block of ["open", "confirmed"]) await page.locator(`[data-card-block="${block}"] summary`).click();
   await expect(page.locator(`#card-${regs.b} [data-live-note]`)).toHaveText("ก๊วนกรอกแล้ว 1/18 หลุม");
   await expect(page.locator(`#card-${regs.a}`)).toContainText("ก๊วนกรอก");
   if (process.env.E2E_SHOTS) await page.locator("#live").screenshot({ path: `${process.env.E2E_SHOTS}/live-staff-panel.png` });

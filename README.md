@@ -34,6 +34,31 @@ Group scoring and live leaderboard (`20261224170000_live_group_scoring.sql`; app
 
 Order of Merit (`20261225090000_order_of_merit.sql`; apply it before deploying the code that uses it): `/admin/events/merit` ("อันดับสะสม" on the events page) shows the season standings per calendar year, worked out in `src/lib/scoring/merit.ts` from each published competition's latest `leaderboard_snapshots` row. Only members score: guests are dropped and members ranked again among themselves. Each event gives the points of the club's table for the member's place (tied places share their points) times the event's `competitions.merit_weight` (0 = not counted, 1, 1.5, 2, 3), plus points for playing (also with no return). `club_merit_settings` holds the table, the points for playing, best-N events counted (0 = all), ranking overall or inside each flight, and `members_visible`; while that is off members see nothing, once on `/member/merit` (linked from the scores section of `/member`) shows the standings with shortened names. Test: `e2e/flows/order-of-merit.spec.ts`.
 
+## Competitions: from the sign-up link to the results
+
+Every step runs on the ordinary event (`events`, `event_registrations`), so a selection day, a club competition and an open day use the same pages. Migrations `20261230100000_event_entry_form.sql`, `20261230110000_event_payment_checks.sql`, `20261230120000_event_score_links.sql` and `20261230130000_event_results_flow.sql`; apply them before deploying the code that uses them.
+
+| Step | Staff | Entrant |
+| --- | --- | --- |
+| Open the sign-up | `/admin/events/<id>`: who may enter (`events.entry_mode`: one press on the member page, the form for signed-in members, or the form for anyone with the link), link name, opening times, divisions, fee, announcement, lookup link for the association number | `/apply/<slug>` |
+| Enter | | details → read the announcement and tick "รับทราบ" → pay and attach the slip → send. Entry number and own page `/apply/entry/<token>`; entry number + phone at `/apply` finds it again |
+| Check | `/admin/events/<id>/entries`: compared with the newest association directory (ok, name differs, not found, ...); staff always decide: approve the person and the slip in one press (finance roles), many at once, send back, turn down | sees the state and the reason on their page |
+| Money | `/admin/payments`: slip QR read for the bank reference (one reference pays once), the bank's statement file matched with the slips, "ต้องคืนเงิน" for people turned down after paying | |
+| Groups | `/admin/events/<id>/pairing`: automatic draft, drag and drop (or tap a name, tap a group), publish | group, tee time and start hole |
+| Scores | `/admin/events/<id>/scoring`: the scoring method, and who types (`competitions.scorer_mode`): anyone in the group for everybody, one named person per group, or each their own card. A QR per group on the tee sheet opens `/score/<token>` | hole by hole on a phone without signing in; signed with the last 4 digits of the signer's phone. Members can also use `/member/scoring` |
+| Standings | `/events/<id>/leaderboard`, live, per division | the same |
+| Results | `/admin/events/<id>/results`: main and reserve per division, publish | `/events/<id>/results`, own result on their page |
+| Analysis | `/admin/events/<id>/analysis`: how hard each hole played against its stroke index, and every player's strong and weak spots, two players side by side | `/events/<id>/stats` (no names), own round on their page |
+
+A member finds all of it on one page, `/member/events/<registration id>`: what to do now, group and tee time, slip, score card, result, announcement and course. It stays open as history after the event is archived.
+
+- **Entry and money are two checks, in either order.** An entry stays `pending_review` until staff approve it even when the money has been confirmed, and is in the draw only after the check. With `events.slip_with_entry` off, people pay after the check instead.
+- **The announcement has a version** (`events.entry_terms_version`, +1 by trigger when the text changes); the version each entrant acknowledged is kept on `event_entries`.
+- **One member database.** An entry belongs to a member when employee code and name are the same, at once or later when the person is approved as a member; same code with another name waits for staff. Groups, slips and scores follow. "ประวัติการสมัคร" on the member page and the staff member page lists lessons and competitions.
+- **What the public can see**: short names ("สมชาย ใ."), never phone, employee code or entry number (entry number + phone opens an entry). `event_entries.access_token` and `event_score_links.token` cannot be read through the API.
+- **Personal data** of entrants who never became members is erased 90 days after the event (`erase_event_entries`, daily cron, or the button for club admins from day 8).
+- **Course difficulty**: `/admin/events/courses` takes par, stroke index (ลำดับความยาก) and yards per tee as the course prints them; the lines of a scorecard can be pasted.
+
 ## Tech Stack
 
 - Next.js 16 App Router
@@ -130,12 +155,13 @@ shell binary.
 - `src/lib/directory/import.ts` - header mapping, status normalisation, and row parsing for the directory upload (Vitest tests)
 - `src/components/member-card.tsx`, `status-banner.tsx`, `employee-code-checker.tsx` - member UX building blocks (digital member card, toned feedback banners, live code check)
 - `src/app/admin/events` - admin event list, search, create, and edit workflow
-- `src/app/admin/events/[eventId]` - event day operations: participant list with check-in / no-show / cancel, pairing board (generate groups, auto-assign, move players, edit tee time / start hole), waitlist view
+- `src/app/admin/events/[eventId]` - the event's overview: what to do next, the sign-up link, participant list with check-in / no-show / cancel, waitlist view
+- `src/app/admin/events/[eventId]/pairing` - pairing board: automatic draft, drag and drop or tap, edit tee time / start hole, publish; `src/app/admin/events/[eventId]/tee-sheet` prints it, `src/app/events/[eventId]/start-list` is the public list
 - `src/app/admin/events/[eventId]/export` - CSV exports: `?type=participants` (everyone + payment state), `?type=unpaid` (follow-up list), `?type=pairing` (tee sheet for the starter)
-- `src/lib/events/pairing.ts` - pure helpers for seat accounting, tee sheet planning, auto-assignment strategies (Vitest tests)
+- `src/lib/events/pairing.ts`, `pairing-board.ts`, `pairing-draw.ts` - pure helpers for seat accounting, tee sheet planning, moves on the board and the automatic draft (Vitest tests)
 - `src/lib/auth/staff.ts` - shared staff-role guard for server actions and route handlers
 - `src/lib/csv.ts` - Excel-friendly CSV (BOM, CRLF, formula-injection guard) shared by all exports
-- `src/app/admin/events/[eventId]/scoring` - competition rules (versioned), hole-by-hole entry, verify, OCR upload, live leaderboard, publish snapshot, award prizes
+- `src/app/admin/events/[eventId]/scoring` - competition rules (versioned), hole-by-hole entry, verify, OCR upload, live leaderboard, publish snapshot; prizes and the selected team are on `[eventId]/results`
 - `src/app/admin/events/[eventId]/scoring/ocr/[jobId]` - OCR review board: scorecard photo beside an editable grid; flagged cells highlighted, raw marks shown, name→player matching
 - `src/lib/scoring/engine.ts` - pure scoring engine (formats, playing handicap, stroke allocation, stableford, System 36, flights, countback, pickups) with Vitest tests
 - `src/lib/ocr/notation.ts` - deterministic golf notation interpreter (digits incl. Thai, +1/-1/E/0 relative cards, `/` ✓ par, B/Bo/DB/Eagle, X/NR/PU pickups, circle/square cross-check) and Thai/Latin name matching, with tests; `src/lib/ocr/claude.ts` - Claude vision transcription (structured output, refusal fallback)
@@ -188,7 +214,7 @@ Built from the UX/UI audit's phases 2–3 (LINE login/notifications were dropped
 - **Platform** (`20261123092000_platform.sql`): role-based admin menus and page guards (`src/lib/auth/roles.ts`, `requireAdminArea`), Ctrl+K palette, member 360 `/admin/members/[memberId]`, edit log `/admin/audit` (`recordAudit` in `src/lib/audit.ts`), directory import preview, monthly revenue chart, UAT badge (`NEXT_PUBLIC_APP_ENV`), `docs/STAGING_AND_BACKUP.md`, daily DB backup workflow.
 - **Events and scoring** (`20261123097000_golf_courses_handicap.sql`): courses and tees (par / SI / rating / slope), แต้มต่อชมรม (WHS-style) + Handicap Index ทางการ, auto flights, tee sheet, public event page with share image `/events/[eventId]`, live leaderboard, prizes, keypad score entry, player → marker confirmation, OCR sum checks.
 - **Fixes**: `20261123090000_fix_directory_replace_flags.sql` (replace imports no longer flag members who were never linked to the directory), `20261123098000_scope_club_read_policies.sql` (coaches and `member`-role rows can no longer read every member, registration, notification or file).
-- **Crons** (`vercel.json`, all need `CRON_SECRET`): `/api/cron/lessons` (offers, no-shows, credit expiry), `/api/cron/membership` (expiry, reminders, directory grace, points expiry, erasing turned-down applications after 90 days), `/api/cron/payments` (slip retention).
+- **Crons** (`vercel.json`, all need `CRON_SECRET`): `/api/cron/lessons` (offers, no-shows, credit expiry), `/api/cron/membership` (expiry, reminders, directory grace, points expiry, erasing turned-down applications after 90 days and competition entries of people who never joined 90 days after the event), `/api/cron/payments` (slip retention).
 - **Applying the migrations**: `npx supabase db push --db-url "$MIGRATION_DATABASE_URL"`, or paste `supabase/snippets/uat-apply-2026-11-23.sql` (20261116090000 plus the eight above, one transaction, records the versions) into the SQL Editor. Until then the new screens show "ฐานข้อมูลยังไม่ได้อัปเดต" and the old flows keep working.
 - **UAT status (2026-11-23):** remote project `dlaeluakeqcbizvmosdg` has every migration through `20261123098000` applied (via the Management API); `peagc.vercel.app` deploys from `main`.
 

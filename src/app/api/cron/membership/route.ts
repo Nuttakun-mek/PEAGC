@@ -24,6 +24,8 @@ function authorized(request: Request) {
  *   2. แต้มสะสม older than 12 months expire first-in-first-out (src/lib/points).
  *   3. PDPA: applications turned down more than 90 days ago have their personal data erased
  *      (erase_rejected_applicants), and their profile photos are removed from storage.
+ *   4. PDPA: competition entries of people who never became members lose their personal data
+ *      90 days after the event (erase_event_entries). Entries of members stay as their history.
  */
 /** Step 3. Counts only in the result: no names, paths or ids reach the log. */
 async function eraseRejectedApplicants(admin: ReturnType<typeof createAdminClient>) {
@@ -53,6 +55,15 @@ async function eraseRejectedApplicants(admin: ReturnType<typeof createAdminClien
   return { error: photoError, erased: result.erased ?? 0, photos };
 }
 
+/** Step 4. */
+async function eraseOldEntries(admin: ReturnType<typeof createAdminClient>) {
+  const { data, error } = await admin.rpc("erase_event_entries", { p_event: null });
+  if (error) logDbError("cron.membership entries", error);
+  // The function answers -1 when it refuses.
+  const failed = Boolean(error) || data < 0;
+  return { erased: failed ? 0 : (data as number), error: failed };
+}
+
 export async function GET(request: Request) {
   if (!authorized(request)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -70,6 +81,8 @@ export async function GET(request: Request) {
 
   const points = await expireMemberPoints(admin);
   const erase = await eraseRejectedApplicants(admin);
-  console.info("[cron.membership]", JSON.stringify({ erase, lifecycle, points }));
-  return NextResponse.json({ erase, lifecycle, points }, { status: points.error || erase.error ? 500 : 200 });
+  const entries = await eraseOldEntries(admin);
+  const result = { entries, erase, lifecycle, points };
+  console.info("[cron.membership]", JSON.stringify(result));
+  return NextResponse.json(result, { status: points.error || erase.error || entries.error ? 500 : 200 });
 }

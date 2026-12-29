@@ -164,6 +164,13 @@ describe("receiveUpload (direct)", () => {
     expect(fake.removed).toEqual([]);
   });
 
+  it("takes no ticket when nobody is signed in, but still takes a file inside the form", async () => {
+    const fake = fakeSupabase({ objects: uploaded() });
+    expect(await receiveUpload(fake.admin, { directTicket: ticketFor(path) }, { target: "slip", userId: null })).toMatchObject({ ok: false, problem: "upload-missing" });
+    expect(fake.removed).toEqual([]);
+    expect(await receiveUpload(fake.admin, new File([pdf as BlobPart], "slip.pdf"), { target: "slip", userId: null })).toMatchObject({ direct: false, ok: true });
+  });
+
   it("deletes an object whose bytes do not match (PNG sent as .pdf) and refuses it", async () => {
     const fake = fakeSupabase({ objects: { [`payment-proofs/${path}`]: { bytes: png, created_at: "2026-11-26T02:00:00Z" } } });
     const result = await receiveUpload(fake.admin, { directTicket: ticketFor(path) }, { target: "slip", userId: "user-1" });

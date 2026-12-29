@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   type CompetitionRules,
+  NO_DIVISION,
   type PlayerTee,
   computeLeaderboard,
   defaultPeoriaHoles,
   defaultRules,
   doublePeoriaHandicap,
+  flightFor,
+  flightOrder,
   parAdjustmentFor,
   parseRules,
   playingHandicap,
@@ -148,6 +151,53 @@ describe("leaderboard", () => {
       ["นอกไฟลท์", [["out", 1]]],
     ]);
     expect(board.overall.find((p) => p.id === "b1")?.flight).toBe("B");
+  });
+});
+
+describe("ranking by division", () => {
+  const gross = rules({ divisions: ["ชาย", "หญิง"], flightBy: "division", format: "stroke_gross", handicapSource: "none" });
+  const player = (id: string, over: number, division?: string | null) => ({
+    division,
+    handicapIndex: null,
+    id,
+    name: id,
+    strokes: plus({ 1: over }),
+  });
+
+  it("ranks the men and the women each from first place", () => {
+    const board = computeLeaderboard(gross, [player("w1", 4, "หญิง"), player("m1", 2, "ชาย"), player("m2", 0, "ชาย"), player("w2", 6, "หญิง")]);
+    expect(board.flights.map((flight) => [flight.name, flight.players.map((row) => [row.id, row.flightRank])])).toEqual([
+      ["ชาย", [["m2", 1], ["m1", 2]]],
+      ["หญิง", [["w1", 1], ["w2", 2]]],
+    ]);
+    expect(board.overall.map((row) => [row.id, row.rank, row.flight])).toEqual([
+      ["m2", 1, "ชาย"],
+      ["m1", 2, "ชาย"],
+      ["w1", 3, "หญิง"],
+      ["w2", 4, "หญิง"],
+    ]);
+  });
+
+  it("keeps a player without a division (or with one that no longer exists) visible at the end", () => {
+    const board = computeLeaderboard(gross, [player("m1", 2, "ชาย"), player("x", 0), player("y", 1, "อาวุโส")]);
+    expect(board.flights.map((flight) => [flight.name, flight.players.map((row) => row.id)])).toEqual([
+      ["ชาย", ["m1"]],
+      [NO_DIVISION, ["x", "y"]],
+    ]);
+  });
+
+  it("ignores handicap ranges while divisions are in use, and the other way round", () => {
+    const both = { divisions: ["ชาย"], flights: [{ maxHandicap: 36, minHandicap: 0, name: "A" }] };
+    expect(flightFor(rules({ ...both, flightBy: "division" }), 10, "ชาย")).toBe("ชาย");
+    expect(flightFor(rules({ ...both, flightBy: "handicap" }), 10, "ชาย")).toBe("A");
+    expect(flightOrder(rules({ divisions: [], flightBy: "division" }))).toEqual([]);
+    expect(computeLeaderboard(rules({ divisions: [], flightBy: "division" }), [player("m1", 2, "ชาย")]).flights).toEqual([]);
+  });
+
+  it("rules saved before divisions existed keep ranking by handicap", () => {
+    const parsed = parseRules({ flights: [{ maxHandicap: 12, minHandicap: 0, name: "A" }] });
+    expect([parsed.flightBy, parsed.divisions]).toEqual(["handicap", []]);
+    expect(parseRules({ divisions: ["ชาย", " ", "หญิง"], flightBy: "division" })).toMatchObject({ divisions: ["ชาย", "หญิง"], flightBy: "division" });
   });
 });
 

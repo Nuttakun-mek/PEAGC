@@ -88,11 +88,13 @@ const missingMessage = "ไม่พบไฟล์ที่อัปโหล�
  * a valid ticket issued to `userId` (and for scorecards a path in `clubId`'s folder), must not be
  * recorded already, and is downloaded and inspected like a form upload. An object that fails the
  * checks is deleted; tickets that are not the caller's never delete anything.
+ * `userId` null = nobody is signed in (an entrant without an account): only a file inside the
+ * form is taken, a ticket never is.
  */
 export async function receiveUpload(
   admin: SupabaseClient,
   source: UploadSource,
-  { clubId, target, userId }: { clubId?: string | null; target: DirectUploadTarget; userId: string },
+  { clubId, target, userId }: { clubId?: string | null; target: DirectUploadTarget; userId: string | null },
 ): Promise<ReceiveResult> {
   const rule = directUploadTargets[target];
 
@@ -109,6 +111,7 @@ export async function receiveUpload(
   }
 
   const missing = (): ReceiveResult => ({ message: missingMessage, ok: false, problem: "upload-missing" });
+  if (!userId) return missing();
   const key = uploadTicketKey();
   const check = key ? verifyUploadTicket(source.directTicket, { clubId, key, target, userId }) : null;
   if (!check?.ok) {

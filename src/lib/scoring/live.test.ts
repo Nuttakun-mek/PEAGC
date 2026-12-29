@@ -137,6 +137,20 @@ describe("computeLiveBoard", () => {
     ]);
     expect(board.overall.find((row) => row.name === "b1")?.rank).toBe(3);
   });
+
+  it("ranks inside the event's divisions while the round is on", () => {
+    const rules: CompetitionRules = { ...gross, divisions: ["ชาย", "หญิง"], flightBy: "division" };
+    const board = computeLiveBoard(rules, [
+      player("w1", card(3, [2]), { division: "หญิง" }),
+      player("m1", card(3, [1]), { division: "ชาย" }),
+      player("m2", card(3), { division: "ชาย" }),
+      player("w2", blank(), { division: "หญิง" }),
+    ]);
+    expect(board.flights.map((flight) => [flight.name, flight.rows.map((row) => `${row.name}:${row.flightRank}`)])).toEqual([
+      ["ชาย", ["m2:1", "m1:2"]],
+      ["หญิง", ["w1:1", "w2:null"]],
+    ]);
+  });
 });
 
 describe("liveProgress", () => {

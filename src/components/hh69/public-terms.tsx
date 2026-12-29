@@ -25,9 +25,9 @@ function Inline({ text }: { text: string }) {
 }
 
 /** The terms as plain React text (the same parser as the admin preview; never HTML). */
-function TermsBody({ markdown }: { markdown: string }) {
+export function TermsBody({ markdown, noun = "ข้อกำหนด" }: { markdown: string; noun?: string }) {
   const blocks = useMemo(() => hh69ParseTerms(markdown), [markdown]);
-  if (!blocks.length) return <p className="text-base text-ink-muted">ไม่มีข้อกำหนดเพิ่มเติม</p>;
+  if (!blocks.length) return <p className="text-base text-ink-muted">ไม่มี{noun}เพิ่มเติม</p>;
   return (
     <div className="grid gap-3 text-base text-ink">
       {blocks.map((block, index) => {
@@ -68,6 +68,7 @@ function TermsBody({ markdown }: { markdown: string }) {
  * Step 2 ข้อกำหนด. With must_scroll the applicant has to reach the end marker: on phones the
  * terms flow with the page (scrolling the page to the marker counts); from 640px up they sit in
  * a box at most 340px high with a reading progress bar. Then the "รับทราบ" tick.
+ * Competitions use the same step for the club's announcement (noun "ประกาศ").
  */
 export function Hh69TermsStep({
   accepted,
@@ -75,6 +76,7 @@ export function Hh69TermsStep({
   invalidBox,
   markdown,
   mustScroll,
+  noun = "ข้อกำหนด",
   onAcceptChange,
   onReachEnd,
   reached,
@@ -85,6 +87,7 @@ export function Hh69TermsStep({
   invalidBox: boolean;
   markdown: string;
   mustScroll: boolean;
+  noun?: string;
   onAcceptChange: (checked: boolean) => void;
   onReachEnd: () => void;
   reached: boolean;
@@ -121,25 +124,25 @@ export function Hh69TermsStep({
 
   return (
     <div>
-      <p className="text-base text-ink-muted">{mustScroll ? "อ่านข้อกำหนดให้ถึงข้อสุดท้าย แล้วติ๊กรับทราบ" : "อ่านข้อกำหนด แล้วติ๊กรับทราบ"}</p>
+      <p className="text-base text-ink-muted">{mustScroll ? `อ่าน${noun}ให้ถึงข้อสุดท้าย แล้วติ๊กรับทราบ` : `อ่าน${noun} แล้วติ๊กรับทราบ`}</p>
       <div className={`mt-3 overflow-hidden rounded-lg border ${invalidBox ? "border-danger ring-4 ring-danger/15" : "border-line"} ${shakeClass(HH69_TERMS_ID)}`}>
         <div
-          aria-label="ข้อกำหนด"
+          aria-label={noun}
           className="bg-white px-4 py-4 sm:max-h-[340px] sm:overflow-y-auto"
           id={HH69_TERMS_ID}
           onScroll={onScroll}
           role="region"
           tabIndex={0}
         >
-          <TermsBody markdown={markdown} />
+          <TermsBody markdown={markdown} noun={noun} />
           <div className="mt-5 border-t border-dashed border-line pt-2 text-center text-xs text-ink-subtle" ref={endRef}>
-            จบข้อกำหนด
+            จบ{noun}
           </div>
         </div>
         {mustScroll ? (
           <div className="hidden items-center gap-3 border-t border-line bg-canvas px-4 py-2 sm:flex">
             <div
-              aria-label="อ่านข้อกำหนดแล้ว"
+              aria-label={`อ่าน${noun}แล้ว`}
               aria-valuemax={100}
               aria-valuemin={0}
               aria-valuenow={percent}
@@ -160,7 +163,7 @@ export function Hh69TermsStep({
               อ่านถึงข้อสุดท้ายแล้ว
             </>
           ) : (
-            "เลื่อนอ่านให้ถึงคำว่า “จบข้อกำหนด” ก่อนติ๊กรับทราบ"
+            `เลื่อนอ่านให้ถึงคำว่า “จบ${noun}” ก่อนติ๊กรับทราบ`
           )}
         </p>
       ) : null}
@@ -177,7 +180,7 @@ export function Hh69TermsStep({
           onChange={(event) => onAcceptChange(event.target.checked)}
           type="checkbox"
         />
-        <span className="text-base font-medium text-ink">รับทราบ: ข้าพเจ้าอ่านข้อกำหนดครบแล้วและยอมรับ</span>
+        <span className="text-base font-medium text-ink">รับทราบ: ข้าพเจ้าอ่าน{noun}ครบแล้วและยอมรับ</span>
       </label>
     </div>
   );

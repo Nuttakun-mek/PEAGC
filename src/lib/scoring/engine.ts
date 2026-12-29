@@ -51,6 +51,14 @@ export const handicapSources = Object.keys(handicapSourceLabels) as HandicapSour
 
 export type Flight = { maxHandicap: number; minHandicap: number; name: string };
 
+/** What splits the field into ranking groups: handicap ranges, or the event's divisions. */
+export type FlightBy = "handicap" | "division";
+
+export const flightByLabels: Record<FlightBy, string> = {
+  division: "ตามประเภทที่สมัคร",
+  handicap: "ตามช่วงแต้มต่อ",
+};
+
 export type CompetitionRules = {
   countback: boolean;
   /** golf_courses.id of the tee below (null = typed by hand, or rules saved before it existed). */
@@ -60,6 +68,9 @@ export type CompetitionRules = {
   /** WHS course rating of the tee played; with slope it turns an index into a course handicap. */
   courseRating: number | null;
   courseTeeId: string | null;
+  /** Division names in the event's order (ชาย, หญิง); used when flightBy is "division". */
+  divisions: string[];
+  flightBy: FlightBy;
   flights: Flight[];
   format: ScoringFormat;
   /** Percentage of handicap index used as playing handicap (e.g. 100, 90, 85). */
@@ -82,6 +93,8 @@ export const defaultRules: CompetitionRules = {
   courseName: null,
   courseRating: null,
   courseTeeId: null,
+  divisions: [],
+  flightBy: "handicap",
   flights: [],
   format: "stroke_net",
   handicapAllowance: 100,
@@ -198,6 +211,8 @@ export function parseRules(value: unknown): CompetitionRules {
     courseName: textOrNull(raw.courseName),
     courseRating: numberOrNull(raw.courseRating),
     courseTeeId: textOrNull(raw.courseTeeId),
+    divisions: Array.isArray(raw.divisions) ? raw.divisions.map((name) => String(name).trim()).filter(Boolean) : [],
+    flightBy: raw.flightBy === "division" ? "division" : "handicap",
     flights: Array.isArray(raw.flights)
       ? raw.flights
           .filter((f): f is Flight => Boolean(f) && typeof f === "object")
@@ -341,6 +356,8 @@ export function system36Points(strokes: number, par: number) {
 // ---------- results ----------
 
 export type PlayerInput = {
+  /** The division the player entered in (event_registrations.division). */
+  division?: string | null;
   handicapIndex: number | null;
   id: string;
   name: string;
@@ -513,11 +530,26 @@ function rankList(rules: CompetitionRules, players: ReturnType<typeof scorePlaye
   return sorted.map((player, index) => ({ player, ...ranks[index] }));
 }
 
-export function flightFor(rules: CompetitionRules, handicapIndex: number | null) {
+export const NO_DIVISION = "ไม่ระบุประเภท";
+const NO_HANDICAP = "ไม่มีแต้มต่อ";
+const OUTSIDE_FLIGHTS = "นอกไฟลท์";
+
+/** Ranking group of one player; "" when the competition is not split. */
+export function flightFor(rules: CompetitionRules, handicapIndex: number | null, division?: string | null) {
+  if (rules.flightBy === "division") {
+    if (!rules.divisions.length) return "";
+    return division && rules.divisions.includes(division) ? division : NO_DIVISION;
+  }
   if (!rules.flights.length) return "";
-  if (handicapIndex === null) return "ไม่มีแต้มต่อ";
+  if (handicapIndex === null) return NO_HANDICAP;
   const flight = rules.flights.find((item) => handicapIndex >= item.minHandicap && handicapIndex <= item.maxHandicap);
-  return flight?.name ?? "นอกไฟลท์";
+  return flight?.name ?? OUTSIDE_FLIGHTS;
+}
+
+/** Every ranking group in display order, the leftovers last; empty = one ranking for everybody. */
+export function flightOrder(rules: CompetitionRules): string[] {
+  if (rules.flightBy === "division") return rules.divisions.length ? [...rules.divisions, NO_DIVISION] : [];
+  return rules.flights.length ? [...rules.flights.map((flight) => flight.name), NO_HANDICAP, OUTSIDE_FLIGHTS] : [];
 }
 
 export type Leaderboard = {
@@ -527,20 +559,17 @@ export type Leaderboard = {
 
 export function computeLeaderboard(rules: CompetitionRules, players: PlayerInput[]): Leaderboard {
   const scored = players.map((player) => scorePlayer(rules, player));
-  const flightByPlayer = new Map(scored.map((player) => [player.id, flightFor(rules, player.handicapIndex)]));
+  const flightByPlayer = new Map(players.map((player) => [player.id, flightFor(rules, player.handicapIndex, player.division)]));
 
   const flightRank = new Map<string, number | null>();
-  const flightNames = [...rules.flights.map((f) => f.name), "ไม่มีแต้มต่อ", "นอกไฟลท์"];
-  const flights = rules.flights.length
-    ? flightNames
-        .map((name) => {
-          const members = scored.filter((player) => flightByPlayer.get(player.id) === name);
-          const ranked = rankList(rules, members);
-          ranked.forEach((entry) => flightRank.set(entry.player.id, entry.rank));
-          return { name, ranked };
-        })
-        .filter((flight) => flight.ranked.length)
-    : [];
+  const flights = flightOrder(rules)
+    .map((name) => {
+      const members = scored.filter((player) => flightByPlayer.get(player.id) === name);
+      const ranked = rankList(rules, members);
+      ranked.forEach((entry) => flightRank.set(entry.player.id, entry.rank));
+      return { name, ranked };
+    })
+    .filter((flight) => flight.ranked.length);
 
   const toResult = (entry: { player: ReturnType<typeof scorePlayer>; rank: number | null; tieBreak: string | null }): PlayerResult => ({
     ...entry.player,

@@ -1,10 +1,15 @@
 // View model of the admin member 360 page and the sample shown in bypass preview mode.
 
 import type { AuditChange } from "../audit-diff";
+import type { LessonEnrollmentBalance } from "../lessons/types";
 import type { MembershipState, PreviewItem } from "./member-360";
+import type { MyEvent } from "./my-events";
+import { type SignupRow, signupHistory } from "./signup-history";
 
 export type Member360Member = {
   affiliation: string | null;
+  /** What the person typed; the directory's own number is on Member360Directory. */
+  association_member_code: string | null;
   avatar_url: string | null;
   department: string | null;
   email: string | null;
@@ -54,27 +59,10 @@ export type Member360Booking = {
   venue: string | null;
 };
 
-export type Member360Package = {
-  creditsLeft: number | null;
-  creditsTotal: number | null;
-  expiresOn: string | null;
-  id: string;
-  name: string;
-  status: string | null;
-};
-
-export type Member360Registration = {
-  checkedInAt: string | null;
-  date: string;
-  eventId: string;
-  eventStatus: string | null;
-  fee: number | null;
-  id: string;
-  name: string;
-  score: { gross: number | null; net: number | null; points: number | null; rank: number | null; status: string | null } | null;
-  status: string;
-  venue: string | null;
-};
+export type Member360Package = Pick<
+  LessonEnrollmentBalance,
+  "created_at" | "credits_remaining" | "credits_total" | "credits_used" | "enrollment_id" | "expires_at" | "package_name" | "program_id" | "status"
+>;
 
 export type Member360Payment = {
   amount: number;
@@ -113,9 +101,10 @@ export type Member360Term = { endsOn: string | null; fee: number | null; id: str
 
 export type Member360Data = {
   audit: Member360Audit[];
-  credits: { available: boolean; balance: number | null };
   directory: Member360Directory | null;
-  events: { past: Member360Registration[]; upcoming: Member360Registration[] };
+  events: { past: MyEvent[]; upcoming: MyEvent[] };
+  /** Everything they signed up for, newest first. */
+  history: SignupRow[];
   lessons: { past: Member360Booking[]; upcoming: Member360Booking[] };
   loadError: { labels: string[]; outdated: boolean } | null;
   member: Member360Member;
@@ -128,7 +117,8 @@ export type Member360Data = {
     terms: Member360Term[];
   };
   notifications: { rows: Member360Notification[]; unread: number };
-  packages: { available: boolean; rows: Member360Package[] };
+  /** Null when they could not be read. */
+  packages: Member360Package[] | null;
   payments: { access: boolean; rows: Member360Payment[] };
   points: { available: boolean; balance: number; recent: Member360PointRow[] };
   preview: PreviewItem[];
@@ -138,6 +128,7 @@ export type Member360Data = {
 export function sampleMember360(memberId: string): Member360Data {
   const member: Member360Member = {
     affiliation: "สายงานจำหน่ายและบริการลูกค้า / สำนักงานใหญ่",
+    association_member_code: null,
     avatar_url: null,
     department: "กองบริการลูกค้า",
     email: "somchai.j@example.com",
@@ -162,8 +153,53 @@ export function sampleMember360(memberId: string): Member360Data {
     { checkedInAt: null, coach: "โค้ชเอ", date: "2026-11-28", endTime: "18:30:00", id: "sb-1", program: "พื้นฐานวงสวิง", startTime: "17:30:00", status: "booked", title: "วงสวิงเหล็ก 7", venue: "สนามไดรฟ์ กฟภ." },
     { checkedInAt: null, coach: "โค้ชบี", date: "2026-12-05", endTime: "18:30:00", id: "sb-2", program: "การพัตต์", startTime: "17:30:00", status: "waitlist", title: "พัตต์ระยะสั้น", venue: "สนามไดรฟ์ กฟภ." },
   ];
-  const upcomingEvents: Member360Registration[] = [
-    { checkedInAt: null, date: "2026-12-20", eventId: "se-1", eventStatus: "open", fee: 1000, id: "sr-1", name: "ออกรอบประจำเดือน ธ.ค.", score: null, status: "pending_payment", venue: "สนามกอล์ฟ ธนาธร" },
+  const upcomingEvent: MyEvent = {
+    ahead: true,
+    cancel: "self",
+    checkedInAt: null,
+    date: "2026-12-20",
+    division: null,
+    eventId: "se-1",
+    fee: 1000,
+    group: null,
+    id: "sr-1",
+    name: "ออกรอบประจำเดือน ธ.ค.",
+    onForm: false,
+    owesSlip: true,
+    pay: "payable",
+    reason: null,
+    score: null,
+    selection: null,
+    signedUpAt: "2026-11-22T09:00:00Z",
+    situation: "pay",
+    status: "pending_payment",
+    teeOff: "06:30:00",
+    type: "golf_round",
+    venue: "สนามกอล์ฟ ธนาธร",
+  };
+  const pastEvent: MyEvent = {
+    ...upcomingEvent,
+    ahead: false,
+    cancel: null,
+    checkedInAt: "2026-10-25T23:40:00Z",
+    date: "2026-10-26",
+    eventId: "se-0",
+    group: { no: 3, startHole: 1, teeTime: "07:10:00" },
+    id: "sr-0",
+    name: "ออกรอบประจำเดือน ต.ค.",
+    owesSlip: false,
+    pay: "accepted",
+    score: { flight: "A", gross: 92, net: 74, points: 34, rank: 5, status: "published" },
+    signedUpAt: "2026-10-05T04:00:00Z",
+    situation: "results",
+    status: "checked_in",
+  };
+  const pastLessons: Member360Booking[] = [
+    { checkedInAt: "2026-11-14T10:32:00Z", coach: "โค้ชเอ", date: "2026-11-14", endTime: "18:30:00", id: "sb-0", program: "พื้นฐานวงสวิง", startTime: "17:30:00", status: "attended", title: "การจับไม้และท่ายืน", venue: "สนามไดรฟ์ กฟภ." },
+    { checkedInAt: null, coach: "โค้ชเอ", date: "2026-11-07", endTime: "18:30:00", id: "sb-00", program: "พื้นฐานวงสวิง", startTime: "17:30:00", status: "no_show", title: "วงสวิงเหล็ก 7", venue: "สนามไดรฟ์ กฟภ." },
+  ];
+  const packages: Member360Package[] = [
+    { created_at: "2026-10-01T03:00:00Z", credits_remaining: 6, credits_total: 10, credits_used: 4, enrollment_id: "sp-1", expires_at: "2027-03-31T16:59:59Z", package_name: "แพ็กเกจ 10 ครั้ง", program_id: null, status: "active" },
   ];
   return {
     audit: [
@@ -200,7 +236,6 @@ export function sampleMember360(memberId: string): Member360Data {
         id: "sa-4",
       },
     ],
-    credits: { available: true, balance: 6 },
     directory: {
       affiliation: "สายงานจำหน่ายและบริการลูกค้า / สำนักงานใหญ่",
       archived_at: null,
@@ -214,30 +249,17 @@ export function sampleMember360(memberId: string): Member360Data {
       membership_status: "active",
       position: "วิศวกร 7",
     },
-    events: {
-      past: [
-        {
-          checkedInAt: "2026-10-25T23:40:00Z",
-          date: "2026-10-26",
-          eventId: "se-0",
-          eventStatus: "completed",
-          fee: 1000,
-          id: "sr-0",
-          name: "ออกรอบประจำเดือน ต.ค.",
-          score: { gross: 92, net: 74, points: 34, rank: 5, status: "published" },
-          status: "checked_in",
-          venue: "สนามกอล์ฟ ธนาธร",
-        },
-      ],
-      upcoming: upcomingEvents,
-    },
-    lessons: {
-      past: [
-        { checkedInAt: "2026-11-14T10:32:00Z", coach: "โค้ชเอ", date: "2026-11-14", endTime: "18:30:00", id: "sb-0", program: "พื้นฐานวงสวิง", startTime: "17:30:00", status: "attended", title: "การจับไม้และท่ายืน", venue: "สนามไดรฟ์ กฟภ." },
-        { checkedInAt: null, coach: "โค้ชเอ", date: "2026-11-07", endTime: "18:30:00", id: "sb-00", program: "พื้นฐานวงสวิง", startTime: "17:30:00", status: "no_show", title: "วงสวิงเหล็ก 7", venue: "สนามไดรฟ์ กฟภ." },
-      ],
-      upcoming: upcomingLessons,
-    },
+    events: { past: [pastEvent], upcoming: [upcomingEvent] },
+    history: signupHistory({
+      bookings: [...upcomingLessons, ...pastLessons].map((lesson) => ({ bookedAt: "2026-11-01T03:00:00Z", course: lesson.program ?? lesson.title, date: lesson.date, status: lesson.status })),
+      events: [upcomingEvent, pastEvent],
+      packages,
+      projects: [{ absent: 1, came: 6, finished: false, id: "sc-1", required: 10, signedUpAt: "2026-09-01T03:00:00Z", startsAt: null, title: "โครงการกอล์ฟคนละครึ่ง รุ่น 1" }],
+      query: "?bypass=admin",
+      staff: true,
+      today: "2026-11-23",
+    }),
+    lessons: { past: pastLessons, upcoming: upcomingLessons },
     loadError: null,
     member,
     membership: {
@@ -255,10 +277,7 @@ export function sampleMember360(memberId: string): Member360Data {
       ],
       unread: 1,
     },
-    packages: {
-      available: true,
-      rows: [{ creditsLeft: 6, creditsTotal: 10, expiresOn: "2027-03-31", id: "sp-1", name: "แพ็กเกจ 10 ครั้ง", status: "active" }],
-    },
+    packages,
     payments: {
       access: true,
       rows: [
