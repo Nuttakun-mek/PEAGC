@@ -41,6 +41,10 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+// Every page is made per request: a page built in advance cannot carry the one-time mark (nonce) that
+// the script policy asks for. Only the privacy notice and a few plain pages were built in advance.
+export const dynamic = "force-dynamic";
+
 export default function RootLayout({
   children,
 }: Readonly<{

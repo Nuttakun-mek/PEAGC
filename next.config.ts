@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+import { SCRIPT_POLICY_HEADER, scriptPolicy } from "./src/lib/security/script-policy";
+
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   // The local E2E run builds into its own folder (PEAGC_DIST_DIR=.next-e2e) with local Supabase
@@ -13,8 +15,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: Object.fromEntries(
     ["/apply/**", "/events/**"].map((route) => [route, ["./src/app/fonts/Sarabun-Regular.ttf", "./src/app/fonts/Sarabun-SemiBold.ttf", "./public/brand/peagc-crest-256.png"]]),
   ),
-  // Browser hardening on every response. No full script CSP yet (inline Next scripts would need
-  // nonces); form-action is left open because OAuth sign-in redirects a form post to the provider.
+  // Browser hardening on every response. Which scripts may run is a policy of its own, report-only for
+  // now (src/lib/security/script-policy.ts, set per page by src/proxy.ts); form-action is left open
+  // because OAuth sign-in redirects a form post to the provider.
   async headers() {
     return [
       {
@@ -29,6 +32,8 @@ const nextConfig: NextConfig = {
         ],
         source: "/:path*",
       },
+      // The sign-up pages do not go through the proxy, so they get the policy without a nonce.
+      ...["/enroll/:path*", "/half-half-69/:path*"].map((source) => ({ headers: [{ key: SCRIPT_POLICY_HEADER, value: scriptPolicy() }], source })),
       {
         // The push service worker: always the latest copy, and it may load nothing but itself.
         headers: [

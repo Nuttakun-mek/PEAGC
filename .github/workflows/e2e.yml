@@ -62,6 +62,12 @@ jobs:
       - name: E2E flow
         run: npm run test:e2e -- --shard=${{ matrix.part }}/4
 
+      # Browsers report what the script policy would have stopped (src/lib/security/script-policy.ts).
+      - name: The site keeps its own script policy
+        run: |
+          rows=$(docker exec supabase_db_peagc psql -U postgres -Atc "select directive, blocked, page, source, seen from public.script_policy_reports")
+          if [ -n "$rows" ]; then echo "$rows"; exit 1; fi
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

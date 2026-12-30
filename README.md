@@ -134,6 +134,13 @@ shell binary.
 - **Headers** (`next.config.ts`): HSTS, `nosniff`, framing limited to this site (`X-Frame-Options`
   and CSP `frame-ancestors`), `Referrer-Policy`, and a `Permissions-Policy` that allows only the
   camera (slip and scorecard photos). The smoke test checks them on production.
+- **Scripts** (report-only since 2026-12-30): each page allows only the scripts Next.js marked for
+  that one request (`src/lib/security/script-policy.ts`, set in `src/proxy.ts`; the public sign-up
+  pages, which skip the proxy, allow this site's own scripts). Nothing is stopped yet: browsers
+  post what would be to `/api/csp-report`, counted in `script_policy_reports`
+  (`20261230150000_script_policy_reports.sql`; apply it before deploying the code) without ids,
+  names or search words. The E2E workflow fails when the site itself would be stopped. Once the
+  live table stays empty, enforce it by changing the header name in `script-policy.ts`.
 - **Database**: every table uses RLS; writes that need rules go through SQL functions that check
   the caller's role. Trigger functions are not callable through the API, and functions have a
   fixed `search_path` (migration `20261219130000_security_hardening.sql`).

@@ -44,9 +44,9 @@ export async function isHeicFile(file: Blob & { name?: string }) {
   return looksLikeHeic(file, head.length >= 12 ? head : null);
 }
 
-/** Loads `heic-to` on demand (dynamic import → its own chunk). */
+/** Loads `heic-to` on demand (dynamic import → its own chunk); the build without eval, which the script policy does not allow. */
 export const loadHeicConverter: HeicConverterLoader = async () => {
-  const { heicTo } = await import("heic-to/next");
+  const { heicTo } = await import("heic-to/csp");
   return (blob) => heicTo({ blob, quality: CONVERT_QUALITY, type: "image/jpeg" });
 };
 

@@ -3,6 +3,9 @@ import { z } from "zod";
 import { hh69FieldLabels } from "./errors";
 import type { Hh69Applicant } from "./types";
 
+// The sign-up form checks itself in the browser with these rules: no eval, which the script policy refuses.
+z.config({ jitless: true });
+
 /**
  * Applicant rules shared by the wizard (step 1) and the server action, so the message the
  * applicant sees and the check the server runs never disagree. hh69.book_rounds re-checks the

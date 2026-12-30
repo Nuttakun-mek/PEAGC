@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { HeicConversionError, convertHeicToJpeg, decodeWithHeicFallback, isHeicFile, loadHeicConverter, looksLikeHeic } from "./heic";
 
 const heicMock = vi.hoisted(() => ({ heicTo: vi.fn(async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], { type: "image/jpeg" })) }));
-vi.mock("heic-to/next", () => heicMock);
+vi.mock("heic-to/csp", () => heicMock);
 
 const text = (value: string) => Array.from(value, (char) => char.charCodeAt(0));
 const heicBytes = new Uint8Array([0, 0, 0, 0x18, ...text("ftypheic"), 0, 0, 0, 0, ...text("mif1heic")]);
