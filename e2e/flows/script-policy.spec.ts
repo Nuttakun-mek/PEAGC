@@ -70,7 +70,7 @@ test("public pages: a new mark each time, on every script, and nothing would be 
   const stopped = await watch(page);
   const marks = [];
   for (const address of ["/login", "/login?mode=signup", "/forgot-password", "/privacy", "/apply", "/no-such-page"]) marks.push(await openMarked(page, address));
-  // On Vercel the request already carries the site-wide policy when it gets to the proxy; the mark has to win.
+  // A policy that is already on the request (a hosting layer may add one) does not hide the mark.
   await page.setExtraHTTPHeaders({ "Content-Security-Policy": "frame-ancestors 'self'" });
   marks.push(await openMarked(page, "/login"));
   await page.setExtraHTTPHeaders({});
@@ -112,7 +112,16 @@ test("a script that is not ours is reported once, without the search words", asy
   });
   await page.goto("/privacy?q=name");
   await expect.poll(rows).toEqual([{ blocked: "inline", directive: "script-src-elem", page: "/privacy", seen: 1 }]);
-  // Report-only: nothing is stopped yet.
+  // Enforced already, by the page itself: nobody can point the page's own links at another site.
+  expect(
+    await page.evaluate(() => {
+      const base = document.createElement("base");
+      base.href = "https://example.com/";
+      document.head.append(base);
+      return document.baseURI;
+    }),
+  ).toContain("/privacy");
+  // Report-only: no script is stopped yet.
   expect(await page.evaluate(() => (window as unknown as { foreignScriptRan?: boolean }).foreignScriptRan)).toBe(true);
   await withDb((db) => db.query("delete from public.script_policy_reports where page = '/privacy'"));
 });

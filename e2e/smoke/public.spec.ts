@@ -65,7 +65,9 @@ test("pages carry the security headers", async ({ request }) => {
   const headers = response.headers();
   expect(headers["x-frame-options"]).toBe("SAMEORIGIN");
   expect(headers["x-content-type-options"]).toBe("nosniff");
-  expect(headers["content-security-policy"]).toContain("frame-ancestors 'self'");
   expect(headers["strict-transport-security"]).toContain("max-age=");
   expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  // In the page itself: as a header it would hide the mark of the scripts (src/lib/security/script-policy.ts).
+  expect(headers["content-security-policy"]).toBeUndefined();
+  expect(await response.text()).toMatch(/<meta[^>]*object-src[^>]*http-equiv="Content-Security-Policy"/);
 });

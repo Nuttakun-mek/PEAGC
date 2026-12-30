@@ -15,9 +15,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: Object.fromEntries(
     ["/apply/**", "/events/**"].map((route) => [route, ["./src/app/fonts/Sarabun-Regular.ttf", "./src/app/fonts/Sarabun-SemiBold.ttf", "./public/brand/peagc-crest-256.png"]]),
   ),
-  // Browser hardening on every response. Which scripts may run is a policy of its own, report-only for
-  // now (src/lib/security/script-policy.ts, set per page by src/proxy.ts); form-action is left open
-  // because OAuth sign-in redirects a form post to the provider.
+  // Browser hardening on every response. No Content-Security-Policy here: on Vercel it would hide the
+  // one-time mark of the scripts from the page (src/lib/security/script-policy.ts; src/proxy.ts sets it
+  // per page). X-Frame-Options keeps other sites from framing this one.
   async headers() {
     return [
       {
@@ -25,7 +25,6 @@ const nextConfig: NextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           // Slip and scorecard photos may use the camera; nothing needs the rest.
           { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },

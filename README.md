@@ -131,9 +131,11 @@ shell binary.
 
 ## Security
 
-- **Headers** (`next.config.ts`): HSTS, `nosniff`, framing limited to this site (`X-Frame-Options`
-  and CSP `frame-ancestors`), `Referrer-Policy`, and a `Permissions-Policy` that allows only the
-  camera (slip and scorecard photos). The smoke test checks them on production.
+- **Headers** (`next.config.ts`): HSTS, `nosniff`, framing limited to this site (`X-Frame-Options`),
+  `Referrer-Policy`, and a `Permissions-Policy` that allows only the camera (slip and scorecard
+  photos). The page itself refuses plug-ins and a foreign `<base>` (`src/app/layout.tsx`). The smoke
+  test checks them on production. Do not add a `Content-Security-Policy` for pages here: on Vercel it
+  hides the scripts' one-time mark.
 - **Scripts** (report-only since 2026-12-30): each page allows only the scripts Next.js marked for
   that one request (`src/lib/security/script-policy.ts`, set in `src/proxy.ts`; the public sign-up
   pages, which skip the proxy, allow this site's own scripts). Nothing is stopped yet: browsers

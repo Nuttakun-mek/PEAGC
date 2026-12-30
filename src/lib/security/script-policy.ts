@@ -1,10 +1,16 @@
 /**
  * Which scripts a page may run (Content-Security-Policy, script part). Report-only for now: the
  * browser runs everything and tells /api/csp-report what the policy would have stopped. To enforce
- * it, change the header name here to "Content-Security-Policy" once the reports stay empty (the
- * header of next.config.ts with frame-ancestors is separate and both then apply).
+ * it, change the header name here to "Content-Security-Policy" once the reports stay empty.
  */
 export const SCRIPT_POLICY_HEADER = "Content-Security-Policy-Report-Only";
+
+/**
+ * What is enforced today: no other address for relative links, no plug-ins. In the page itself
+ * (src/app/layout.tsx) and not in a header, because Vercel shows the headers of next.config.ts to
+ * the page as if the browser had sent them, and Next.js then looks for the nonce in this policy.
+ */
+export const PAGE_POLICY = "base-uri 'self'; object-src 'none'";
 
 /**
  * With a nonce (every page behind src/proxy.ts): only the scripts Next.js marked for this one
