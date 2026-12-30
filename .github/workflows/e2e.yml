@@ -15,10 +15,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run typecheck
+
+      - run: npx eslint src e2e
+
+      - run: npm test
+
+  # The specs are split over four machines, each with its own database, so all of them take about
+  # five minutes. One machine runs its files one after the other.
   e2e:
     runs-on: ubuntu-latest
-    # 38 specs, one after the other; about 25 minutes with the build.
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
 
@@ -36,12 +60,12 @@ jobs:
         run: npx supabase start -x edge-runtime,imgproxy,logflare,mailpit,postgres-meta,realtime,studio,vector
 
       - name: E2E flow
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.part }}/4
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.part }}
           path: |
             playwright-report
             test-results
