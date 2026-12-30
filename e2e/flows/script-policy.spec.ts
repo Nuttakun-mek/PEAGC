@@ -70,6 +70,10 @@ test("public pages: a new mark each time, on every script, and nothing would be 
   const stopped = await watch(page);
   const marks = [];
   for (const address of ["/login", "/login?mode=signup", "/forgot-password", "/privacy", "/apply", "/no-such-page"]) marks.push(await openMarked(page, address));
+  // On Vercel the request already carries the site-wide policy when it gets to the proxy; the mark has to win.
+  await page.setExtraHTTPHeaders({ "Content-Security-Policy": "frame-ancestors 'self'" });
+  marks.push(await openMarked(page, "/login"));
+  await page.setExtraHTTPHeaders({});
   expect(new Set(marks).size).toBe(marks.length);
   // The sign-up pages are left out of the proxy: this site's own scripts, no mark.
   const response = await page.goto("/enroll/e2e-script-policy");

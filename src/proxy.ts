@@ -5,9 +5,10 @@ import { updateSession } from "@/lib/supabase/proxy";
 
 export async function proxy(request: NextRequest) {
   if (!isPageRequest(request.headers, request.nextUrl.pathname)) return updateSession(request);
-  // Next.js reads the nonce from the request and puts it on every script it writes into the page.
   const policy = scriptPolicy(crypto.randomUUID().replaceAll("-", ""));
-  request.headers.set(SCRIPT_POLICY_HEADER, policy);
+  // Next.js takes the nonce from the request and puts it on every script it writes into the page. It
+  // reads this name first, and on Vercel the site-wide policy of next.config.ts is already there.
+  request.headers.set("Content-Security-Policy", policy);
   const response = await updateSession(request);
   response.headers.set(SCRIPT_POLICY_HEADER, policy);
   return response;
