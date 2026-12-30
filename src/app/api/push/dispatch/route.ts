@@ -8,7 +8,7 @@ import { classifyDbError, logDbError } from "@/lib/supabase/errors";
 
 export const maxDuration = 30;
 
-type Claimed = { auth: string; body: string | null; endpoint: string; notification_type: string; p256dh: string; subject: string | null };
+type Claimed = { auth: string; body: string | null; endpoint: string; link?: string | null; notification_type: string; p256dh: string; subject: string | null };
 
 /**
  * The database (pg_net, on every new member notification of someone with a device) posts

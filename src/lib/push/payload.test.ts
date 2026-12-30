@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dispatchId, parseSubscription, pushDeviceGone, pushPayload } from "./payload";
+import { dispatchId, parseSubscription, pushDeviceGone, pushPayload, pushUrl } from "./payload";
 
 describe("pushPayload", () => {
   it("shows the subject and a short body, and opens the inbox", () => {
@@ -8,6 +8,17 @@ describe("pushPayload", () => {
     expect(payload).toEqual({ body: "คาบวันเสาร์ ย้ายไป 10:00 น.", tag: "lesson_update:n1", title: "คาบเรียนเปลี่ยนเวลา", url: "/member#inbox" });
     expect(pushPayload({ body: "ก".repeat(300), notification_type: "x", subject: "" }, "n2").body).toHaveLength(160);
     expect(pushPayload({ body: null, notification_type: "x", subject: null }, "n3").title).toBe("ชมรมกอล์ฟ PEA มีแจ้งเตือนใหม่");
+  });
+});
+
+describe("pushUrl", () => {
+  it("opens the notification's own member page, nothing else", () => {
+    expect(pushPayload({ body: "x", link: "/member/classes/move#open-b1", notification_type: "lesson_offer", subject: "s" }, "n").url).toBe("/member/classes/move#open-b1");
+    expect(pushUrl("/member#project-lessons")).toBe("/member#project-lessons");
+    expect(pushUrl("/member")).toBe("/member");
+    for (const bad of [null, undefined, "", "https://evil.test/member", "//evil.test/member", "/member//evil.test", "/admin/enroll/x", "/memberx", "/member/<script>", "javascript:alert(1)"]) {
+      expect(pushUrl(bad)).toBe("/member#inbox");
+    }
   });
 });
 

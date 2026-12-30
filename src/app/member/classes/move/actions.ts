@@ -11,7 +11,7 @@ import { createClient } from "@/lib/supabase/server";
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "").trim();
 
-async function ask(name: "my_cancel_class" | "my_leave_wait" | "my_move_group" | "my_take_class", args: Record<string, boolean | string | null>): Promise<string> {
+async function ask(name: "my_cancel_class" | "my_leave_wait" | "my_move_group" | "my_place_alerts" | "my_take_class", args: Record<string, boolean | string | null>): Promise<string> {
   const supabase = await createClient();
   const {
     data: { user },
@@ -69,4 +69,13 @@ export async function leaveMyWait(formData: FormData) {
   const wait = field(formData, "wait");
   if (!isHh69Id(wait)) redirect(moveHref({ booking, status: "not-found" }));
   redirect(moveHref({ booking, status: await ask("my_leave_wait", { target_wait: wait }) }));
+}
+
+/** `wanted` = "on" | "off": notices about free places for this application. */
+export async function setMyPlaceAlerts(formData: FormData) {
+  const booking = bookingOf(formData);
+  const wanted = field(formData, "wanted");
+  if (!booking || (wanted !== "on" && wanted !== "off")) redirect(moveHref({ booking, status: "not-found" }));
+  const answer = await ask("my_place_alerts", { target_booking: booking, wanted: wanted === "on" });
+  redirect(moveHref({ booking, status: answer === "true" ? "alerts-on" : answer === "false" ? "alerts-off" : answer === "disabled" ? "disabled" : "failed" }));
 }

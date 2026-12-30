@@ -29,6 +29,13 @@ describe("parseLearnerRules", () => {
     expect(learnerRulesMessage(`rules-${key}`)?.text).toContain(`${min}–${max}`);
   });
 
+  it("reads the two notice switches", () => {
+    expect(parseLearnerRules(form({ announce_free_places: "on", announce_new_classes: "on" }))).toEqual({
+      value: { ...defaultLearnerRules, announce_free_places: true, announce_new_classes: true },
+    });
+    expect(defaultLearnerRules.announce_free_places || defaultLearnerRules.announce_new_classes).toBe(false);
+  });
+
   it("refuses an unknown scope", () => {
     expect(parseLearnerRules(form({ move_scope: "all" }))).toEqual({ status: "rules-move_scope" });
   });

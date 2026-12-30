@@ -63,8 +63,13 @@ export type BoardClassRow = {
   waiting: number;
 };
 
+/** Notices about free places (migration 20261229100000): what the project sends, and whether this learner turned them off. */
+export type PlaceAlerts = { free: boolean; new: boolean; off: boolean };
+
 /** One element of public.my_class_boards(). Other learners appear only as counts. */
 export type ClassBoard = {
+  /** missing on an older database */
+  alerts?: PlaceAlerts;
   booking_id: string;
   classes: BoardClassRow[];
   /** classes left to place (not booked, not used) */

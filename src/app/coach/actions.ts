@@ -269,7 +269,7 @@ export async function openCoachSlot(formData: FormData) {
       place = `${venue.name}${input.bayLabel ? ` · ช่อง ${input.bayLabel}` : ""}`;
     }
     if (input.note) place = place ? `${place} · ${input.note}` : input.note;
-    const { error } = await supabase.rpc("coach_open_project_class", {
+    const { data, error } = await supabase.rpc("coach_open_project_class", {
       p_date: input.date,
       p_end: input.end,
       p_place: place,
@@ -278,7 +278,8 @@ export async function openCoachSlot(formData: FormData) {
       target_cohort: input.target.cohortId,
     });
     if (error) redirect(openUrl(errorQuery(error)));
-    redirect(openUrl("status=class-opened"));
+    const told = Number((data as { told?: number } | null)?.told ?? 0);
+    redirect(openUrl(`status=${told > 0 ? "class-opened-told" : "class-opened"}`));
   }
 
   const { data, error } = await supabase.rpc("coach_open_lesson_slot", {

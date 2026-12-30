@@ -5,18 +5,21 @@ export type PushPayload = { body: string; tag: string; title: string; url: strin
 
 const BODY_MAX = 160;
 
-/** Where tapping it goes: the inbox on the member page (every notification is listed there). */
-export function pushUrl() {
-  return "/member#inbox";
+/**
+ * Where tapping it goes: the notification's own page when it has one on this site (a path under
+ * /member, nothing else), else the inbox on the member page (every notification is listed there).
+ */
+export function pushUrl(link?: string | null) {
+  return typeof link === "string" && /^\/member(?:[/?#][\w\-./?#=&%]*)?$/.test(link) && !link.includes("//") ? link : "/member#inbox";
 }
 
-export function pushPayload(note: { body: string | null; notification_type: string; subject: string | null }, id: string): PushPayload {
+export function pushPayload(note: { body: string | null; link?: string | null; notification_type: string; subject: string | null }, id: string): PushPayload {
   const text = (note.body ?? "").replace(/\s+/g, " ").trim();
   return {
     body: text.length > BODY_MAX ? `${text.slice(0, BODY_MAX - 1)}…` : text,
     tag: `${note.notification_type}:${id}`,
     title: (note.subject ?? "").trim() || "ชมรมกอล์ฟ PEA มีแจ้งเตือนใหม่",
-    url: pushUrl(),
+    url: pushUrl(note.link),
   };
 }
 
