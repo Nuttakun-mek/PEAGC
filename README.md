@@ -139,10 +139,12 @@ shell binary.
   fixed `search_path` (migration `20261219130000_security_hardening.sql`).
 - **Forgotten passwords**: a club manager sets a temporary password (shown once, never logged,
   at most 10 per manager per hour); the member must choose a new one at the next sign-in.
-- **Dependencies**: `.github/workflows/security.yml` fails on a critical npm advisory (pull
-  requests, pushes to `main`, weekly). Dependabot (`.github/dependabot.yml`) opens weekly update
-  pull requests. Known open item: `xlsx` (admin spreadsheet import only) has advisories with no
-  fixed release on npm.
+- **Dependencies**: `.github/workflows/security.yml` fails on a high or critical npm advisory
+  (pull requests, pushes to `main`, weekly). Dependabot (`.github/dependabot.yml`) opens weekly
+  update pull requests. `xlsx` (spreadsheet import and export) is the exception: its maker stopped
+  publishing on npm, where the last release has known holes, so the fixed one from
+  <https://cdn.sheetjs.com> is kept in `vendor/`. Nothing updates it by itself: look there for a
+  newer release from time to time, then `npm install ./vendor/xlsx-<version>.tgz`.
 
 ## Project Files
 

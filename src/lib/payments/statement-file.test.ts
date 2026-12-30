@@ -53,6 +53,13 @@ describe("readStatementFile", () => {
     expect(readStatementFile(new Uint8Array(STATEMENT_MAX_BYTES + 1))).toEqual({ ok: false, problem: "too-large" });
     expect(readStatementFile(new Uint8Array([0x50, 0x4b, 3, 4, 1, 2, 3]))).toEqual({ ok: false, problem: "unreadable" });
   });
+
+  it("is not held up by a file made to hang the reader", () => {
+    // The release of xlsx on npm needs most of a minute for this one (CVE-2024-22363).
+    const started = performance.now();
+    readStatementFile(new TextEncoder().encode(`<html><table><tr><td>${"<!--".repeat(60_000)}</td></tr></table>`));
+    expect(performance.now() - started).toBeLessThan(3_000);
+  });
 });
 
 describe("statementLineHash", () => {
