@@ -196,7 +196,7 @@ export function EventsEntrySetupForm({
           <div className="mt-1.5 grid gap-2 lg:grid-cols-3">
             {entryModes.map((item) => (
               <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition ${mode === item ? "border-brand-600 bg-brand-50" : "border-line bg-white hover:border-brand-600"}`} key={item}>
-                <input checked={mode === item} className="mt-1 size-4 shrink-0 accent-brand-600" name="entryMode" onChange={() => setMode(item)} type="radio" value={item} />
+                <input checked={mode === item} className="mt-0.5 size-5 shrink-0 accent-brand-600" name="entryMode" onChange={() => setMode(item)} type="radio" value={item} />
                 <span className="min-w-0">
                   <span className="block font-semibold text-ink">{entryModeLabels[item]}</span>
                   <span className="mt-0.5 block text-sm text-ink-muted">{entryModeHints[item]}</span>

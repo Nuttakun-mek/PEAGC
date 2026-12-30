@@ -73,7 +73,7 @@ export default async function Hh69NewProjectPage({ searchParams }: Hh69NewProjec
     <main className="px-4 py-6 text-ink sm:px-6 lg:px-8">
       <div className="mx-auto w-full max-w-7xl">
         <Link
-          className="inline-flex h-10 items-center gap-1.5 text-sm font-medium text-ink-muted underline-offset-4 hover:text-brand-600 hover:underline"
+          className="inline-flex h-11 items-center gap-1.5 text-sm font-medium text-ink-muted underline-offset-4 hover:text-brand-600 hover:underline"
           href={hh69AdminHref({ bypass })}
         >
           <ArrowLeft aria-hidden="true" className="size-4" />

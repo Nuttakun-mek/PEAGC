@@ -54,7 +54,7 @@ export function Hh69AdminProjectHeader({
 }) {
   return (
     <section className="mt-2">
-      <Link className="inline-flex h-10 items-center gap-1.5 text-sm font-medium text-ink-muted underline-offset-4 hover:text-brand-600 hover:underline" href={listHref}>
+      <Link className="inline-flex h-11 items-center gap-1.5 text-sm font-medium text-ink-muted underline-offset-4 hover:text-brand-600 hover:underline" href={listHref}>
         <ArrowLeft aria-hidden="true" className="size-4" />
         โครงการทั้งหมด
       </Link>
@@ -78,7 +78,7 @@ export function Hh69AdminProjectHeader({
             <div className="min-w-0 lg:w-[36rem]">
               <Hh69AdminCopyLink title={cohort.title} url={publicUrl} />
             </div>
-            <a className="inline-flex w-fit items-center gap-1.5 text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href={publicUrl} rel="noreferrer" target="_blank">
+            <a className="inline-flex min-h-11 w-fit items-center gap-1.5 text-sm font-medium text-brand-600 underline-offset-4 hover:underline" href={publicUrl} rel="noreferrer" target="_blank">
               เปิดหน้าสมัคร
               <ExternalLink className="size-4" aria-hidden="true" />
             </a>

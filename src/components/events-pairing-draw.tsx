@@ -67,7 +67,7 @@ export function EventsPairingDraw({ event, groups, players, ranges }: { event: P
           <div className="mt-1.5 grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
             {mixes.map((item) => (
               <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-line px-3 py-2.5 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50" key={item.value}>
-                <input checked={mix === item.value} className="mt-1 size-4 shrink-0" name="mix" onChange={() => set({ mix: item.value })} type="radio" value={item.value} />
+                <input checked={mix === item.value} className="mt-0.5 size-5 shrink-0 accent-brand-600" name="mix" onChange={() => set({ mix: item.value })} type="radio" value={item.value} />
                 <span>
                   <span className="block text-sm font-semibold text-ink">{item.label}</span>
                   <span className="block text-sm text-ink-muted">{item.hint}</span>
@@ -77,7 +77,7 @@ export function EventsPairingDraw({ event, groups, players, ranges }: { event: P
           </div>
           {divisions.length > 1 && mix !== "empty" ? (
             <label className="mt-2 flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-ink">
-              <input checked={settings.separateDivisions} className="size-4" name="separateDivisions" onChange={(change) => set({ separateDivisions: change.target.checked })} type="checkbox" />
+              <input checked={settings.separateDivisions} className="size-5 shrink-0 accent-brand-600" name="separateDivisions" onChange={(change) => set({ separateDivisions: change.target.checked })} type="checkbox" />
               แยก {divisions.join(" / ")} คนละก๊วน
             </label>
           ) : null}
@@ -137,7 +137,7 @@ export function EventsPairingDraw({ event, groups, players, ranges }: { event: P
           </div>
           {unpaid && mix !== "empty" ? (
             <label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-ink">
-              <input checked={paidOnly} className="size-4" name="paidOnly" onChange={(change) => setPaidOnly(change.target.checked)} type="checkbox" />
+              <input checked={paidOnly} className="size-5 shrink-0 accent-brand-600" name="paidOnly" onChange={(change) => setPaidOnly(change.target.checked)} type="checkbox" />
               จัดเฉพาะคนที่ยอดเงินเรียบร้อยแล้ว เว้นอีก {unpaid} คนไว้ก่อน
             </label>
           ) : null}

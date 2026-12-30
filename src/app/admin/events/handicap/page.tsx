@@ -198,15 +198,15 @@ export default async function ClubHandicapPage({ searchParams }: PageProps) {
             ค่าเริ่มต้นตาม WHS {policy.saved ? "" : "(ยังไม่เคยเปลี่ยน)"} · เปลี่ยนแล้วแต้มต่อของทุกคนคิดใหม่จากสกอร์เดิมทันที
           </p>
           <form action={saveHandicapSettings} className="mt-4 grid gap-4">
-            <label className="flex items-start gap-3 text-sm text-ink">
-              <input className="mt-1" defaultChecked={policy.exceptionalScoreReduction} disabled={disabled} name="esr" type="checkbox" />
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
+              <input className="mt-0.5 size-5 shrink-0 accent-brand-600" defaultChecked={policy.exceptionalScoreReduction} disabled={disabled} name="esr" type="checkbox" />
               <span>
                 <span className="font-medium">ลดแต้มต่อเมื่อตีดีผิดปกติ</span>
                 <span className={fieldHint}>ต่ำกว่าแต้มต่อ 7.0 หัก 1.0 · 10.0 หัก 2.0</span>
               </span>
             </label>
-            <label className="flex items-start gap-3 text-sm text-ink">
-              <input className="mt-1" defaultChecked={policy.caps} disabled={disabled} name="caps" type="checkbox" />
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
+              <input className="mt-0.5 size-5 shrink-0 accent-brand-600" defaultChecked={policy.caps} disabled={disabled} name="caps" type="checkbox" />
               <span>
                 <span className="font-medium">จำกัดการเพิ่มของแต้มต่อ (soft cap / hard cap)</span>
                 <span className={fieldHint}>เริ่มใช้เมื่อผู้เล่นมีครบ {MIN_ROUNDS_FOR_CAPS} รอบ</span>

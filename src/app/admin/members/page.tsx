@@ -686,7 +686,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         <div className={`flex items-center gap-3 md:grid md:gap-4 ${memberRowGrid}`}>
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {canBulkApprove(member) ? (
-              <label className="-my-1 flex h-11 w-6 shrink-0 cursor-pointer items-center justify-center md:h-9">
+              <label className="-mx-2.5 -my-1 flex size-11 shrink-0 cursor-pointer items-center justify-center md:mx-0 md:h-9 md:w-6">
                 <input
                   aria-label={`เลือก ${member.full_name}`}
                   className="size-5 accent-brand-600"

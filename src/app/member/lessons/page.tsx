@@ -440,8 +440,8 @@ export default async function MemberLessonsPage({ searchParams }: PageProps) {
                 <form action={acknowledgeLessonAnnouncement} className="mt-4 grid gap-3">
                   <input name="version" type="hidden" value={rules.announcement_version} />
                   <input name="returnTo" type="hidden" value="/member/lessons" />
-                  <label className="flex items-start gap-3 text-base text-ink">
-                    <input className="mt-1 size-5 shrink-0" name="accepted" required type="checkbox" />
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 text-base text-ink">
+                    <input className="size-5 shrink-0 accent-brand-600" name="accepted" required type="checkbox" />
                     ฉันอ่านและยอมรับเงื่อนไขข้างต้นแล้ว
                   </label>
                   <button className={`${buttonClass("primary", "lg")} w-full sm:w-fit`} type="submit">

@@ -189,9 +189,9 @@ function Keypad({ action, eventId, initialValues, onClose, pars, playerName, reg
         <p className="mt-2 text-xs text-ink-subtle">X = เก็บลูก ไม่จบหลุม · กดเลขแล้วไปหลุมถัดไปเอง</p>
       </div>
 
-      <footer className="grid gap-3 border-t border-line bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3">
-        <label className="inline-flex items-center gap-2 text-sm text-ink">
-          <input className="size-5" name="verifyNow" type="checkbox" /> ยืนยันทันที (ตรวจกับการ์ดแล้ว)
+      <footer className="grid gap-1 border-t border-line bg-white px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-1">
+        <label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-ink">
+          <input className="size-5 shrink-0 accent-brand-600" name="verifyNow" type="checkbox" /> ยืนยันทันที (ตรวจกับการ์ดแล้ว)
         </label>
         <SubmitButton className={`${buttonClass("primary", "lg")} w-full`} pendingText="กำลังบันทึก...">
           <SaveIcon className="size-5" aria-hidden="true" />

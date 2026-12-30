@@ -101,7 +101,7 @@ export function Hh69ProjectClassForm({
         <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
           {kinds.map((item) => (
             <label className={`flex cursor-pointer items-start gap-3 rounded-lg border p-3 ${kind === item.key ? "border-brand-600 bg-brand-50" : "border-line bg-white"}`} key={item.key}>
-              <input checked={kind === item.key} className="mt-1 size-4 accent-brand-600" name="kind" onChange={() => chooseKind(item.key)} type="radio" value={item.key} />
+              <input checked={kind === item.key} className="mt-0.5 size-5 shrink-0 accent-brand-600" name="kind" onChange={() => chooseKind(item.key)} type="radio" value={item.key} />
               <span>
                 <span className="block font-semibold text-ink">{item.label}</span>
                 <span className="block text-sm text-ink-muted">{item.hint}</span>

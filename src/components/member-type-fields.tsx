@@ -41,7 +41,7 @@ export function MemberReviewType({
             key={type.id}
           >
             <input
-              className="size-4 shrink-0 accent-brand-600"
+              className="size-5 shrink-0 accent-brand-600"
               defaultChecked={chosen === type.id}
               disabled={disabled || off}
               name="memberTypeId"

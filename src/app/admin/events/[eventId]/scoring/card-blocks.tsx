@@ -202,8 +202,8 @@ function TableRow({ block, eventId, row }: RowProps) {
           <form action={saveScoreEntry} className="flex items-center gap-2" id={formId}>
             <input name="eventId" type="hidden" value={eventId} />
             <input name="registrationId" type="hidden" value={row.registrationId} />
-            <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-ink-muted">
-              <input name="verifyNow" type="checkbox" /> ยืนยันทันที
+            <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 whitespace-nowrap text-xs text-ink-muted sm:min-h-9">
+              <input className="size-5 shrink-0 accent-brand-600" name="verifyNow" type="checkbox" /> ยืนยันทันที
             </label>
             <button className={buttonClass("primary", "sm")} type="submit">
               <appIcons.save className="size-4" aria-hidden="true" />

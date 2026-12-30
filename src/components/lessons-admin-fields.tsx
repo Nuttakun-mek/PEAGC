@@ -11,7 +11,7 @@ import type { StatusTone } from "@/lib/status";
 
 // Form pieces shared by the admin lessons tabs (server components; the pickers are client).
 
-export const checkboxClass = "size-4 shrink-0 accent-brand-600";
+export const checkboxClass = "size-5 shrink-0 accent-brand-600";
 export const sectionTitle = "text-h3 font-semibold text-ink";
 /** Flat card without padding, for cards with their own header row. */
 export const cardFlat = "rounded-xl border border-line bg-white shadow-card";
@@ -162,7 +162,7 @@ export function OpenNowOption({ disabled, openAt, phase }: { disabled?: boolean;
   const scheduled = phase === "before";
   return (
     <label className="flex items-start gap-3 rounded-lg border border-warning/25 bg-warning-bg px-3 py-3 text-sm text-ink">
-      <input className={`${checkboxClass} mt-1`} defaultChecked={!scheduled} disabled={disabled} name="openBookingNow" type="checkbox" />
+      <input className={`${checkboxClass} mt-0.5`} defaultChecked={!scheduled} disabled={disabled} name="openBookingNow" type="checkbox" />
       <span>
         <span className="font-semibold">เปิดให้สมาชิกจองทันทีหลังบันทึก</span>
         <span className="mt-0.5 block text-xs text-warning">
@@ -261,7 +261,7 @@ export function ProgramForm({
         </div>
         {v2 ? (
           <label className="flex min-h-11 items-start gap-3 rounded-lg border border-line px-3 py-3 text-sm font-medium text-ink">
-            <input className={`${checkboxClass} mt-1`} defaultChecked={program?.requires_package ?? false} disabled={disabled} name="requiresPackage" type="checkbox" />
+            <input className={`${checkboxClass} mt-0.5`} defaultChecked={program?.requires_package ?? false} disabled={disabled} name="requiresPackage" type="checkbox" />
             <span>
               ต้องใช้แพ็กเกจ/เครดิต
               <span className="block text-xs font-normal text-ink-subtle">จองแต่ละรอบตัดเครดิต 1 ครั้ง สมาชิกต้องซื้อแพ็กเกจก่อนจอง (ราคาตั้งที่แพ็กเกจ)</span>

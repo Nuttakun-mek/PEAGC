@@ -247,12 +247,12 @@ export default async function OcrReviewPage({ params, searchParams }: PageProps)
 
             {!closed ? (
               <div className="sticky bottom-3 flex flex-col gap-3 rounded-xl border border-line bg-white p-4 shadow-lg sm:flex-row sm:items-center sm:justify-between">
-                <div className="grid gap-2 text-sm text-ink">
-                  <label className="inline-flex items-center gap-2">
-                    <input name="acceptIssues" type="checkbox" /> บันทึกทั้งที่ยังไม่ผ่านการตรวจ (การ์ดเขียนผิดเอง)
+                <div className="grid text-sm text-ink sm:gap-2">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 sm:min-h-0">
+                    <input className="size-5 shrink-0 accent-brand-600" name="acceptIssues" type="checkbox" /> บันทึกทั้งที่ยังไม่ผ่านการตรวจ (การ์ดเขียนผิดเอง)
                   </label>
-                  <label className="inline-flex items-center gap-2">
-                    <input name="verifyNow" type="checkbox" /> เจ้าหน้าที่ยืนยันทันที (ไม่ต้องรอผู้เล่นและ marker)
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 sm:min-h-0">
+                    <input className="size-5 shrink-0 accent-brand-600" name="verifyNow" type="checkbox" /> เจ้าหน้าที่ยืนยันทันที (ไม่ต้องรอผู้เล่นและ marker)
                   </label>
                 </div>
                 <SubmitButton className={buttonClass("primary", "lg")} pendingText="กำลังบันทึก...">

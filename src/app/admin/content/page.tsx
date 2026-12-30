@@ -84,8 +84,8 @@ function AnnouncementFields({
           </select>
         </div>
       </div>
-      <label className="flex items-center gap-2 text-sm font-medium text-ink-muted">
-        <input className="size-4" defaultChecked={item?.is_pinned} name="isPinned" type="checkbox" />
+      <label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm font-medium text-ink-muted">
+        <input className="size-5 shrink-0 accent-brand-600" defaultChecked={item?.is_pinned} name="isPinned" type="checkbox" />
         ปักหมุดไว้บนสุด
       </label>
     </>

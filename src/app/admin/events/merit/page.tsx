@@ -229,17 +229,17 @@ export default async function OrderOfMeritPage({ searchParams }: PageProps) {
             </div>
             <fieldset>
               <legend className={fieldLabel}>จัดอันดับในแต่ละนัด</legend>
-              <div className="mt-2 grid gap-2">
+              <div className="mt-1 grid">
                 {(Object.keys(meritBasisLabels) as MeritBasis[]).map((basis) => (
-                  <label className="flex items-center gap-2 text-sm text-ink" key={basis}>
-                    <input defaultChecked={settings.basis === basis} disabled={disabled} name="basis" type="radio" value={basis} />
+                  <label className="flex min-h-11 w-fit cursor-pointer items-center gap-3 text-sm text-ink" key={basis}>
+                    <input className="size-5 shrink-0 accent-brand-600" defaultChecked={settings.basis === basis} disabled={disabled} name="basis" type="radio" value={basis} />
                     {meritBasisLabels[basis]}
                   </label>
                 ))}
               </div>
             </fieldset>
-            <label className="flex items-start gap-2 text-sm text-ink">
-              <input className="mt-0.5" defaultChecked={settings.membersVisible} disabled={disabled} name="membersVisible" type="checkbox" />
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 text-sm text-ink">
+              <input className="mt-0.5 size-5 shrink-0 accent-brand-600" defaultChecked={settings.membersVisible} disabled={disabled} name="membersVisible" type="checkbox" />
               <span>
                 ให้สมาชิกเห็นอันดับสะสม
                 <span className="block text-xs text-ink-subtle">สมาชิกเห็นชื่อแบบย่อ (ชื่อ + ตัวแรกของนามสกุล) ในหน้าสมาชิก</span>

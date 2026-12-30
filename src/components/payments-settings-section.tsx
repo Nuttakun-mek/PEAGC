@@ -145,9 +145,9 @@ export async function PaymentSettingsSection({
             </label>
 
             <div className="rounded-lg border border-line bg-canvas p-4 sm:col-span-2">
-              <label className="flex items-start gap-3">
+              <label className="flex min-h-11 cursor-pointer items-start gap-3">
                 <input
-                  className="mt-1 size-5 shrink-0 accent-brand-600"
+                  className="mt-0.5 size-5 shrink-0 accent-brand-600"
                   defaultChecked={settings?.autoVerify ?? true}
                   name="autoVerify"
                   type="checkbox"

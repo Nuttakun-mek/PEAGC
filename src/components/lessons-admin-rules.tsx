@@ -156,7 +156,7 @@ export function LessonsAdminRules({
               </div>
               {group.title === "ขาดเรียน" ? (
                 <label className="mt-3 flex items-start gap-3 rounded-lg border border-line px-3 py-3 text-sm font-medium text-ink">
-                  <input className={`${checkboxClass} mt-1`} defaultChecked={rules.auto_no_show} disabled={bypass || !v2} name="auto_no_show" type="checkbox" />
+                  <input className={`${checkboxClass} mt-0.5`} defaultChecked={rules.auto_no_show} disabled={bypass || !v2} name="auto_no_show" type="checkbox" />
                   <span>
                     ไม่เช็กชื่อภายใน 30 นาทีหลังเลิกเรียน นับเป็นขาดเรียน
                     <span className="block text-xs font-normal text-ink-subtle">ตรวจวันละครั้งตอน 18:00 น.</span>
@@ -182,7 +182,7 @@ export function LessonsAdminRules({
         <form action={saveLessonBookingSettings} className="@container mt-4 grid gap-4">
           <input name="section" type="hidden" value="coach-open" />
           <label className="flex items-start gap-3 rounded-lg border border-line px-3 py-3 text-sm font-medium text-ink">
-            <input className={`${checkboxClass} mt-1`} defaultChecked={coachOpen.open} disabled={bypass || !coachOpen.available} name="coach_self_open" type="checkbox" />
+            <input className={`${checkboxClass} mt-0.5`} defaultChecked={coachOpen.open} disabled={bypass || !coachOpen.available} name="coach_self_open" type="checkbox" />
             <span>
               ให้ผู้สอนเปิดรอบสอนเองได้
               <span className="block text-xs font-normal text-ink-subtle">ปิดอยู่ = ผู้สอนไม่เห็นปุ่มเปิดรอบ รอบที่เปิดไว้แล้วยังอยู่</span>
@@ -244,7 +244,7 @@ export function LessonsAdminAnnouncement({ acks, bypass, rules }: { acks: number
           <textarea className={fieldTextarea} defaultValue={rules.announcement_body} disabled={bypass} name="announcementBody" placeholder="กติกา การแต่งกาย อุปกรณ์ จุดนัดพบ การมาสาย การงดสิทธิ์" rows={7} />
         </label>
         <label className="flex items-start gap-3 rounded-lg border border-line px-3 py-3 text-sm font-medium text-ink">
-          <input className={`${checkboxClass} mt-1`} defaultChecked={rules.announcement_version === 0} disabled={bypass} name="announcementNewVersion" type="checkbox" />
+          <input className={`${checkboxClass} mt-0.5`} defaultChecked={rules.announcement_version === 0} disabled={bypass} name="announcementNewVersion" type="checkbox" />
           <span>
             ออกเป็นฉบับใหม่ (สมาชิกต้องกดรับทราบอีกครั้ง)
             <span className="block text-xs font-normal text-ink-subtle">ไม่ติ๊ก = แก้คำผิดในฉบับเดิม สมาชิกที่รับทราบแล้วไม่ต้องกดใหม่</span>
