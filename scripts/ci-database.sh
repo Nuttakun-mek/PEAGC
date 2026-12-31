@@ -9,13 +9,16 @@ case "${1:-}" in
     # Linux lends ports 32768-60999 to outgoing connections. Twice one of the database's ports was
     # lent out when Docker wanted it, and the run failed: "address already in use". Keep them free.
     sudo sysctl -q -w net.ipv4.ip_local_reserved_ports=54320-54329
-    nohup bash "$0" run > "$work/database.log" 2>&1 &
+    nohup bash "$0" run 2>&1 < /dev/null | awk '{ print strftime("%H:%M:%S"), $0; fflush() }' > "$work/database.log" &
     ;;
   run)
     trap 'echo $? > "$work/database.exit"' EXIT
     # The same version as in package-lock.json, without waiting for `npm ci`.
     version=$(node -p 'require("./package-lock.json").packages["node_modules/supabase"].version')
     npm install --prefix "$work/cli" --no-audit --no-fund "supabase@$version"
+    # The usual registry limits downloads per address, and these machines share theirs: "Data limit
+    # exceeded" cost one machine in five up to a minute and a half. GitHub's own copy has no limit.
+    export SUPABASE_INTERNAL_IMAGE_REGISTRY=ghcr.io
     # A step of `supabase start` that only `supabase db diff` profits from; it costs ten seconds here.
     export SUPABASE_EXPERIMENTAL_PGDELTA_ENABLED=false
     supabase="$work/cli/node_modules/.bin/supabase"

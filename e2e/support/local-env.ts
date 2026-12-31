@@ -13,6 +13,10 @@ import path from "node:path";
 /** E2E_PORT: another port, e.g. when an unused one hangs instead of refusing (WSL mirrored networking). */
 export const E2E_PORT = Number(process.env.E2E_PORT) || 3556;
 
+export const E2E_BUILD_DIR = ".next-e2e";
+/** Which settings a build made ahead was compiled with (scripts/e2e-build.mjs). */
+export const E2E_BUILD_NOTE = `${E2E_BUILD_DIR}/e2e-build.json`;
+
 export type LocalStack = { apiUrl: string; dbUrl: string; publishableKey: string; secretKey: string };
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
@@ -86,6 +90,23 @@ export function e2ePushTls() {
 /** The daily jobs' secret on the local test server only (the jobs refuse calls without it). */
 export const E2E_CRON_SECRET = "e2e-local-cron-secret";
 
+/** The settings that are compiled into the pages. The server reads all others while it runs. */
+export function e2ePublicEnv(port: number, stack: Pick<LocalStack, "apiUrl" | "publishableKey">): Record<string, string> {
+  return {
+    NEXT_PUBLIC_APP_ENV: "e2e",
+    NEXT_PUBLIC_APP_URL: `http://127.0.0.1:${port}`,
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: stack.publishableKey,
+    NEXT_PUBLIC_SUPABASE_URL: stack.apiUrl,
+  };
+}
+
+/** True when the pages were built ahead (E2E_BUILT=1) for exactly this database and address. */
+export function e2eBuiltAhead(env: Record<string, string>) {
+  if (!process.env.E2E_BUILT || !fs.existsSync(E2E_BUILD_NOTE)) return false;
+  const built = Object.entries(JSON.parse(fs.readFileSync(E2E_BUILD_NOTE, "utf8")) as Record<string, string>);
+  return built.length > 0 && built.every(([key, value]) => env[key] === value);
+}
+
 export function e2eServerEnv(port: number): Record<string, string> {
   const stack = localStack();
   // A throwaway Web Push key pair for this run only (never a real one, never written down).
@@ -101,10 +122,7 @@ export function e2eServerEnv(port: number): Record<string, string> {
     VAPID_PRIVATE_KEY: vapid.privateKey,
     VAPID_PUBLIC_KEY: vapid.publicKey,
     VAPID_SUBJECT: "https://peagc.e2e.test",
-    NEXT_PUBLIC_APP_ENV: "e2e",
-    NEXT_PUBLIC_APP_URL: `http://127.0.0.1:${port}`,
-    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: stack.publishableKey,
-    NEXT_PUBLIC_SUPABASE_URL: stack.apiUrl,
+    ...e2ePublicEnv(port, stack),
     SUPABASE_PUBLISHABLE_KEY: stack.publishableKey,
     SUPABASE_SECRET_KEY: stack.secretKey,
     SUPABASE_URL: stack.apiUrl,
