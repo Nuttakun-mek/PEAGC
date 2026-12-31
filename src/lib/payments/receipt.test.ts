@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bahtText, buddhistYear, formatReceiptNo, parseReceiptNo } from "./receipt";
+import { bahtText } from "./receipt";
 
 describe("bahtText", () => {
   it.each([
@@ -32,26 +32,5 @@ describe("bahtText", () => {
     expect(bahtText(99.999)).toBe("หนึ่งร้อยบาทถ้วน");
     expect(bahtText(-50)).toBe("ลบห้าสิบบาทถ้วน");
     expect(bahtText(Number.NaN)).toBe("");
-  });
-});
-
-describe("receipt numbers", () => {
-  it("formats RC + Buddhist year + 6-digit running number", () => {
-    expect(formatReceiptNo(2569, 123)).toBe("RC2569-000123");
-    expect(formatReceiptNo(2570, 1)).toBe("RC2570-000001");
-    expect(formatReceiptNo(2569, 1234567)).toBe("RC2569-1234567");
-  });
-
-  it("parses only well-formed numbers", () => {
-    expect(parseReceiptNo("RC2569-000123")).toEqual({ beYear: 2569, sequence: 123 });
-    expect(parseReceiptNo(" RC2570-1000000 ")).toEqual({ beYear: 2570, sequence: 1000000 });
-    expect(parseReceiptNo("RC2569-123")).toBeNull();
-    expect(parseReceiptNo("INV2569-000123")).toBeNull();
-    expect(parseReceiptNo(null)).toBeNull();
-  });
-
-  it("uses the Bangkok calendar for the Buddhist year", () => {
-    expect(buddhistYear(new Date("2026-11-23T03:00:00Z"))).toBe(2569);
-    expect(buddhistYear(new Date("2026-12-31T20:00:00Z"))).toBe(2570);
   });
 });

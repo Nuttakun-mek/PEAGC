@@ -36,11 +36,6 @@ export function parseAwayDays(from: string, to: string, today: string): { from: 
   return { from: start, to: end };
 }
 
-/** Is the instructor away on this Bangkok day? */
-export function isAwayOn(rows: readonly Pick<CoachAway, "ends_on" | "starts_on">[], day: string) {
-  return rows.some((row) => row.starts_on <= day && day <= row.ends_on);
-}
-
 /** The entry covering this day, if any (its reason is shown to staff). */
 export function awayOn<T extends Pick<CoachAway, "ends_on" | "starts_on">>(rows: readonly T[], day: string): T | null {
   return rows.find((row) => row.starts_on <= day && day <= row.ends_on) ?? null;

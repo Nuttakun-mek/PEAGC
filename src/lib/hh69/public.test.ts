@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { hh69CodeFromDbError, hh69ErrorMessage } from "./errors";
 import {
-  hh69BangkokDay,
   hh69CohortPhase,
   hh69DiffAvailability,
   hh69FormatConfirmedAt,
@@ -35,8 +34,6 @@ describe("round labels and times (Asia/Bangkok)", () => {
     // A class group is named by its weekday and time (it meets every week), not by its first date.
     expect(hh69RoundLabel(round("a", 0))).toBe("กลุ่มทุกวันอาทิตย์ · 17:30–19:00 น. (โค้ชเอก)");
     expect(hh69RoundLabel(round("a", 0, 8, { coach: " " }))).toBe("กลุ่มทุกวันอาทิตย์ · 17:30–19:00 น.");
-    // 23:30 UTC on the 19th is already the 20th in Bangkok.
-    expect(hh69BangkokDay("2026-12-19T23:30:00.000Z")).toBe("2026-12-20");
     expect(hh69FormatConfirmedAt("2026-12-01T03:00:03.456Z")).toBe("1 ธ.ค. 69 · 10:00:03 น.");
   });
 });

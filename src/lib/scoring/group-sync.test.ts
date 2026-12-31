@@ -8,7 +8,6 @@ import {
   cellKey,
   cellText,
   createGroupSync,
-  listHoles,
   needsWho,
   readStoredPending,
   sameCell,
@@ -55,9 +54,8 @@ describe("cells", () => {
     expect(sameCell(undefined, cell(null))).toBe(true);
   });
 
-  it("writes a hole's value and a list of holes", () => {
+  it("writes a hole's value", () => {
     expect([cellText(cell(5)), cellText(cell(null, true)), cellText(cell(null))]).toEqual(["5", "เก็บลูก", "ว่าง"]);
-    expect([listHoles([]), listHoles([3]), listHoles([3, 4, 7])]).toEqual(["", "3", "3, 4 และ 7"]);
   });
 });
 

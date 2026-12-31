@@ -195,17 +195,6 @@ export function bookingActions(booking: BookingRuleInput, context: BookingRuleCo
   };
 }
 
-/** "เหลือ 1 ชม. 20 นาที", "เหลือ 5 นาที", "หมดเวลาแล้ว" until an offer expires. */
-export function offerTimeLeft(expiresAt: string | null | undefined, now: number = Date.now()) {
-  if (!expiresAt) return "หมดเวลาแล้ว";
-  const minutes = Math.floor((Date.parse(expiresAt) - now) / 60_000);
-  if (!Number.isFinite(minutes) || minutes <= 0) return "หมดเวลาแล้ว";
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (!hours) return `เหลือ ${rest} นาที`;
-  return rest ? `เหลือ ${hours} ชม. ${rest} นาที` : `เหลือ ${hours} ชม.`;
-}
-
 // ---------- slots ----------
 
 export type BrowserSlot = {

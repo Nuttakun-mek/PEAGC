@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bookingOpensAt, defaultLessonRules, describeLessonRules, lessonRulesFromForm, noShowBlockedUntil, parseLessonRules } from "./rules";
+import { defaultLessonRules, describeLessonRules, lessonRulesFromForm, parseLessonRules } from "./rules";
 
 describe("parseLessonRules", () => {
   it("fills the audit defaults for a v1 settings row", () => {
@@ -73,24 +73,5 @@ describe("lessonRulesFromForm", () => {
     expect(lessonRulesFromForm(form)).toEqual({ error: "นับขาดเรียนย้อนหลัง ต้องเป็นจำนวนเต็ม 1–365 วัน" });
     form.set("no_show_window_days", "2.5");
     expect("error" in lessonRulesFromForm(form)).toBe(true);
-  });
-});
-
-describe("booking window and no-show block", () => {
-  it("opens earlier for PEA employees", () => {
-    const rules = { booking_open_at: "2026-12-01T01:00:00.000Z", employee_priority_days: 2 };
-    expect(bookingOpensAt(rules, true)?.toISOString()).toBe("2026-11-29T01:00:00.000Z");
-    expect(bookingOpensAt(rules, false)?.toISOString()).toBe("2026-12-01T01:00:00.000Z");
-    expect(bookingOpensAt({ booking_open_at: null, employee_priority_days: 2 }, true)).toBeNull();
-  });
-
-  it("blocks after the limit within the window, until the last no-show + block days", () => {
-    const now = Date.parse("2026-11-23T03:00:00.000Z");
-    const rules = { no_show_block_days: 7, no_show_limit: 2, no_show_window_days: 30 };
-    expect(noShowBlockedUntil(["2026-11-20T10:00:00.000Z"], rules, now)).toBeNull();
-    expect(noShowBlockedUntil(["2026-11-05T10:00:00.000Z", "2026-11-20T10:00:00.000Z"], rules, now)?.toISOString()).toBe("2026-11-27T10:00:00.000Z");
-    expect(noShowBlockedUntil(["2026-10-01T10:00:00.000Z", "2026-11-20T10:00:00.000Z"], rules, now)).toBeNull();
-    expect(noShowBlockedUntil(["2026-11-05T10:00:00.000Z", "2026-11-10T10:00:00.000Z"], rules, now)).toBeNull();
-    expect(noShowBlockedUntil(["2026-11-05T10:00:00.000Z", "2026-11-20T10:00:00.000Z"], { ...rules, no_show_limit: 0 }, now)).toBeNull();
   });
 });

@@ -24,10 +24,6 @@ export function transactionRefHolder(sameRef: DuplicateCandidate[], currentPayme
   return sameRef.find((row) => row.id !== currentPaymentId && row.status !== "rejected") ?? null;
 }
 
-export function isTransactionRefTaken(sameRef: DuplicateCandidate[], currentPaymentId?: string | null) {
-  return transactionRefHolder(sameRef, currentPaymentId) !== null;
-}
-
 const statusText: Record<string, string> = {
   approved: "อนุมัติแล้ว",
   pending: "รอชำระ",

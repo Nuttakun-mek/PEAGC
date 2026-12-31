@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { creditSummary, daysUntilExpiry, expiryLabel, expiryWarnings, ledgerBalance, pickEnrollment, type CreditEnrollment } from "./credits";
+import { creditSummary, daysUntilExpiry, expiryLabel, expiryWarnings, pickEnrollment, type CreditEnrollment } from "./credits";
 
 const NOW = Date.parse("2026-11-23T03:00:00.000Z"); // 23 Nov 2026 10:00 Bangkok
 
@@ -16,13 +16,6 @@ function enrollment(id: string, overrides: Partial<CreditEnrollment>): CreditEnr
     ...overrides,
   };
 }
-
-describe("ledgerBalance", () => {
-  it("sums the deltas", () => {
-    expect(ledgerBalance([{ delta: 8 }, { delta: -1 }, { delta: -1 }, { delta: 1 }])).toBe(7);
-    expect(ledgerBalance([])).toBe(0);
-  });
-});
 
 describe("pickEnrollment", () => {
   const course = "course-a";

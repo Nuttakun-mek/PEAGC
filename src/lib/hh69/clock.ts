@@ -21,13 +21,6 @@ export function hh69BestOffset(samples: readonly Hh69ClockSample[]): number | nu
   return best ? best.offset : null;
 }
 
-/** Milliseconds from `nowMs` until an ISO instant (negative once it has passed; null when unset). */
-export function hh69MsUntil(iso: string | null | undefined, nowMs: number): number | null {
-  if (!iso) return null;
-  const at = Date.parse(iso);
-  return Number.isNaN(at) ? null : at - nowMs;
-}
-
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type CoachAwayConflict, awayConflictSummary, awayDayCount, awayOn, isAwayOn, isCoachAwayError, parseAwayDays, upcomingAway } from "./coach-away";
+import { type CoachAwayConflict, awayConflictSummary, awayDayCount, awayOn, isCoachAwayError, parseAwayDays, upcomingAway } from "./coach-away";
 import { rpcErrorMessage } from "./errors";
 
 const row = (id: string, starts_on: string, ends_on: string) => ({ coach_id: "c1", ends_on, id, reason: null, starts_on });
@@ -27,9 +27,9 @@ describe("parseAwayDays", () => {
 describe("away days", () => {
   const rows = [row("b", "2026-12-28", "2026-12-30"), row("a", "2026-12-20", "2026-12-21"), row("c", "2026-12-24", "2026-12-24")];
   it("knows which days are covered, both ends included", () => {
-    expect(isAwayOn(rows, "2026-12-28")).toBe(true);
-    expect(isAwayOn(rows, "2026-12-30")).toBe(true);
-    expect(isAwayOn(rows, "2026-12-25")).toBe(false);
+    expect(awayOn(rows, "2026-12-28")?.id).toBe("b");
+    expect(awayOn(rows, "2026-12-30")?.id).toBe("b");
+    expect(awayOn(rows, "2026-12-25")).toBeNull();
     expect(awayOn(rows, "2026-12-24")?.id).toBe("c");
     expect(awayOn(rows, "2026-12-31")).toBeNull();
   });

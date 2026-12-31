@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { defaultRules } from "./engine";
-import { type CourseTeeRow, genderFromTitlePrefix, playerTeeFor, playingHandicapOnTee, rulesWithDefaultTee, toPlayerTee } from "./tees";
+import { defaultRules, playingHandicapFor, rulesForTee } from "./engine";
+import { type CourseTeeRow, genderFromTitlePrefix, playerTeeFor, rulesWithDefaultTee, toPlayerTee } from "./tees";
 
 const red: CourseTeeRow = {
   course_id: "course-a",
@@ -35,8 +35,8 @@ describe("playerTeeFor", () => {
 
   it("gives the course handicap of the player's tee", () => {
     // 18 x 118 / 113 + (69.8 - 72) = 16.60 -> 17; default white: 18 x 125 / 113 - 0.8 = 19.11 -> 19
-    expect(playingHandicapOnTee(rules, toPlayerTee(red), 18)).toBe(17);
-    expect(playingHandicapOnTee(rules, null, 18)).toBe(19);
+    expect(playingHandicapFor(rulesForTee(rules, toPlayerTee(red)), 18)).toBe(17);
+    expect(playingHandicapFor(rulesForTee(rules, null), 18)).toBe(19);
   });
 });
 

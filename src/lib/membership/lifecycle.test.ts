@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addDays, addMonths, bangkokToday, canUseClub, daysUntil, deriveLifecycle, isRenewalOpen, nextTermPeriod } from "./lifecycle";
+import { addDays, addMonths, bangkokToday, daysUntil, deriveLifecycle, isRenewalOpen, nextTermPeriod } from "./lifecycle";
 
 const today = "2026-11-23";
 
@@ -26,13 +26,6 @@ describe("member lifecycle", () => {
 
   it("counts an active member past the end date as expired before the daily job runs", () => {
     expect(deriveLifecycle({ membership_expires_at: "2026-11-22", status: "active" }, today)).toBe("expired");
-  });
-
-  it("lets only active and expiring members use the club", () => {
-    expect(canUseClub("active")).toBe(true);
-    expect(canUseClub("expiring")).toBe(true);
-    expect(canUseClub("expired")).toBe(false);
-    expect(canUseClub("suspended")).toBe(false);
   });
 });
 

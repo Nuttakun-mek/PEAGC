@@ -2,7 +2,7 @@
 // players on another tee of the same course (e.g. ladies on the red tee). Pure helpers shared by
 // the scoring data loader, the event page and the tee sheet.
 
-import { type CompetitionRules, type PlayerTee, defaultRules, playingHandicapFor, rulesForTee } from "./engine";
+import { type CompetitionRules, type PlayerTee, defaultRules } from "./engine";
 
 /** golf_course_tees row as embedded from event_registrations.course_tee_id. */
 export type CourseTeeRow = {
@@ -61,11 +61,6 @@ export function rulesWithDefaultTee(rules: CompetitionRules | null, defaultTee: 
     strokeIndex: tee.strokeIndex,
     teeName: tee.name,
   };
-}
-
-/** Playing handicap of an index on the player's tee (course handicap x allowance). */
-export function playingHandicapOnTee(rules: CompetitionRules, tee: PlayerTee | null | undefined, index: number | null) {
-  return playingHandicapFor(rulesForTee(rules, tee), index);
 }
 
 const femalePrefixes = ["นาง", "นางสาว", "น.ส.", "น.ส", "นส.", "ด.ญ.", "ด.ญ", "เด็กหญิง", "mrs", "mrs.", "ms", "ms.", "miss"];

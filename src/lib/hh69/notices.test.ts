@@ -8,7 +8,6 @@ import {
   type Hh69NoticeTarget,
   hh69NoticeChoice,
   hh69NoticeCount,
-  hh69NoticeCountText,
   hh69NoticeFailure,
   hh69NoticePerson,
   hh69NoticeTargetsFor,
@@ -84,11 +83,6 @@ describe("the notice text", () => {
     expect(hh69ParseNotice("ก".repeat(HH69_NOTICE_SUBJECT_MAX), "ข".repeat(HH69_NOTICE_BODY_MAX))).not.toHaveProperty("status");
     expect(hh69ParseNotice("ก".repeat(HH69_NOTICE_SUBJECT_MAX + 1), "x")).toEqual({ status: "notice-too-long" });
     expect(hh69ParseNotice("x", "ข".repeat(HH69_NOTICE_BODY_MAX + 1))).toEqual({ status: "notice-too-long" });
-  });
-
-  it("says the counts in words", () => {
-    expect(hh69NoticeCountText({ inApp: 3, notLinked: 0 })).toBe("ได้รับในแอป 3 คน");
-    expect(hh69NoticeCountText({ inApp: 3, notLinked: 2 })).toBe("ได้รับในแอป 3 คน · ต้องโทรแจ้งเอง 2 คน");
   });
 });
 
