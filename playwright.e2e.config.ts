@@ -1,15 +1,12 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { e2eServerEnv } from "./e2e/support/local-env";
+import { E2E_PORT as PORT, e2eServerEnv } from "./e2e/support/local-env";
 
 /**
  * End-to-end flows that write data. They run only against the local Supabase stack
  * (`npx supabase start`, `npx supabase migration up --local`) and a dev server started here on its
  * own port with local keys; see e2e/support/local-env.ts for the guard. `npm run test:e2e`.
  */
-// E2E_PORT: another port, e.g. when an unused one hangs instead of refusing (WSL mirrored networking).
-const PORT = Number(process.env.E2E_PORT) || 3556;
-
 export default defineConfig({
   expect: { timeout: 20_000 },
   forbidOnly: Boolean(process.env.CI),
@@ -27,9 +24,10 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   // A production build, not `next dev`: closer to what users get, and the dev server's first
-  // compile of a route was slow and once answered 404 for /admin/members.
+  // compile of a route was slow and once answered 404 for /admin/members. On GitHub the build is
+  // made ahead, while the database starts (scripts/e2e-build.mjs).
   webServer: {
-    command: `npx next build && npx next start -H 127.0.0.1 -p ${PORT}`,
+    command: `${process.env.E2E_BUILT ? "" : "npx next build && "}npx next start -H 127.0.0.1 -p ${PORT}`,
     env: { ...e2eServerEnv(PORT), PEAGC_DIST_DIR: ".next-e2e" },
     reuseExistingServer: false,
     stdout: "ignore",
