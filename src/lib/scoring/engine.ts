@@ -585,13 +585,3 @@ export function computeLeaderboard(rules: CompetitionRules, players: PlayerInput
     overall,
   };
 }
-
-/** Validate an entered card: each hole blank or 1-20. */
-export function sanitizeStrokes(values: (string | number | null | undefined)[]) {
-  return Array.from({ length: HOLES }, (_, i) => {
-    const raw = values[i];
-    if (raw === null || raw === undefined || raw === "") return null;
-    const value = Number(raw);
-    return Number.isInteger(value) && value >= 1 && value <= 20 ? value : Number.NaN;
-  });
-}

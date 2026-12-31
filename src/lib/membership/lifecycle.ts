@@ -113,11 +113,6 @@ export function deriveLifecycle(member: LifecycleInput, today: string, noticeDay
   }
 }
 
-/** Members who may book lessons and register for events. */
-export function canUseClub(lifecycle: MemberLifecycle) {
-  return lifecycle === "active" || lifecycle === "expiring";
-}
-
 /**
  * Next membership year. Paying early starts the day after the current end; a lapsed or new
  * membership starts today. Mirrors request_membership_term() / the payment trigger in SQL.

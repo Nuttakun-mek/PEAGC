@@ -317,9 +317,3 @@ export function cellText(cell: HoleCell) {
   if (cell.strokes !== null) return String(cell.strokes);
   return cell.pickup ? "เก็บลูก" : "ว่าง";
 }
-
-/** "3, 4 และ 7" */
-export function listHoles(holes: number[]) {
-  if (holes.length < 2) return holes.join("");
-  return `${holes.slice(0, -1).join(", ")} และ ${holes.at(-1)}`;
-}

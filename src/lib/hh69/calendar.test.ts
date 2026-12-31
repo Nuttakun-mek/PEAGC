@@ -4,7 +4,6 @@ import {
   hh69AddDaysTo,
   hh69AddMonths,
   hh69BuddhistYear,
-  hh69DaysInMonth,
   hh69MonthGrid,
   hh69MonthTitle,
   hh69SpokenDate,
@@ -32,7 +31,7 @@ describe("calendar frame matches the real calendar", () => {
       days.forEach((day, index) => expect(day.weekday).toBe(index % 7));
       days.forEach((day) => expect(hh69WeekdayOf(day.date)).toBe(day.weekday));
       const inMonth = days.filter((day) => day.inMonth).map((day) => day.day);
-      expect(inMonth).toEqual(Array.from({ length: hh69DaysInMonth(month) }, (_, index) => index + 1));
+      expect(inMonth).toEqual(Array.from({ length: new Date(Date.UTC(month.year, month.month, 0)).getUTCDate() }, (_, index) => index + 1));
     }
   });
 
@@ -43,13 +42,6 @@ describe("calendar frame matches the real calendar", () => {
     expect(hh69WeekdayOf("2027-04-13")).toBe(2);
     // December 2026 starts on a Tuesday: the first row begins with 29 and 30 November.
     expect(hh69MonthGrid({ month: 12, year: 2026 })[0].map((day) => day.day)).toEqual([29, 30, 1, 2, 3, 4, 5]);
-  });
-
-  it("has leap years right", () => {
-    expect(hh69DaysInMonth({ month: 2, year: 2028 })).toBe(29);
-    expect(hh69DaysInMonth({ month: 2, year: 2027 })).toBe(28);
-    expect(hh69DaysInMonth({ month: 2, year: 2100 })).toBe(28);
-    expect(hh69DaysInMonth({ month: 2, year: 2000 })).toBe(29);
   });
 });
 

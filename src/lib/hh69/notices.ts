@@ -78,13 +78,6 @@ export function hh69ParseNotice(subject: string, body: string): { body: string; 
   return { body: cleanBody, subject: cleanSubject };
 }
 
-/** "ในแอป 3 คน · ต้องโทรแจ้ง 1 คน" style summary of a count, in words. */
-export function hh69NoticeCountText(count: Pick<Hh69NoticeCount, "inApp" | "notLinked">) {
-  const parts = [`ได้รับในแอป ${count.inApp} คน`];
-  if (count.notLinked) parts.push(`ต้องโทรแจ้งเอง ${count.notLinked} คน`);
-  return parts.join(" · ");
-}
-
 export const hh69NoticeAudienceNames: Record<Hh69NoticeAudience, string> = {
   class: "ผู้เรียนในคาบเดียว",
   group: "กลุ่มเดียว",

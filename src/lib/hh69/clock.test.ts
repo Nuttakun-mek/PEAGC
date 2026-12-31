@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hh69BestOffset, hh69ClockOffset, hh69FormatCountdown, hh69MsUntil } from "./clock";
+import { hh69BestOffset, hh69ClockOffset, hh69FormatCountdown } from "./clock";
 
 describe("hh69ClockOffset", () => {
   it("compares the server clock with the middle of the round trip", () => {
@@ -21,16 +21,6 @@ describe("hh69ClockOffset", () => {
     ).toBe(1010);
     expect(hh69BestOffset([])).toBeNull();
     expect(hh69BestOffset([{ offset: Number.NaN, rtt: 10 }, { offset: 5, rtt: -1 }])).toBeNull();
-  });
-});
-
-describe("hh69MsUntil", () => {
-  it("measures against the given (server) time", () => {
-    const now = Date.parse("2026-12-10T09:59:50+07:00");
-    expect(hh69MsUntil("2026-12-10T10:00:00+07:00", now)).toBe(10_000);
-    expect(hh69MsUntil("2026-12-10T09:59:00+07:00", now)).toBe(-50_000);
-    expect(hh69MsUntil(null, now)).toBeNull();
-    expect(hh69MsUntil("not a date", now)).toBeNull();
   });
 });
 

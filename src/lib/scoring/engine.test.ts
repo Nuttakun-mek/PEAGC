@@ -14,7 +14,6 @@ import {
   parseRules,
   playingHandicap,
   rulesForTee,
-  sanitizeStrokes,
   scorePlayer,
   stablefordPoints,
   strokesReceived,
@@ -220,12 +219,6 @@ describe("rules", () => {
   it("parses stored JSON defensively", () => {
     expect(parseRules(null)).toEqual(defaultRules);
     expect(parseRules({ format: "stableford", handicapAllowance: "85" }).handicapAllowance).toBe(85);
-  });
-
-  it("sanitizes typed strokes", () => {
-    const result = sanitizeStrokes(["4", "", null, "0", "21", 5]);
-    expect(result.slice(0, 6)).toEqual([4, null, null, Number.NaN, Number.NaN, 5]);
-    expect(result).toHaveLength(18);
   });
 });
 

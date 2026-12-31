@@ -5,17 +5,13 @@ import {
   cancelDeadline,
   formatCountdown,
   fromBangkokInputValue,
-  googleCalendarUrl,
   getBookingPhase,
   lessonStartAt,
   needsAnnouncementAck,
-  parseTimeRanges,
   parseTimeRangesDetailed,
   planSlots,
   queueStatus,
   rpcErrorToStatus,
-  seatSummary,
-  slotOffer,
   toBangkokInputValue,
   weekdayOf,
 } from "./booking";
@@ -92,21 +88,6 @@ describe("queue helpers", () => {
     expect(queueStatus(6, 6)).toEqual({ kind: "confirmed", position: 6 });
     expect(queueStatus(8, 6)).toEqual({ kind: "waitlisted", position: 8, waitlistRank: 2 });
   });
-
-  it("summarises seats", () => {
-    expect(seatSummary(4, 6, 2)).toEqual({ confirmed: 4, free: 2, waitlistFree: 2, waitlisted: 0 });
-    expect(seatSummary(7, 6, 2)).toEqual({ confirmed: 6, free: 0, waitlistFree: 1, waitlisted: 1 });
-  });
-
-  it("offers the right button", () => {
-    const base = { bookedCount: 0, capacity: 6, phase: "open" as const, slotStatus: "open", waitlistCapacity: 2 };
-    expect(slotOffer(base)).toBe("book");
-    expect(slotOffer({ ...base, bookedCount: 6 })).toBe("waitlist");
-    expect(slotOffer({ ...base, bookedCount: 8 })).toBe("full");
-    expect(slotOffer({ ...base, phase: "before" })).toBe("not-open");
-    expect(slotOffer({ ...base, phase: "after" })).toBe("window-closed");
-    expect(slotOffer({ ...base, slotStatus: "closed" })).toBe("closed");
-  });
 });
 
 describe("rpcErrorToStatus", () => {
@@ -121,23 +102,25 @@ describe("rpcErrorToStatus", () => {
 
 describe("slot generator", () => {
   it("parses time ranges", () => {
-    expect(parseTimeRanges("16:30-17:30, 17:30-18:30")).toEqual([
-      { end_time: "17:30", start_time: "16:30" },
-      { end_time: "18:30", start_time: "17:30" },
-    ]);
-    expect(parseTimeRanges("9:00-10:00")).toEqual([{ end_time: "10:00", start_time: "09:00" }]);
-    expect(parseTimeRanges("17:30-16:30")).toBeNull();
-    expect(parseTimeRanges("")).toBeNull();
-    expect(parseTimeRanges("25:00-26:00")).toBeNull();
+    expect(parseTimeRangesDetailed("16:30-17:30, 17:30-18:30")).toEqual({
+      ranges: [
+        { end_time: "17:30", start_time: "16:30" },
+        { end_time: "18:30", start_time: "17:30" },
+      ],
+    });
+    expect(parseTimeRangesDetailed("9:00-10:00")).toEqual({ ranges: [{ end_time: "10:00", start_time: "09:00" }] });
+    for (const typed of ["17:30-16:30", "", "25:00-26:00"]) expect(parseTimeRangesDetailed(typed), typed).toHaveProperty("error");
   });
 
   it("accepts the formats staff actually type", () => {
-    expect(parseTimeRanges("9.00-10.00")).toEqual([{ end_time: "10:00", start_time: "09:00" }]);
-    expect(parseTimeRanges("09:00 – 10:00; 10:00 ถึง 11:00")).toEqual([
-      { end_time: "10:00", start_time: "09:00" },
-      { end_time: "11:00", start_time: "10:00" },
-    ]);
-    expect(parseTimeRanges("9:00 น.-10:30 น.")).toEqual([{ end_time: "10:30", start_time: "09:00" }]);
+    expect(parseTimeRangesDetailed("9.00-10.00")).toEqual({ ranges: [{ end_time: "10:00", start_time: "09:00" }] });
+    expect(parseTimeRangesDetailed("09:00 – 10:00; 10:00 ถึง 11:00")).toEqual({
+      ranges: [
+        { end_time: "10:00", start_time: "09:00" },
+        { end_time: "11:00", start_time: "10:00" },
+      ],
+    });
+    expect(parseTimeRangesDetailed("9:00 น.-10:30 น.")).toEqual({ ranges: [{ end_time: "10:30", start_time: "09:00" }] });
   });
 
   it("explains which entry is wrong", () => {
@@ -169,16 +152,5 @@ describe("slot generator", () => {
     expect(planSlots({ from: "2026-11-15", times: [{ end_time: "10:00", start_time: "09:00" }], to: "2026-11-09", weekdays: [1] })).toEqual({ error: "ช่วงวันที่ไม่ถูกต้อง" });
     expect(planSlots({ from: "2026-11-09", times: [{ end_time: "10:00", start_time: "09:00" }], to: "2026-11-09", weekdays: [0] })).toEqual({ error: "ช่วงวันที่นี้ไม่มีวันที่ตรงกับวันในสัปดาห์ที่เลือก" });
     expect(planSlots({ from: "2026-01-01", times: [{ end_time: "10:00", start_time: "09:00" }], to: "2027-12-31", weekdays: [0, 1, 2, 3, 4, 5, 6] })).toEqual({ error: "สร้างได้ครั้งละไม่เกิน 300 รอบ" });
-  });
-});
-
-describe("googleCalendarUrl", () => {
-  it("converts Bangkok wall-clock times to UTC", () => {
-    const url = new URL(
-      googleCalendarUrl({ date: "2026-12-01", endTime: "10:30:00", location: "สนามฝึก", startTime: "09:00", title: "Swing" }),
-    );
-    expect(url.searchParams.get("dates")).toBe("20261201T020000Z/20261201T033000Z");
-    expect(url.searchParams.get("text")).toBe("Swing");
-    expect(url.searchParams.get("location")).toBe("สนามฝึก");
   });
 });

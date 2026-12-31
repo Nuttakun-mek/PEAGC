@@ -72,27 +72,6 @@ export function lessonStartAt(date: string, time: string) {
   return new Date(`${date}T${hhmmss}${BANGKOK_OFFSET}`);
 }
 
-/** Google Calendar "add event" link for a lesson (times are Bangkok wall-clock). */
-export function googleCalendarUrl(input: {
-  date: string;
-  details?: string | null;
-  endTime: string;
-  location?: string | null;
-  startTime: string;
-  title: string;
-}) {
-  const stamp = (time: string) =>
-    lessonStartAt(input.date, time).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
-  const params = new URLSearchParams({
-    action: "TEMPLATE",
-    dates: `${stamp(input.startTime)}/${stamp(input.endTime)}`,
-    text: input.title,
-  });
-  if (input.details) params.set("details", input.details);
-  if (input.location) params.set("location", input.location);
-  return `https://calendar.google.com/calendar/render?${params.toString()}`;
-}
-
 export function cancelDeadline(date: string, time: string, cutoffHours: number) {
   return new Date(lessonStartAt(date, time).getTime() - cutoffHours * 60 * 60 * 1000);
 }
@@ -111,46 +90,6 @@ export function queueStatus(position: number, capacity: number): QueueStatus {
 export function queueStatusLabel(position: number, capacity: number) {
   const status = queueStatus(position, capacity);
   return status.kind === "confirmed" ? "ได้ที่นั่งแล้ว" : `สำรองลำดับ ${status.waitlistRank}`;
-}
-
-/** Seat summary for one slot from its non-cancelled booking count. */
-export function seatSummary(bookedCount: number, capacity: number, waitlistCapacity: number) {
-  const confirmed = Math.min(bookedCount, capacity);
-  const waitlisted = Math.max(0, bookedCount - capacity);
-  return {
-    confirmed,
-    free: Math.max(0, capacity - confirmed),
-    waitlistFree: Math.max(0, waitlistCapacity - waitlisted),
-    waitlisted,
-  };
-}
-
-/** What the booking button should offer for a slot the member has not booked yet. */
-export type SlotOffer = "book" | "waitlist" | "full" | "closed" | "not-open" | "window-closed";
-
-export function slotOffer(input: {
-  bookedCount: number;
-  capacity: number;
-  phase: BookingPhase;
-  slotStatus: string;
-  waitlistCapacity: number;
-}): SlotOffer {
-  if (input.slotStatus !== "open") {
-    return "closed";
-  }
-  if (input.phase === "before" || input.phase === "unset") {
-    return "not-open";
-  }
-  if (input.phase === "after") {
-    return "window-closed";
-  }
-  if (input.bookedCount < input.capacity) {
-    return "book";
-  }
-  if (input.bookedCount < input.capacity + input.waitlistCapacity) {
-    return "waitlist";
-  }
-  return "full";
 }
 
 /** Maps `raise exception 'CODE'` from the lesson RPCs to `?status=` keys on /member. */
@@ -318,12 +257,6 @@ export function parseTimeRangesDetailed(input: string): { ranges: TimeRange[] } 
     ranges.push({ end_time: end, start_time: start });
   }
   return { ranges };
-}
-
-/** Parses "16:30-17:30, 17:30-18:30" into ordered ranges. Returns null when any range is invalid. */
-export function parseTimeRanges(input: string): TimeRange[] | null {
-  const result = parseTimeRangesDetailed(input);
-  return "ranges" in result ? result.ranges : null;
 }
 
 export type SlotPlanInput = {
