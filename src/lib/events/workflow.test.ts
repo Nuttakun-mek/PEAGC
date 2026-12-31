@@ -61,7 +61,7 @@ describe("workflowCounts", () => {
       row("cancelled"),
       row("no_show", { payment: "approved" }),
     ];
-    expect(workflowCounts(event(), rows, { cards: 1, groups: 2 })).toEqual({
+    expect(workflowCounts(event(), rows, { cards: 1, groups: 2 }, now)).toEqual({
       cards: 1,
       checkedIn: 1,
       field: 3,
