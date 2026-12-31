@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# The throwaway database of one test machine on GitHub (.github/workflows/e2e.yml). It takes about a
+# minute to start, so `start` only sets it going, before the packages are there; `wait` waits for it.
+set -euo pipefail
+work=${RUNNER_TEMP:?only for the machines on GitHub}
+
+case "${1:-}" in
+  start)
+    # Linux lends ports 32768-60999 to outgoing connections. Twice one of the database's ports was
+    # lent out when Docker wanted it, and the run failed: "address already in use". Keep them free.
+    sudo sysctl -q -w net.ipv4.ip_local_reserved_ports=54320-54329
+    nohup bash "$0" run > "$work/database.log" 2>&1 &
+    ;;
+  run)
+    trap 'echo $? > "$work/database.exit"' EXIT
+    # The same version as in package-lock.json, without waiting for `npm ci`.
+    version=$(node -p 'require("./package-lock.json").packages["node_modules/supabase"].version')
+    npm install --prefix "$work/cli" --no-audit --no-fund "supabase@$version"
+    # A step of `supabase start` that only `supabase db diff` profits from; it costs ten seconds here.
+    export SUPABASE_EXPERIMENTAL_PGDELTA_ENABLED=false
+    supabase="$work/cli/node_modules/.bin/supabase"
+    # Services the tests do not use are left out.
+    start() { "$supabase" start -x edge-runtime,imgproxy,logflare,mailpit,postgres-meta,realtime,studio,vector; }
+    # A second try covers a download that broke off. A migration that fails, fails both times.
+    start || { "$supabase" stop --no-backup; echo "--- second try"; start; }
+    ;;
+  wait)
+    for _ in $(seq 600); do [ -s "$work/database.exit" ] && break; sleep 0.5; done
+    grep -vE "Pulling|Pulled|Waiting|Downloading|Download complete|Extracting|Verifying|Pull complete|Already exists|NOTICE" "$work/database.log" || true
+    exit "$(cat "$work/database.exit" 2>/dev/null || echo 1)"
+    ;;
+  *)
+    echo "Usage: ci-database.sh start|wait" >&2
+    exit 2
+    ;;
+esac

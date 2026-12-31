@@ -10,6 +10,9 @@ import path from "node:path";
  * UAT or production even when .env.local points there.
  */
 
+/** E2E_PORT: another port, e.g. when an unused one hangs instead of refusing (WSL mirrored networking). */
+export const E2E_PORT = Number(process.env.E2E_PORT) || 3556;
+
 export type LocalStack = { apiUrl: string; dbUrl: string; publishableKey: string; secretKey: string };
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
