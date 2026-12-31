@@ -62,9 +62,12 @@ jobs:
 
       - run: npm ci
 
+      # Only the browser itself. What --with-deps adds on this machine is fonts for scripts the site
+      # does not use (it brings its own Thai font), from a package server that now and then takes
+      # minutes: about one machine in forty, so with ten machines often enough to matter.
       - name: Browser and build, side by side
         run: |
-          npx playwright install --with-deps chromium > "$RUNNER_TEMP/browser.log" 2>&1 &
+          npx playwright install --only-shell chromium > "$RUNNER_TEMP/browser.log" 2>&1 &
           browser=$!
           node scripts/e2e-build.mjs
           wait $browser || { cat "$RUNNER_TEMP/browser.log"; exit 1; }
