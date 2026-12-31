@@ -20,16 +20,16 @@ test.describe.configure({ mode: "serial" });
 
 const query = <T extends Record<string, unknown>>(sql: string, params: unknown[] = []) => withDb(async (db) => (await db.query(sql, params)).rows as T[]);
 
-/** A 90-minute class of group A on day `day` of last month (Bangkok), 09:00. */
+/** A 90-minute class of group A on day `day` of `month` (last month when the tests began), 09:00 in Bangkok. */
 const lastMonthClass = (index: number, day: number) =>
   query(
     `insert into hh69.sessions (cohort_id, round_id, session_index, starts_at, ends_at, coach_id)
      select cohort_id, id, $2,
-            ((date_trunc('month', now() at time zone 'Asia/Bangkok') - interval '1 month') + ($3 - 1) * interval '1 day' + interval '9 hours') at time zone 'Asia/Bangkok',
-            ((date_trunc('month', now() at time zone 'Asia/Bangkok') - interval '1 month') + ($3 - 1) * interval '1 day' + interval '10 hours 30 minutes') at time zone 'Asia/Bangkok',
+            (($5 || '-01')::date + ($3 - 1) * interval '1 day' + interval '9 hours') at time zone 'Asia/Bangkok',
+            (($5 || '-01')::date + ($3 - 1) * interval '1 day' + interval '10 hours 30 minutes') at time zone 'Asia/Bangkok',
             $4
        from hh69.rounds where id = $1`,
-    [roundId, index, day, coachId],
+    [roundId, index, day, coachId, month],
   );
 
 test.beforeAll(async () => {

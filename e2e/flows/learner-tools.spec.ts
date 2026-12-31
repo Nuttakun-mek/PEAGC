@@ -1,6 +1,7 @@
 import { expect, type Page, request, test } from "@playwright/test";
 
 import { cleanup, createAdmin, createLogin, ensureClub, PAIRS, seedPairs, withDb } from "../support/local-db";
+import { reportsAroundToday } from "../support/reports";
 
 /**
  * The learner's own tools: a secret calendar link for the phone (and a new one that kills the old
@@ -183,7 +184,7 @@ test("stars for a class: asked once, saved, changeable; staff read them without 
   // Staff: average and comment per instructor and project, never who wrote it.
   await page.setViewportSize({ height: 900, width: 1280 });
   await signIn(page, admin);
-  await page.goto("/admin/reports");
+  await page.goto(reportsAroundToday());
   const report = page.getByRole("region", { name: "คะแนนคาบเรียนจากผู้เรียน" });
   await expect(report.getByRole("cell", { name: "โปร ให้คะแนน" }).first()).toBeVisible();
   await expect(report.getByRole("cell", { name: PAIRS.cohortTitle }).first()).toBeVisible();
