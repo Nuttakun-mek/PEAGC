@@ -9,6 +9,14 @@ case "${1:-}" in
     # Linux lends ports 32768-60999 to outgoing connections. Twice one of the database's ports was
     # lent out when Docker wanted it, and the run failed: "address already in use". Keep them free.
     sudo sysctl -q -w net.ipv4.ip_local_reserved_ports=54320-54329
+    # Docker keeps its images and the database in memory: the machine is thrown away afterwards, and
+    # writing to its disk costs a quarter of the time. They take about 4 of its 16 GB.
+    sudo systemctl stop docker.socket docker containerd
+    for folder in /var/lib/docker /var/lib/containerd; do
+      sudo mkdir -p "$folder"
+      sudo mount -t tmpfs -o size=10g tmpfs "$folder"
+    done
+    sudo systemctl start containerd docker
     nohup bash "$0" run 2>&1 < /dev/null | awk '{ print strftime("%H:%M:%S"), $0; fflush() }' > "$work/database.log" &
     ;;
   run)
