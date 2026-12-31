@@ -34,6 +34,11 @@ case "${1:-}" in
     start() { "$supabase" start -x edge-runtime,imgproxy,logflare,mailpit,postgres-meta,realtime,studio,vector; }
     # A second try covers a download that broke off. A migration that fails, fails both times.
     start || { "$supabase" stop --no-backup; echo "--- second try"; start; }
+    # The database API hangs up after a counting request (HEAD) without saying so, and the gateway in
+    # front of it loses the next call it sends down that connection: a 502 in whichever test is running,
+    # on about one machine in fourteen. With a new connection for every call there is nothing to lose.
+    docker exec -e KONG_UPSTREAM_KEEPALIVE_POOL_SIZE=0 "$(docker ps --quiet --filter name=supabase_kong_)" \
+      kong reload --nginx-conf /home/kong/custom_nginx.template || echo "--- the gateway kept its own settings"
     ;;
   wait)
     for _ in $(seq 600); do [ -s "$work/database.exit" ] && break; sleep 0.5; done
