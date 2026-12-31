@@ -30,7 +30,8 @@ jobs:
 
       - run: npm ci
 
-      - run: npx playwright install --with-deps chromium
+      # Only the browser: --with-deps adds fonts the site does not use, from a server that is sometimes slow.
+      - run: npx playwright install --only-shell chromium
 
       - name: Wait for production to serve this commit
         if: github.event_name == 'push'
