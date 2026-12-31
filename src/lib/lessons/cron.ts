@@ -6,7 +6,8 @@
 //   queue_lesson_reminders  in-app reminder for tomorrow's lessons (once per booking)
 //   queue_event_reminders   in-app reminder for tomorrow's events (once per confirmed / paid
 //                           registration, events module on); runs here because this job already
-//                           runs daily at 18:00 Bangkok, the evening before
+//                           runs daily, the evening before: at some minute between 18:00 and
+//                           18:59 Bangkok (Vercel's Hobby plan picks the minute)
 import { classifyDbError } from "../supabase/errors";
 
 export const lessonCronSteps = [

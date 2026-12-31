@@ -159,7 +159,7 @@ export function LessonsAdminRules({
                   <input className={`${checkboxClass} mt-0.5`} defaultChecked={rules.auto_no_show} disabled={bypass || !v2} name="auto_no_show" type="checkbox" />
                   <span>
                     ไม่เช็กชื่อภายใน 30 นาทีหลังเลิกเรียน นับเป็นขาดเรียน
-                    <span className="block text-xs font-normal text-ink-subtle">ตรวจวันละครั้งตอน 18:00 น.</span>
+                    <span className="block text-xs font-normal text-ink-subtle">ตรวจวันละครั้ง ช่วง 18:00–19:00 น.</span>
                   </span>
                 </label>
               ) : null}

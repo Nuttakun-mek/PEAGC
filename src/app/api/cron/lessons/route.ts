@@ -9,7 +9,7 @@ export const maxDuration = 60;
 /**
  * Daily lesson jobs (Vercel Cron, see vercel.json): expire waitlist offers, mark no-shows, expire
  * credits + warn before expiry, queue tomorrow's lesson reminders, and tomorrow's event reminders
- * (it already runs at 18:00 Bangkok, the evening before); then the queues of the project groups. Every step is idempotent and runs as
+ * (it already runs the evening before, at some minute between 18:00 and 18:59 Bangkok); then the queues of the project groups. Every step is idempotent and runs as
  * the service role (the RPCs treat a call without a user as the system).
  */
 export async function GET(request: Request) {
