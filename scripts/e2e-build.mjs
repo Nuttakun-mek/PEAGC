@@ -1,20 +1,20 @@
-// Builds the site for the browser tests ahead of time, with the same settings the test server gets
-// (playwright.e2e.config.ts with E2E_BUILT=1 then only starts it). On GitHub this runs while the
-// database is still starting; its keys can be read as soon as its first container is up.
+// Builds the site for the browser tests ahead of time. On GitHub this runs while the database is
+// still starting (.github/workflows/e2e.yml); with E2E_BUILT=1 the test server then only starts.
 import { spawnSync } from "node:child_process";
-import { setTimeout as sleep } from "node:timers/promises";
+import fs from "node:fs";
 
-import { E2E_PORT, e2eServerEnv } from "../e2e/support/local-env.ts";
+import { E2E_BUILD_DIR, E2E_BUILD_NOTE, E2E_PORT, e2ePublicEnv } from "../e2e/support/local-env.ts";
 
-const giveUp = Date.now() + 240_000;
-let env;
-while (!env) {
-  try {
-    env = e2eServerEnv(E2E_PORT);
-  } catch (error) {
-    if (Date.now() > giveUp) throw error;
-    await sleep(500);
-  }
-}
-const build = spawnSync("npx", ["next", "build"], { env: { ...process.env, ...env, PEAGC_DIST_DIR: ".next-e2e" }, stdio: "inherit" });
-process.exit(build.status ?? 1);
+// What every local Supabase starts with: public defaults of its command line tool. If a new version
+// changes them, the test server sees that they differ from the running database and builds again.
+const env = e2ePublicEnv(E2E_PORT, {
+  apiUrl: "http://127.0.0.1:54321",
+  publishableKey: "sb_publishable_ACJWlzQHlZjBrEguHvfOxg_3BJgxAaH",
+});
+
+const build = spawnSync("npx", ["next", "build"], {
+  env: { ...process.env, ...env, AUTH_BYPASS_ENABLED: "false", PEAGC_DIST_DIR: E2E_BUILD_DIR },
+  stdio: "inherit",
+});
+if (build.status !== 0) process.exit(build.status ?? 1);
+fs.writeFileSync(E2E_BUILD_NOTE, JSON.stringify(env));
