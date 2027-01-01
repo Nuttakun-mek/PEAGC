@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "db:start": "supabase start -x analytics,edge-runtime,functions,imgproxy,inbucket,vector",
+    "db:start": "supabase start -x logflare,edge-runtime,functions,imgproxy,mailpit,vector",
     "db:stop": "supabase stop",
     "seed:e2e": "node scripts/seed-e2e-members.mjs",
     "verify:e2e": "node scripts/verify-e2e.mjs",
