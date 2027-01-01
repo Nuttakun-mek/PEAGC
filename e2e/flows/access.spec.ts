@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 import { cleanup, createLogin, ensureClub, seedPairs, withDb } from "../support/local-db";
 import { localStack } from "../support/local-env";
@@ -64,17 +64,54 @@ async function memberClient() {
   return client;
 }
 
-test("a member is turned away from staff pages and sees no one else's data", async ({ page }) => {
-  await page.goto("/login");
+/** Fills in the sign-in form that is open and sends it. */
+async function signIn(page: Page) {
   await page.locator('form input[name="email"]').fill(member.email);
   await page.locator('form input[name="password"]').fill(member.password);
   await page.getByRole("button", { exact: true, name: "เข้าสู่ระบบ" }).click();
+}
+
+test("a member is turned away from staff pages and sees no one else's data", async ({ page }) => {
+  await page.goto("/login");
+  await signIn(page);
   await expect(page).not.toHaveURL(/\/login/);
 
   for (const path of ["/admin", "/admin/members", `/admin/members/${otherMemberId}`, "/admin/enroll", `/admin/enroll/${ids.cohortId}?tab=sessions`]) {
     await page.goto(path);
     await expect(page, path).not.toHaveURL(/\/admin/);
     await expect(page.getByText(OTHER_NAME)).toHaveCount(0);
+  }
+});
+
+test("a sign-in link leads to a page of ours, never to another site", async ({ page }) => {
+  const ownPage = /^http:\/\/127\.0\.0\.1:\d+\/(?!login)/;
+  // Spellings of another site's address that begin like a page of ours.
+  const elsewhere = ["/\\other-site.example/x", "/\t/other-site.example/x", "/.//other-site.example/x"];
+
+  // Through the form: once as the link gives it, once changed in the page before it is sent.
+  await page.goto(`/login?next=${encodeURIComponent(elsewhere[0])}`);
+  const field = page.locator('form input[name="next"]');
+  await expect(field).toHaveValue("/auth/complete");
+  await field.evaluate((input: HTMLInputElement, value) => { input.value = value; }, elsewhere[2]);
+  await signIn(page);
+  await expect(page).toHaveURL(ownPage);
+
+  // Already signed in: the link is followed at once.
+  for (const next of elsewhere) {
+    await page.goto(`/login?next=${encodeURIComponent(next)}`);
+    await expect(page, JSON.stringify(next)).toHaveURL(ownPage);
+  }
+  await page.goto(`/login?next=${encodeURIComponent("/member/lessons")}`);
+  await expect(page).toHaveURL(/\/member\/lessons$/);
+
+  // The link of an e-mail. Only the first answer is read: the test server calls itself localhost there.
+  const stack = localStack();
+  const auth = createClient(stack.apiUrl, stack.secretKey, { auth: { autoRefreshToken: false, persistSession: false } });
+  for (const next of elsewhere) {
+    const { data, error } = await auth.auth.admin.generateLink({ email: member.email, type: "magiclink" });
+    expect(error).toBeNull();
+    const answer = await page.request.get(`/auth/confirm?type=magiclink&token_hash=${data.properties?.hashed_token}&next=${encodeURIComponent(next)}`, { maxRedirects: 0 });
+    expect(answer.headers().location, JSON.stringify(next)).toMatch(/^http:\/\/(127\.0\.0\.1|localhost):\d+\/$/);
   }
 });
 

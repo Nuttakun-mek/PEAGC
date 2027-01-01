@@ -16,6 +16,7 @@ import { StatusBanner } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonClass, fieldHint, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { resolvePostLoginPath } from "@/lib/auth/post-login";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { getSessionUser } from "@/lib/auth/session";
 import {
   hasSupabasePublicConfig,
@@ -75,9 +76,7 @@ const inputClass = fieldInputClass("lg");
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
-  const next = params.next?.startsWith("/") && !params.next.startsWith("//")
-    ? params.next
-    : "/auth/complete";
+  const next = safeNextPath(params.next, "/auth/complete");
   const isSignup = params.mode === "signup";
   const hasAuthConfig = hasSupabasePublicConfig();
   const googleEnabled = isGoogleAuthEnabled();
