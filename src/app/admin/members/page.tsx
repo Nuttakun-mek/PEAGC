@@ -3,6 +3,7 @@ import { BadgeCheck, ChevronLeft, ChevronRight, Eye, FileLock2, KeyRound, Phone,
 
 import { bulkApproveMembers, createMember, resolveDataRequest, updateMember } from "@/app/admin/members/actions";
 import { MemberEditView, MemberForm } from "@/app/admin/members/member-edit-view";
+import { loadCoachRate } from "@/lib/lessons/coach-pay-load";
 import { applyLifecycleFilter, applyMemberListFilters, memberListColumns, membersQuery, withSponsors } from "@/app/admin/members/member-query";
 import {
   type Instructor,
@@ -90,6 +91,10 @@ type DataRequest = { created_at: string; id: string; member_id: string; members:
 
 const statusMessages: Record<string, string> = {
   ...dbFailureMessages,
+  "rate-cleared": "ลบค่าสอนต่อชั่วโมงแล้ว สรุปค่าสอนจะแสดงว่ายังไม่ได้ตั้ง",
+  "rate-failed": "บันทึกค่าสอนไม่สำเร็จ ลองอีกครั้ง",
+  "rate-invalid": "ค่าสอนต่อชั่วโมงต้องเป็นตัวเลข 0 ถึง 100,000 บาท (ทศนิยมได้ 2 ตำแหน่ง)",
+  "rate-saved": "บันทึกค่าสอนต่อชั่วโมงแล้ว",
   "archive-failed": "ลบ (เก็บถาวร) สมาชิกไม่สำเร็จ",
   "member-archive-blocked": "ยังลบสมาชิกนี้ไม่ได้ เพราะยังมีการจองเรียนหรือการสมัครกิจกรรมที่ยังไม่ถึงวัน กรุณายกเลิกรายการเหล่านั้นก่อน",
   "member-archived": "ลบสมาชิกออกจากรายการแล้ว (เก็บถาวร ดูหรือกู้คืนได้ที่สถานะ \"เก็บถาวร\")",
@@ -101,6 +106,13 @@ const statusMessages: Record<string, string> = {
   "approve-closed": "สมาชิกนี้ได้รับอนุมัติหรือเปลี่ยนสถานะไปแล้ว",
   "approve-failed": "อนุมัติสมาชิกไม่สำเร็จ",
   approved: "อนุมัติสมาชิกแล้ว",
+  "application-reopened": "นำใบสมัครกลับมารอตรวจแล้ว ตรวจได้ที่ \"รอตรวจ\"",
+  "application-erased": "นำกลับมาไม่ได้: ข้อมูลส่วนตัวของใบสมัครนี้ถูกลบแล้วตาม PDPA ให้ผู้สมัครสมัครใหม่",
+  "review-decline-failed": "บันทึกไม่สำเร็จ กรุณาลองใหม่",
+  "review-reason-long": "เหตุผลยาวเกิน 300 ตัวอักษร กรุณาย่อให้สั้นลง",
+  "review-reason-required": "กรุณาพิมพ์เหตุผลถึงผู้สมัครก่อน ผู้สมัครจะเห็นข้อความนี้",
+  "review-rejected": "บันทึกว่าไม่อนุมัติแล้ว ผู้สมัครจะเห็นเหตุผลเมื่อเข้าสู่ระบบ ย้อนได้ที่สถานะ \"เก็บถาวร\"",
+  "review-returned": "ส่งใบสมัครกลับให้แก้ไขแล้ว ผู้สมัครจะเห็นเหตุผลเมื่อเข้าสู่ระบบ",
   "bulk-approve-failed": "อนุมัติไม่สำเร็จ สมาชิกที่เลือกอาจได้รับอนุมัติไปแล้ว หรือรหัสพนักงานซ้ำกับคนอื่น",
   "bulk-approved": "อนุมัติสมาชิกที่เลือกแล้ว",
   "bulk-none-selected": "ยังไม่ได้เลือกสมาชิก ติ๊กช่องหน้าชื่อก่อนกดอนุมัติ",
@@ -151,7 +163,12 @@ const statusMessages: Record<string, string> = {
 
 /** Banner tone for this page's own keys (the shared helper guesses from the wording). */
 const successKeys = new Set([
+  "application-reopened",
+  "review-rejected",
+  "review-returned",
   "bulk-approved",
+  "rate-cleared",
+  "rate-saved",
   "member-code-reserved",
   "member-code-released",
   "applicant-linked",
@@ -247,6 +264,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   const instructors = new Map<string, Instructor>();
   let activeCoaches: { id: string; name: string }[] = [];
   let openedLoad: string | null = null;
+  // The instructor's hourly rate (lesson_coach_pay); undefined = not an instructor or not read.
+  let openedRate: number | null | undefined;
   let settings: MembershipSettings = { ...defaultMembershipSettings };
   let schemaReady = true;
   let loadError: ReturnType<typeof collectLoadErrors> = null;
@@ -383,6 +402,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         if (error) logDbError("admin.members teaching load", error);
         openedLoad = teachingLoadText(parseTeachingLoad(data));
       }
+      const openedCoach = editMember?.user_id ? instructors.get(editMember.user_id) : undefined;
+      if (openedCoach) openedRate = await loadCoachRate(supabase, openedCoach.coachId);
       if (editMember && isWaiting(editMember)) reviews = await loadMemberReviews(supabase, clubId, [editMember]);
     } else {
       const from = (filters.page - 1) * MEMBERS_PAGE_SIZE;
@@ -406,7 +427,11 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
               .order("created_at", { ascending: true })
               .limit(50)
           : Promise.resolve({ data: [], error: null }),
-        applyLifecycleFilter(membersQuery(supabase, clubId, "id, full_name"), "pending", ctx)
+        // Sent back for changes: last, after everyone who still waits for staff.
+        (schemaReady
+          ? applyLifecycleFilter(membersQuery(supabase, clubId, "id, full_name"), "pending", ctx).order("review_returned_at", { ascending: true, nullsFirst: true })
+          : applyLifecycleFilter(membersQuery(supabase, clubId, "id, full_name"), "pending", ctx)
+        )
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
           .range(0, REVIEW_QUEUE_LIMIT - 1),
@@ -484,6 +509,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
   if (params.status === "updated" && params.ref) statusMessage = `${baseMessage} · เลขสมาชิกใหม่ ${params.ref}`;
   if (params.status === "type-failed" && params.ref) statusMessage = `${baseMessage}: ${memberTypeProblem(params.ref)}`;
   if (params.status === "approved-type-failed") statusMessage = `อนุมัติ${reviewedName ? ` ${reviewedName} ` : ""}แล้ว แต่ยังไม่ได้เปลี่ยนประเภทสมาชิก: ${memberTypeProblem(params.ref ?? "")}`;
+  if (reviewedName && params.status === "review-returned") statusMessage = `ส่งใบสมัครของ ${reviewedName} กลับให้แก้ไขแล้ว ผู้สมัครจะเห็นเหตุผลเมื่อเข้าสู่ระบบ`;
+  if (reviewedName && params.status === "review-rejected") statusMessage = `บันทึกว่าไม่อนุมัติ ${reviewedName} แล้ว ผู้สมัครจะเห็นเหตุผลเมื่อเข้าสู่ระบบ ย้อนได้ที่สถานะ "เก็บถาวร"`;
   if (params.status === "approved") {
     const linked = Number(params.linked ?? 0);
     const sessions = Number(params.sessions ?? 0);
@@ -572,6 +599,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
                 lifecycle={deriveLifecycle(editMember, today, settings.renewalNoticeDays)}
                 list={listQuery}
                 load={openedLoad}
+                rate={openedRate}
                 member={editMember}
                 memberTypes={memberTypes}
                 nextMemberCode={nextMemberCode}
@@ -658,7 +686,7 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
         <div className={`flex items-center gap-3 md:grid md:gap-4 ${memberRowGrid}`}>
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             {canBulkApprove(member) ? (
-              <label className="-my-1 flex h-11 w-6 shrink-0 cursor-pointer items-center justify-center md:h-9">
+              <label className="-mx-2.5 -my-1 flex size-11 shrink-0 cursor-pointer items-center justify-center md:mx-0 md:h-9 md:w-6">
                 <input
                   aria-label={`เลือก ${member.full_name}`}
                   className="size-5 accent-brand-600"
@@ -682,6 +710,8 @@ export default async function AdminMembersPage({ searchParams }: AdminMembersPag
                 <span className="tabular-nums">{orUnset(member.member_code, "ยังไม่ออกเลข")}</span>
                 {member.employee_code ? <span className="hidden tabular-nums text-ink-subtle xl:inline">รหัส {member.employee_code}</span> : null}
                 <span className="xl:hidden">{lifecycleBadge}</span>
+                {waiting && member.review_returned_at ? <span className="text-xs font-semibold text-warning">ส่งกลับให้แก้ไขแล้ว</span> : null}
+                {waiting && !member.review_returned_at && member.resubmitted_at ? <span className="text-xs font-semibold text-info">แก้ไขแล้วส่งใหม่</span> : null}
               </span>
             </Link>
           </div>

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 
 import { ThaiFormValidation } from "@/components/thai-form-validation";
+import { PAGE_POLICY } from "@/lib/security/script-policy";
 
 import "./globals.css";
 
@@ -41,6 +42,10 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+// Every page is made per request: a page built in advance cannot carry the one-time mark (nonce) that
+// the script policy asks for. Only the privacy notice and a few plain pages were built in advance.
+export const dynamic = "force-dynamic";
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -48,6 +53,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="th" className={`h-full antialiased ${sarabun.variable}`} suppressHydrationWarning>
+      <head>
+        <meta content={PAGE_POLICY} httpEquiv="Content-Security-Policy" />
+      </head>
       <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <ThaiFormValidation />
         {children}

@@ -1,9 +1,10 @@
-// Pure helpers for event operations: seat accounting, pairing (tee sheet) planning,
-// automatic player assignment, and check-in summaries. No I/O here.
+// Pure helpers for event operations: seat accounting, pairing (tee sheet) planning
+// and automatic player assignment. No I/O here.
 
 export type RegistrationStatus =
   | "draft"
   | "registered"
+  | "pending_review"
   | "pending_payment"
   | "payment_review"
   | "paid"
@@ -20,6 +21,7 @@ export const registrationStatusLabels: Record<string, string> = {
   paid: "ชำระเงินแล้ว",
   payment_review: "รอตรวจหลักฐาน",
   pending_payment: "รอชำระเงิน",
+  pending_review: "รอตรวจสิทธิ์",
   registered: "ยืนยันแล้ว",
   waitlist: "คิวสำรอง",
 };
@@ -29,9 +31,12 @@ export function holdsSeat(status: string) {
   return !["cancelled", "no_show", "waitlist", "draft"].includes(status);
 }
 
-/** Statuses that may be placed in a pairing group or checked in. */
+/**
+ * Statuses that may be placed in a pairing group, checked in and scored. An entry whose eligibility
+ * staff have not checked yet (pending_review) keeps its seat but is not in the field.
+ */
 export function isPairable(status: string) {
-  return holdsSeat(status);
+  return holdsSeat(status) && status !== "pending_review";
 }
 
 export function isConfirmed(status: string) {
@@ -42,46 +47,6 @@ export function isConfirmed(status: string) {
 export function restoredStatus(input: { memberPrice: number; paymentApproved: boolean }) {
   if (input.paymentApproved) return "paid";
   return input.memberPrice > 0 ? "pending_payment" : "registered";
-}
-
-export type RegistrationSummary = {
-  cancelled: number;
-  checkedIn: number;
-  confirmed: number;
-  noShow: number;
-  seats: number;
-  unpaid: number;
-  unpaired: number;
-  waitlist: number;
-};
-
-export function summarizeRegistrations(
-  rows: { checked_in_at: string | null; pairing_group_id: string | null; status: string }[],
-): RegistrationSummary {
-  const summary: RegistrationSummary = {
-    cancelled: 0,
-    checkedIn: 0,
-    confirmed: 0,
-    noShow: 0,
-    seats: 0,
-    unpaid: 0,
-    unpaired: 0,
-    waitlist: 0,
-  };
-
-  for (const row of rows) {
-    if (row.status === "cancelled") summary.cancelled += 1;
-    if (row.status === "waitlist") summary.waitlist += 1;
-    if (row.status === "no_show") summary.noShow += 1;
-    if (!holdsSeat(row.status)) continue;
-    summary.seats += 1;
-    if (isConfirmed(row.status)) summary.confirmed += 1;
-    if (row.status === "pending_payment" || row.status === "payment_review") summary.unpaid += 1;
-    if (row.checked_in_at) summary.checkedIn += 1;
-    if (!row.pairing_group_id) summary.unpaired += 1;
-  }
-
-  return summary;
 }
 
 // ---------- time ----------
@@ -264,8 +229,12 @@ export const eventRpcStatus: Record<string, string> = {
   EVENT_NOT_FOUND: "registration-closed",
   MEMBER_NOT_APPROVED: "member-not-approved",
   MODULE_DISABLED: "module-disabled",
+  NOT_OPEN_YET: "entry-not-open",
   PAIRING_GROUP_FULL: "group-full",
   PAIRING_GROUP_MISMATCH: "group-mismatch",
+  TERMS_CHANGED: "terms-changed",
+  TOO_MANY: "entry-too-many",
+  USE_ENTRY_FORM: "use-entry-form",
 };
 
 export function eventErrorToStatus(message: string | null | undefined, fallback: string) {

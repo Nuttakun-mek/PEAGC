@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { checkFileDuplicates, duplicateWarningText, isTransactionRefTaken } from "./duplicates";
+import { checkFileDuplicates, duplicateWarningText, transactionRefHolder } from "./duplicates";
 import { type PaymentSettings, toPaymentSettings } from "./settings";
 import type { SlipOkSlip } from "./slipok";
 import { summarizeVerification } from "./verification";
@@ -117,9 +117,9 @@ describe("duplicate slips", () => {
   });
 
   it("treats a transaction reference as taken unless the other payment was rejected", () => {
-    expect(isTransactionRefTaken([{ id: "p1", status: "review" }], "p2")).toBe(true);
-    expect(isTransactionRefTaken([{ id: "p1", status: "rejected" }], "p2")).toBe(false);
-    expect(isTransactionRefTaken([{ id: "p2", status: "review" }], "p2")).toBe(false);
+    expect(transactionRefHolder([{ id: "p1", status: "review" }], "p2")?.id).toBe("p1");
+    expect(transactionRefHolder([{ id: "p1", status: "rejected" }], "p2")).toBeNull();
+    expect(transactionRefHolder([{ id: "p2", status: "review" }], "p2")).toBeNull();
   });
 });
 

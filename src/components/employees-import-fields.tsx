@@ -53,7 +53,7 @@ export function EmployeesImportFields({
       >
         <input
           checked={replaceMode}
-          className="mt-1 size-4 shrink-0"
+          className="mt-0.5 size-5 shrink-0 accent-brand-600"
           disabled={disabled}
           name="replaceMode"
           onChange={(event) => setReplaceMode(event.target.checked)}

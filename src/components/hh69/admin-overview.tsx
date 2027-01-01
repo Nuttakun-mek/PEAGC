@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BadgeX, CircleCheck, CircleDashed } from "lucide-react";
+import { BadgeX, CircleCheck, CircleDashed, Download } from "lucide-react";
 
 import { hh69CancelBooking } from "@/app/admin/enroll/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
@@ -56,6 +56,8 @@ export type Hh69OverviewProps = {
   cohort: Hh69Cohort;
   kpis: Hh69Kpis;
   phase: Hh69AdminCohortPhase;
+  /** CSV files of the project (/admin/enroll/report): one row per learner, one row per class */
+  reportHrefs: { attendance: string; classes: string };
   rounds: Hh69Round[];
   roundsHref: string;
   settingsHref: string;
@@ -171,6 +173,23 @@ export function Hh69AdminOverview(props: Hh69OverviewProps) {
           )}
         </section>
       </div>
+
+      <section aria-labelledby="report-files-title" className={card}>
+        <h2 className={hh69SectionTitle} id="report-files-title">
+          ไฟล์รายงานการเข้าเรียน
+        </h2>
+        <p className="mt-0.5 text-sm text-ink-muted">ไฟล์ CSV เปิดด้วย Excel ได้ ภาษาไทยอ่านได้ตามปกติ</p>
+        <div className="mt-3 grid gap-2 sm:flex sm:flex-wrap">
+          <a className={`${buttonClass("secondary", "md")} w-full sm:w-fit`} download href={props.reportHrefs.attendance}>
+            <Download aria-hidden="true" className="size-4" />
+            รายคน (มา สาย ขาด ทุกคาบ)
+          </a>
+          <a className={`${buttonClass("secondary", "md")} w-full sm:w-fit`} download href={props.reportHrefs.classes}>
+            <Download aria-hidden="true" className="size-4" />
+            รายคาบ (จำนวนคนแต่ละคาบ)
+          </a>
+        </div>
+      </section>
 
     </div>
   );

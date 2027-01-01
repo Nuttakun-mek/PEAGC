@@ -40,7 +40,9 @@ export async function updateSession(request: NextRequest) {
   const started = Date.now();
   const { data, error } = await supabase.auth.getClaims();
   if (error) {
-    console.error("[proxy] getClaims failed:", request.nextUrl.pathname, error.message, `${Date.now() - started}ms`);
+    // An id in the address can be a key (an entrant's page, a group's score link): not for the log.
+    const path = request.nextUrl.pathname.replace(/[0-9a-f-]{36}/gi, "…");
+    console.error("[proxy] getClaims failed:", path, error.message, `${Date.now() - started}ms`);
   }
 
   // A member holding an admin-issued temporary password must pick a new one before anything else.

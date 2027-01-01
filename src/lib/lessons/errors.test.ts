@@ -2,10 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { runLessonCron, isAuthorizedCronRequest, lessonCronSteps } from "./cron";
 import { LESSON_RPC_FALLBACK_MESSAGE, rpcErrorCode, rpcErrorMessage, rpcErrorTime } from "./errors";
-import { isInactiveStatus, isSeatStatus, isUpcomingStatus, lessonBookingStatusLabel, lessonBookingStatusLabels, lessonBookingTone, formatCredits, formatCreditDelta } from "./labels";
+import { isInactiveStatus, isSeatStatus, isUpcomingStatus, lessonBookingStatusLabel, lessonBookingStatusLabels, formatCredits, formatCreditDelta } from "./labels";
 import { lessonSampleData } from "./sample-data";
 import { lessonBookingStatuses } from "./types";
 import { rpcErrorToStatus } from "./booking";
+import { statusTone } from "../status";
 
 describe("rpcErrorMessage", () => {
   it("maps codes and raw messages to Thai", () => {
@@ -39,10 +40,10 @@ describe("booking status labels", () => {
     expect(lessonBookingStatusLabel("waitlist")).toBe("คิวสำรอง");
     expect(lessonBookingStatusLabel("late_cancelled")).toBe("ยกเลิกช้า");
     expect(lessonBookingStatusLabel("weird")).toBe("ไม่ทราบสถานะ");
-    expect(lessonBookingTone("offered")).toBe("info");
-    expect(lessonBookingTone("waitlist")).toBe("warning");
-    expect(lessonBookingTone("no_show")).toBe("danger");
-    expect(lessonBookingTone("closed")).toBe("neutral");
+    expect(statusTone("booking", "offered")).toBe("info");
+    expect(statusTone("booking", "waitlist")).toBe("warning");
+    expect(statusTone("booking", "no_show")).toBe("danger");
+    expect(statusTone("booking", "closed")).toBe("neutral");
   });
 
   it("groups statuses like the database does", () => {

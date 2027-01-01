@@ -195,36 +195,3 @@ export function describeLessonRules(rules: LessonRules, options: { usesCredits?:
   }
   return lines;
 }
-
-/** When this member may start booking (employees get employee_priority_days earlier). */
-export function bookingOpensAt(rules: Pick<LessonRules, "booking_open_at" | "employee_priority_days">, isEmployee: boolean) {
-  if (!rules.booking_open_at) {
-    return null;
-  }
-  const open = new Date(rules.booking_open_at);
-  return isEmployee && rules.employee_priority_days > 0
-    ? new Date(open.getTime() - rules.employee_priority_days * 86_400_000)
-    : open;
-}
-
-/**
- * Mirror of the SQL rule: `no_show_limit` no-shows whose lesson started within the last
- * `no_show_window_days` days block booking until the latest one + `no_show_block_days`.
- * `noShowStarts` are lesson start instants of the member's no-show bookings.
- */
-export function noShowBlockedUntil(
-  noShowStarts: Array<Date | string>,
-  rules: Pick<LessonRules, "no_show_block_days" | "no_show_limit" | "no_show_window_days">,
-  now: number = Date.now(),
-) {
-  if (rules.no_show_limit <= 0) {
-    return null;
-  }
-  const windowStart = now - rules.no_show_window_days * 86_400_000;
-  const recent = noShowStarts.map((value) => new Date(value).getTime()).filter((time) => time > windowStart);
-  if (recent.length < rules.no_show_limit) {
-    return null;
-  }
-  const until = Math.max(...recent) + rules.no_show_block_days * 86_400_000;
-  return until > now ? new Date(until) : null;
-}

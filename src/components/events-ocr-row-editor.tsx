@@ -134,11 +134,11 @@ export function OcrRowEditor({ cells, disabled, pars, printedTotals, rowIndex: r
       )}
 
       {showConfirmations ? (
-        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-ink">
-          <label className="inline-flex items-center gap-2">
+        <div className="flex flex-wrap gap-x-5 text-sm text-ink">
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-3">
             <input
               checked={playerChecked}
-              className="size-5"
+              className="size-5 shrink-0 accent-brand-600"
               disabled={disabled}
               name={`r${r}player`}
               onChange={(event) => setPlayerChecked(event.target.checked)}
@@ -146,8 +146,8 @@ export function OcrRowEditor({ cells, disabled, pars, printedTotals, rowIndex: r
             />
             ผู้เล่นตรวจแล้ว ถูกต้อง
           </label>
-          <label className="inline-flex items-center gap-2">
-            <input className="size-5" disabled={disabled || !playerChecked} name={`r${r}marker`} type="checkbox" />
+          <label className="inline-flex min-h-11 cursor-pointer items-center gap-3">
+            <input className="size-5 shrink-0 accent-brand-600" disabled={disabled || !playerChecked} name={`r${r}marker`} type="checkbox" />
             marker ยืนยันแล้ว
           </label>
         </div>

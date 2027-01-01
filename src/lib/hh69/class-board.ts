@@ -14,11 +14,17 @@ export const MOVE_PATH = "/member/classes/move";
 /** `from` in the URL when a class is taken with the credit left instead of moving one. */
 export const FROM_CREDIT = "credit";
 
-export const boardOpen = (rules: SelfServiceRules) => rules.self_cancel || rules.self_move || rules.waitlist;
-/** The database lets a learner take a class when either is on. */
-export const canTakeClasses = (rules: SelfServiceRules) => rules.self_move || rules.waitlist;
+export const boardOpen = (rules: SelfServiceRules) => rules.self_cancel || rules.self_move || rules.waitlist || Boolean(rules.makeup_self_book);
+/** The database lets a learner take a class of their group when either is on. */
+export const canTakeGroupClasses = (rules: SelfServiceRules) => rules.self_move || rules.waitlist;
+/** A make-up class open to the whole project (no group, not an extra class). */
+export const isOpenMakeup = (row: Pick<BoardClassRow, "is_extra" | "kind" | "round_id">) => row.kind === "makeup" && !row.is_extra && row.round_id === null;
+/** Some class can be taken by the learner themselves. */
+export const canTakeClasses = (rules: SelfServiceRules) => canTakeGroupClasses(rules) || Boolean(rules.makeup_self_book);
 
 export const boardAnchor = (bookingId: string) => `project-${bookingId}`;
+/** The list of free places on the board: where a notice about one opens (hh69.announce_place). */
+export const openPlacesAnchor = (bookingId: string) => `open-${bookingId}`;
 
 export function moveHref({ booking, bypass, from, status }: { booking?: string; bypass?: boolean; from?: string; status?: string } = {}) {
   const query = new URLSearchParams();
@@ -89,13 +95,16 @@ const placeInLine = (position: number) => `คุณรออยู่ คิว
 export function classTap(board: ClassBoard, source: MoveSource, row: BoardClassRow, nowMs: number): Tap {
   const giveUp = source.row;
   if (row.my_seat) return no(row.my_seat === giveUp?.my_seat ? "คาบที่กำลังย้าย" : "คาบของคุณ");
+  const makeup = isOpenMakeup(row);
+  if (makeup ? !board.rules.makeup_self_book : !canTakeGroupClasses(board.rules)) return no(selfServiceProblem("disabled"));
   if (Date.parse(row.starts_at) <= nowMs) return no(selfServiceProblem("started"));
   if (!row.is_extra && board.credit + (giveUp ? 1 : 0) <= 0) return no(selfServiceProblem("no-credit"));
   const clash = ownClasses(board).some((own) => own !== giveUp && Date.parse(own.starts_at) < Date.parse(row.ends_at) && Date.parse(row.starts_at) < Date.parse(own.ends_at));
   if (clash) return no(selfServiceProblem("overlap"));
   if (passed(row.open_until, nowMs)) return no(selfServiceProblem("too-late"));
   if (freePlaces(row)) return { kind: "take" };
-  return queueTap(board, row, "full");
+  // Make-up classes have no queue.
+  return makeup ? no(selfServiceProblem("full")) : queueTap(board, row, "full");
 }
 
 /** Same as public.my_move_group. */
@@ -134,6 +143,31 @@ export function boardDays(board: ClassBoard, source: MoveSource, nowMs: number):
     if (tap.kind === "take") day.free += 1;
   }
   return [...days.values()];
+}
+
+/**
+ * Places the learner could take right now, soonest first: free, not theirs, no clash, still open to
+ * them. With no credit left they are the places a class of theirs could move to (credit is then
+ * not asked here; the move itself checks the class given up).
+ */
+export function openPlaces(board: ClassBoard, nowMs: number): BoardClassRow[] {
+  const asIfCredit = board.credit > 0 ? board : { ...board, credit: 1 };
+  return board.classes
+    .filter((row) => !row.my_seat && !row.is_extra && freePlaces(row) > 0 && classTap(asIfCredit, { row: null }, row, nowMs).kind === "take")
+    .sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at) || a.id.localeCompare(b.id));
+}
+
+/** Whether the project sends notices about free places at all. */
+export const placeAlertsSent = (board: ClassBoard) => Boolean(board.alerts && (board.alerts.free || board.alerts.new));
+
+/** The learner's own setting, in words. */
+export function placeAlertLines(board: ClassBoard): string[] {
+  const alerts = board.alerts;
+  if (!alerts || !placeAlertsSent(board)) return [];
+  const what = [alerts.free ? "มีที่ว่างจากการยกเลิก" : null, alerts.new ? "ผู้สอนเปิดคาบสำรองใหม่" : null].filter(Boolean).join(" และ");
+  return alerts.off
+    ? [`ปิดการแจ้งเตือนไว้ เมื่อ${what} คุณจะไม่ได้รับแจ้ง ดูที่ว่างได้ในหน้านี้`]
+    : [`เมื่อ${what} และคุณลงได้ ระบบแจ้งในหน้าสมาชิกและบนมือถือที่เปิดรับแจ้งเตือนไว้ ใครลงก่อนได้ก่อน`];
 }
 
 /** What joining the queue of a class means, for the confirm window. */
@@ -200,6 +234,7 @@ export function ruleLines(rules: SelfServiceRules): string[] {
   }
   if (rules.self_move) lines.push(`ย้ายทั้งกลุ่มได้ถึง${beforeRule(groupCutoffHours(rules))} นับจากคาบถัดไปของกลุ่มเดิมหรือกลุ่มใหม่ คาบไหนถึงก่อนใช้คาบนั้น`);
   if (rules.waitlist) lines.push(`คาบที่ไม่ว่างเข้าคิวรอได้ ใครมาก่อนได้ก่อน รอพร้อมกันได้ไม่เกิน ${rules.max_waits} คิว`);
+  if (rules.makeup_self_book) lines.push(`คาบสำรองที่ยังว่าง ลงเองได้ทุกกลุ่ม ใช้สิทธิ์ 1 ครั้ง เลือกได้ถึง${beforeRule(rules.waitlist_auto_hours)} ไม่มีคิวรอ`);
   return lines;
 }
 
@@ -212,6 +247,8 @@ const DONE_TEXT: Record<string, string> = {
   cancelled: "ยกเลิกคาบแล้ว",
   "cancelled-late": "ยกเลิกคาบแล้ว เลยกำหนดคืนสิทธิ์ จึงใช้สิทธิ์ไป 1 ครั้ง",
   "group-moved": "ย้ายกลุ่มแล้ว คาบที่เหลือเปลี่ยนเป็นของกลุ่มใหม่ คาบที่เรียนไปแล้วยังอยู่ครบ",
+  "alerts-off": "ปิดการแจ้งเตือนที่ว่างแล้ว",
+  "alerts-on": "เปิดการแจ้งเตือนที่ว่างแล้ว",
   left: "ออกจากคิวแล้ว",
   moved: "ย้ายคาบแล้ว ดูวันและเวลาใหม่ได้ที่คาบของฉัน",
   waiting: "เข้าคิวแล้ว ได้ที่เมื่อไรจะมีแจ้งเตือนในหน้าสมาชิก",
@@ -223,7 +260,7 @@ export const CANCEL_NOW_LATE = "cancel-now-late";
 export function boardNotice(status: string | undefined): { text: string; tone: "error" | "success" | "warning" } | null {
   if (!status) return null;
   if (status === CANCEL_NOW_LATE) return { text: "ยังไม่ได้ยกเลิก เพราะเพิ่งเลยกำหนดคืนสิทธิ์ ถ้ายังต้องการยกเลิกโดยเสียสิทธิ์ 1 ครั้ง กดยกเลิกอีกครั้ง", tone: "warning" };
-  if (status === "group-moved" || (selfServiceDone(status) && DONE_TEXT[status])) return { text: DONE_TEXT[status], tone: status === "cancelled-late" ? "warning" : "success" };
+  if (status === "group-moved" || status === "alerts-on" || status === "alerts-off" || (selfServiceDone(status) && DONE_TEXT[status])) return { text: DONE_TEXT[status], tone: status === "cancelled-late" ? "warning" : "success" };
   return { text: selfServiceProblem(status), tone: "error" };
 }
 

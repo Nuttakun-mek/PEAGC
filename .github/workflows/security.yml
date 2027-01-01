@@ -1,7 +1,6 @@
 name: Security checks
 
-# Fails when a production dependency has a critical advisory. High advisories are listed in the
-# log but do not fail the run: xlsx (admin spreadsheet import only) has no fixed release on npm.
+# Fails when a production dependency has a high or critical advisory; lower ones are in the log.
 # Runs on pull requests, on pushes to main and weekly, so a new advisory shows up without a push.
 
 on:
@@ -20,14 +19,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
 
       - name: Production dependency advisories (report)
         run: npm audit --omit=dev || true
 
-      - name: Fail on critical advisories
-        run: npm audit --omit=dev --audit-level=critical
+      - name: Fail on high and critical advisories
+        run: npm audit --omit=dev --audit-level=high

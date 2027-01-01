@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { type CompetitionRules, computeLeaderboard, defaultRules } from "../scoring/engine";
 
-import { prizeTitle, suggestPrizes } from "./prizes";
+import { prizeOrder, prizeTitle, suggestPrizes } from "./prizes";
 
 const pars = defaultRules.pars;
 const card = (over: number) => pars.map((par) => par + over);
@@ -57,8 +57,39 @@ describe("suggestPrizes", () => {
     expect(suggestions.find((s) => s.category === "flight_winner")?.flight).toBe("B");
   });
 
+  it("divisions ranked on gross: each division's best player wins it, nothing across them", () => {
+    const r = rules({ divisions: ["ชาย", "หญิง"], flightBy: "division", format: "stroke_gross" });
+    const board = computeLeaderboard(r, players.map((player) => ({ ...player, division: player.id === "mid" ? "หญิง" : "ชาย" })));
+    expect(suggestPrizes(board, r).map((s) => [s.category, s.flight, s.registrationId])).toEqual([
+      ["flight_winner", "ชาย", "low"],
+      ["flight_winner", "หญิง", "mid"],
+    ]);
+  });
+
   it("gross-only competitions have no net prize", () => {
     const r = rules({ format: "stroke_gross" });
     expect(suggestPrizes(computeLeaderboard(r, players), r).map((s) => s.category)).toEqual(["best_gross"]);
+  });
+});
+
+describe("the order prizes are listed in", () => {
+  it("goes by kind, then flight, hole and place", () => {
+    const prize = (category: string, rank: number, extra: { flight?: string; label?: string } = {}) => ({ category, flight: null, label: null, rank, ...extra });
+    const listed = prizeOrder([
+      prize("nearest_pin", 1, { label: "หลุม 12" }),
+      prize("flight_winner", 1, { flight: "B" }),
+      prize("nearest_pin", 1, { label: "หลุม 7" }),
+      prize("flight_winner", 2, { flight: "A" }),
+      prize("flight_winner", 1, { flight: "A" }),
+      prize("best_gross", 1),
+    ]);
+    expect(listed.map((item) => prizeTitle(item))).toEqual([
+      "สกอร์รวมดีที่สุด (Best Gross)",
+      "ชนะเลิศไฟลท์ A",
+      "ไฟลท์ A อันดับ 2",
+      "ชนะเลิศไฟลท์ B",
+      "ใกล้ธงที่สุด (Nearest to Pin) หลุม 7",
+      "ใกล้ธงที่สุด (Nearest to Pin) หลุม 12",
+    ]);
   });
 });

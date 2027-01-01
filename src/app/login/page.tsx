@@ -16,6 +16,7 @@ import { StatusBanner } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
 import { buttonClass, fieldHint, fieldInputClass, fieldLabel } from "@/components/ui/styles";
 import { resolvePostLoginPath } from "@/lib/auth/post-login";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { getSessionUser } from "@/lib/auth/session";
 import {
   hasSupabasePublicConfig,
@@ -75,9 +76,7 @@ const inputClass = fieldInputClass("lg");
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams;
-  const next = params.next?.startsWith("/") && !params.next.startsWith("//")
-    ? params.next
-    : "/auth/complete";
+  const next = safeNextPath(params.next, "/auth/complete");
   const isSignup = params.mode === "signup";
   const hasAuthConfig = hasSupabasePublicConfig();
   const googleEnabled = isGoogleAuthEnabled();
@@ -134,14 +133,14 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <div className="mt-6 grid grid-cols-2 rounded-lg border border-line bg-white p-1 text-sm font-semibold">
             <Link
               aria-current={!isSignup ? "page" : undefined}
-              className={`flex h-10 items-center justify-center rounded-md ${!isSignup ? "bg-brand-600 text-white" : "text-brand-600 hover:bg-brand-50"}`}
+              className={`flex h-11 items-center justify-center rounded-md ${!isSignup ? "bg-brand-600 text-white" : "text-brand-600 hover:bg-brand-50"}`}
               href={`/login?mode=signin&next=${encodeURIComponent(next)}`}
             >
               เข้าสู่ระบบ
             </Link>
             <Link
               aria-current={isSignup ? "page" : undefined}
-              className={`flex h-10 items-center justify-center rounded-md ${isSignup ? "bg-brand-600 text-white" : "text-brand-600 hover:bg-brand-50"}`}
+              className={`flex h-11 items-center justify-center rounded-md ${isSignup ? "bg-brand-600 text-white" : "text-brand-600 hover:bg-brand-50"}`}
               href={`/login?mode=signup&next=${encodeURIComponent(next)}`}
             >
               สมัครสมาชิก
@@ -192,7 +191,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               <div>
                 <div className="flex items-center justify-between gap-3">
                   <label className={fieldLabel} htmlFor="signin-password">รหัสผ่าน</label>
-                  <Link className="text-sm font-medium text-brand-600 hover:underline" href="/forgot-password">ลืมรหัสผ่าน?</Link>
+                  <Link className="-my-2 inline-flex min-h-11 items-center text-sm font-medium text-brand-600 hover:underline" href="/forgot-password">ลืมรหัสผ่าน?</Link>
                 </div>
                 <PasswordInput autoComplete="current-password" className={inputClass} id="signin-password" name="password" />
               </div>

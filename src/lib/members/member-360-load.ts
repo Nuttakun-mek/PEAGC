@@ -1,6 +1,8 @@
 import "server-only";
 
 import { diffAuditData } from "@/lib/audit-diff";
+import type { Hh69CreditRow } from "@/lib/hh69/sessions";
+import type { ApplicantSnapshot } from "@/lib/lessons/applicant-links";
 import { bangkokDate } from "@/lib/lessons/booking";
 import { classifyDbError, collectLoadErrors, logDbError } from "@/lib/supabase/errors";
 import type { createClient } from "@/lib/supabase/server";
@@ -27,9 +29,10 @@ import type {
   Member360Package,
   Member360Payment,
   Member360PointRow,
-  Member360Registration,
   Member360Term,
 } from "./member-360-data";
+import { eventState, loadMyEvents } from "./my-events";
+import { type HistoryProject, signupHistory } from "./signup-history";
 
 type Client = Awaited<ReturnType<typeof createClient>>;
 type DbError = { code?: string | null; details?: string | null; hint?: string | null; message?: string | null } | null;
@@ -39,9 +42,6 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Roles that may read payment_records under RLS (payments_select_by_finance). */
 const paymentRoles = ["platform_owner", "club_admin", "finance_officer", "auditor"];
-
-/** Lesson credit ledger: track 1 (lessons v2) owns the name; try the likely ones. */
-const creditLedgerTables = ["lesson_credit_txns", "lesson_credit_transactions", "lesson_credit_ledger"];
 
 export function isMemberId(value: string) {
   return UUID.test(value);
@@ -73,13 +73,25 @@ function optional(label: string, error: DbError, failures: Array<{ error: DbErro
   return false;
 }
 
-async function firstAvailable(supabase: Client, tables: string[], memberId: string) {
-  for (const table of tables) {
-    const result = await supabase.from(table).select("*").eq("member_id", memberId).limit(500);
-    if (!result.error) return { error: null, rows: (result.data ?? []) as Row[], table };
-    if (classifyDbError(result.error) !== "schema-outdated") return { error: result.error as DbError, rows: [], table };
-  }
-  return { error: null, rows: null, table: null };
+type CourseLink = { applicant: ApplicantSnapshot; booking_id: string; created_at: string };
+type CourseFigures = Pick<Hh69CreditRow, "absent" | "attended" | "awaiting_check_in" | "booking_id" | "remaining" | "required" | "upcoming"> & { cohort_id: string };
+
+/** `figures` is null when they could not be read; an application without a row in them was cancelled. */
+function toProject({ applicant, booking_id: id, created_at }: CourseLink, figures: CourseFigures[] | null): HistoryProject {
+  const row = figures?.find((item) => item.booking_id === id);
+  return {
+    absent: row?.absent ?? 0,
+    came: row?.attended ?? 0,
+    cancelled: figures !== null && !row,
+    cohortId: row?.cohort_id,
+    // The rule of courseSummary: every class held and ticked, and none left to place.
+    finished: Boolean(row && row.attended + row.absent > 0 && row.upcoming + row.awaiting_check_in === 0 && row.remaining <= 0),
+    id,
+    required: row?.required ?? applicant.session_count ?? 0,
+    signedUpAt: applicant.booked_at ?? created_at,
+    startsAt: null,
+    title: applicant.cohort_title ?? "โครงการเรียน",
+  };
 }
 
 export async function loadMember360(
@@ -90,13 +102,42 @@ export async function loadMember360(
 ): Promise<Member360Data | null> {
   const today = bangkokDate();
   const failures: Array<{ error: DbError; label: string }> = [];
+  const paymentAccess = roleKeys.some((role) => paymentRoles.includes(role));
 
-  const memberResult = await supabase
-    .from("members")
-    .select("*, member_types(name)")
-    .eq("club_id", clubId)
-    .eq("id", memberId)
-    .maybeSingle();
+  const [memberResult, bookings, registrations, notifications, unread, terms, packages, points, courseLinks] = await Promise.all([
+    supabase.from("members").select("*, member_types(name)").eq("club_id", clubId).eq("id", memberId).maybeSingle(),
+    supabase
+      .from("lesson_bookings")
+      .select(
+        "id, status, slot_id, queue_seq, booked_at, checked_in_at, lesson_slots(id, title, lesson_date, start_time, end_time, coach_name, venue, capacity, status, lesson_programs(name))",
+      )
+      .eq("club_id", clubId)
+      .eq("member_id", memberId)
+      .limit(500),
+    loadMyEvents(supabase, memberId, paymentAccess),
+    supabase
+      .from("member_notifications")
+      .select("id, notification_type, channel, subject, status, sent_at, created_at, read_at")
+      .eq("club_id", clubId)
+      .eq("member_id", memberId)
+      .order("created_at", { ascending: false })
+      .limit(20),
+    supabase
+      .from("member_notifications")
+      .select("id", { count: "exact", head: true })
+      .eq("club_id", clubId)
+      .eq("member_id", memberId)
+      .is("read_at", null),
+    supabase.from("membership_terms").select("*").eq("member_id", memberId).limit(50),
+    supabase
+      .from("lesson_enrollment_balances")
+      .select("created_at, credits_remaining, credits_total, credits_used, enrollment_id, expires_at, package_name, program_id, status")
+      .eq("member_id", memberId)
+      .order("created_at", { ascending: false })
+      .limit(50),
+    supabase.from("point_txns").select("*").eq("member_id", memberId).limit(2000),
+    supabase.from("lesson_applicant_links").select("booking_id, applicant, created_at").eq("member_id", memberId).eq("status", "linked").limit(50),
+  ]);
   if (memberResult.error) {
     logDbError("admin.member360 member", memberResult.error);
     return null;
@@ -106,6 +147,7 @@ export async function loadMember360(
 
   const member: Member360Member = {
     affiliation: str(raw.affiliation),
+    association_member_code: str(raw.association_member_code),
     avatar_url: str(raw.avatar_url),
     department: str(raw.department),
     email: str(raw.email),
@@ -128,59 +170,13 @@ export async function loadMember360(
   };
   const membershipExpiresAt = str(raw.membership_expires_at);
 
-  const directorySelect =
-    "id, employee_code, full_name, membership_status, member_type, association_member_code, position, department, affiliation, employment_status, archived_at";
-  const directoryQuery = member.employee_directory_id
-    ? supabase.from("employee_directory").select(directorySelect).eq("club_id", clubId).eq("id", member.employee_directory_id).maybeSingle()
-    : member.employee_code
-      ? supabase.from("employee_directory").select(directorySelect).eq("club_id", clubId).eq("employee_code", member.employee_code).is("archived_at", null).maybeSingle()
-      : Promise.resolve({ data: null, error: null });
-
-  const [directory, bookings, registrations, notifications, unread, terms, enrollments, points, credits] = await Promise.all([
-    directoryQuery,
-    supabase
-      .from("lesson_bookings")
-      .select(
-        "id, status, slot_id, queue_seq, booked_at, checked_in_at, lesson_slots(id, title, lesson_date, start_time, end_time, coach_name, venue, capacity, status, lesson_programs(name))",
-      )
-      .eq("club_id", clubId)
-      .eq("member_id", memberId)
-      .limit(500),
-    supabase
-      .from("event_registrations")
-      .select(
-        "id, status, event_id, checked_in_at, created_at, gross_score, net_score, stableford_points, score_status, overall_rank, events(id, name, event_date, venue, status, member_price)",
-      )
-      .eq("club_id", clubId)
-      .eq("member_id", memberId)
-      .limit(300),
-    supabase
-      .from("member_notifications")
-      .select("id, notification_type, channel, subject, status, sent_at, created_at, read_at")
-      .eq("club_id", clubId)
-      .eq("member_id", memberId)
-      .order("created_at", { ascending: false })
-      .limit(20),
-    supabase
-      .from("member_notifications")
-      .select("id", { count: "exact", head: true })
-      .eq("club_id", clubId)
-      .eq("member_id", memberId)
-      .is("read_at", null),
-    supabase.from("membership_terms").select("*").eq("member_id", memberId).limit(50),
-    supabase.from("lesson_enrollments").select("*").eq("member_id", memberId).limit(50),
-    supabase.from("point_txns").select("*").eq("member_id", memberId).limit(2000),
-    firstAvailable(supabase, creditLedgerTables, memberId),
-  ]);
-
-  if (directory.error) failures.push({ error: directory.error, label: "ฐานสมาชิกสมาคม" });
   if (bookings.error) failures.push({ error: bookings.error, label: "การจองเรียน" });
   if (registrations.error) failures.push({ error: registrations.error, label: "การสมัครกิจกรรม" });
   if (notifications.error) failures.push({ error: notifications.error, label: "การแจ้งเตือน" });
+  if (packages.error) failures.push({ error: packages.error, label: "แพ็กเกจเรียน" });
+  if (courseLinks.error) failures.push({ error: courseLinks.error, label: "โครงการเรียน" });
   const termsAvailable = optional("membership_terms", terms.error, failures);
-  const packagesAvailable = optional("lesson_enrollments", enrollments.error, failures);
   const pointsAvailable = optional("point_txns", points.error, failures);
-  if (credits.error) failures.push({ error: credits.error, label: "เครดิตเรียน" });
 
   // ---------- lessons ----------
   type BookingJoin = {
@@ -213,17 +209,43 @@ export async function loadMember360(
     today,
   );
   const upcomingSlotIds = [...new Set(lessonSplit.upcoming.map((row) => row.slot_id))];
-  let positions = new Map<string, number>();
-  if (upcomingSlotIds.length) {
-    const queue = await supabase
-      .from("lesson_bookings")
-      .select("id, slot_id, status, queue_seq, booked_at")
-      .in("slot_id", upcomingSlotIds)
-      .neq("status", "cancelled")
-      .limit(2000);
-    if (queue.error) logDbError("admin.member360 slot queue", queue.error);
-    else positions = queuePositions((queue.data ?? []) as Array<{ booked_at: string | null; id: string; queue_seq: number | null; slot_id: string; status: string }>);
-  }
+  const registrationIds = registrations.events.map((event) => event.id);
+  const courseRows = (courseLinks.data ?? []) as CourseLink[];
+  const nothing = { data: null, error: null };
+  const directorySelect =
+    "id, employee_code, full_name, membership_status, member_type, association_member_code, position, department, affiliation, employment_status, archived_at";
+
+  const [directory, queue, paid, figures] = await Promise.all([
+    member.employee_directory_id
+      ? supabase.from("employee_directory").select(directorySelect).eq("club_id", clubId).eq("id", member.employee_directory_id).maybeSingle()
+      : member.employee_code
+        ? supabase.from("employee_directory").select(directorySelect).eq("club_id", clubId).eq("employee_code", member.employee_code).is("archived_at", null).maybeSingle()
+        : nothing,
+    upcomingSlotIds.length
+      ? supabase.from("lesson_bookings").select("id, slot_id, status, queue_seq, booked_at").in("slot_id", upcomingSlotIds).neq("status", "cancelled").limit(2000)
+      : nothing,
+    paymentAccess
+      ? supabase
+          .from("payment_records")
+          .select("id, amount, status, purpose, description, reviewed_at, created_at, slip_file_id, event_registration_id")
+          .eq("club_id", clubId)
+          .or([`member_id.eq.${memberId}`, ...(registrationIds.length ? [`event_registration_id.in.(${registrationIds.join(",")})`] : [])].join(","))
+          .order("created_at", { ascending: false })
+          .limit(100)
+      : nothing,
+    courseRows.length
+      ? supabase
+          .schema("hh69")
+          .from("booking_credits")
+          .select("absent, attended, awaiting_check_in, booking_id, cohort_id, remaining, required, upcoming")
+          .in("booking_id", courseRows.map((row) => row.booking_id))
+      : nothing,
+  ]);
+  if (directory.error) failures.push({ error: directory.error, label: "ฐานสมาชิกสมาคม" });
+  if (paid.error) failures.push({ error: paid.error, label: "การชำระเงิน" });
+  if (figures.error) failures.push({ error: figures.error, label: "โครงการเรียน" });
+  if (queue.error) logDbError("admin.member360 slot queue", queue.error);
+  const positions = queuePositions((queue.data ?? []) as Array<{ booked_at: string | null; id: string; queue_seq: number | null; slot_id: string; status: string }>);
   const toBooking = (row: BookingJoin): Member360Booking => {
     const slot = one(row.lesson_slots)!;
     return {
@@ -245,79 +267,12 @@ export async function loadMember360(
   };
 
   // ---------- events ----------
-  type RegistrationJoin = {
-    checked_in_at: string | null;
-    created_at: string;
-    event_id: string;
-    events: { event_date: string; id: string; member_price: number | string | null; name: string; status: string | null; venue: string | null } | null;
-    gross_score: number | null;
-    id: string;
-    net_score: number | string | null;
-    overall_rank: number | null;
-    score_status: string | null;
-    stableford_points: number | string | null;
-    status: string;
-  };
-  const registrationRows = ((registrations.data ?? []) as unknown as RegistrationJoin[]).filter((row) => one(row.events));
-  const toRegistration = (row: RegistrationJoin): Member360Registration => {
-    const event = one(row.events)!;
-    const scored = row.score_status === "published" || row.score_status === "verified";
-    return {
-      checkedInAt: row.checked_in_at,
-      date: event.event_date,
-      eventId: event.id,
-      eventStatus: event.status,
-      fee: num(event.member_price),
-      id: row.id,
-      name: event.name,
-      score: scored
-        ? { gross: num(row.gross_score), net: num(row.net_score), points: num(row.stableford_points), rank: num(row.overall_rank), status: row.score_status }
-        : null,
-      status: row.status,
-      venue: event.venue,
-    };
-  };
-  const eventSplit = splitByDate(registrationRows, (row) => one(row.events)?.event_date, today);
-  const events = {
-    past: eventSplit.past.map(toRegistration),
-    upcoming: eventSplit.upcoming.filter((row) => !["cancelled", "no_show"].includes(row.status)).map(toRegistration),
-  };
-  const registrationIds = registrationRows.map((row) => row.id);
-  const registrationNames = new Map(registrationRows.map((row) => [row.id, one(row.events)!.name]));
+  const eventSplit = splitByDate(registrations.events, (event) => event.date, today);
+  const events = { past: eventSplit.past, upcoming: eventSplit.upcoming.filter((event) => event.ahead) };
+  const registrationNames = new Map(registrations.events.map((event) => [event.id, event.name]));
 
-  // ---------- payments (finance, admins and auditors only under RLS) ----------
-  const paymentAccess = roleKeys.some((role) => paymentRoles.includes(role));
-  let paymentRows: Row[] = [];
-  if (paymentAccess) {
-    const filter = [`member_id.eq.${memberId}`, registrationIds.length ? `event_registration_id.in.(${registrationIds.join(",")})` : null]
-      .filter(Boolean)
-      .join(",");
-    const current = await supabase
-      .from("payment_records")
-      .select("id, amount, status, purpose, description, reviewed_at, created_at, slip_file_id, event_registration_id")
-      .eq("club_id", clubId)
-      .or(filter)
-      .order("created_at", { ascending: false })
-      .limit(100);
-    if (current.error && classifyDbError(current.error) === "schema-outdated") {
-      // Before 20261123091000 payments were events-only: no purpose / member_id columns.
-      if (registrationIds.length) {
-        const legacy = await supabase
-          .from("payment_records")
-          .select("id, amount, status, reviewed_at, created_at, slip_file_id, event_registration_id")
-          .eq("club_id", clubId)
-          .in("event_registration_id", registrationIds)
-          .order("created_at", { ascending: false })
-          .limit(100);
-        if (legacy.error) failures.push({ error: legacy.error, label: "การชำระเงิน" });
-        paymentRows = (legacy.data ?? []) as Row[];
-      }
-    } else if (current.error) {
-      failures.push({ error: current.error, label: "การชำระเงิน" });
-    } else {
-      paymentRows = (current.data ?? []) as Row[];
-    }
-  }
+  // ---------- payments ----------
+  const paymentRows = (paid.data ?? []) as Row[];
   const payments: Member360Payment[] = paymentRows.map((row) => {
     const purpose = str(row.purpose) ?? "event";
     const registrationId = str(row.event_registration_id);
@@ -347,16 +302,19 @@ export async function loadMember360(
     }))
     .sort((a, b) => String(b.endsOn ?? "").localeCompare(String(a.endsOn ?? "")));
 
-  // ---------- packages and credits (lessons v2) ----------
-  const packageRows: Member360Package[] = (packagesAvailable ? ((enrollments.data ?? []) as Row[]) : []).map((row) => ({
-    creditsLeft: num(pickField(row, ["credits_remaining", "remaining_credits", "credits_left", "balance"])),
-    creditsTotal: num(pickField(row, ["credits_total", "total_credits", "credits", "sessions"])),
-    expiresOn: pickField<string>(row, ["expires_on", "expires_at", "valid_until", "ends_on"]),
-    id: String(row.id),
-    name: pickField<string>(row, ["package_name", "name", "title"]) ?? "แพ็กเกจเรียน",
-    status: str(row.status),
-  }));
-  const creditRows = credits.rows;
+  // ---------- everything they signed up for ----------
+  const packageRows = packages.error ? null : ((packages.data ?? []) as Member360Package[]);
+  const history = signupHistory({
+    bookings: bookingRows.map((row) => {
+      const slot = one(row.lesson_slots)!;
+      return { bookedAt: row.booked_at, course: one(slot.lesson_programs)?.name ?? slot.title ?? "รอบเรียน", date: slot.lesson_date, status: row.status };
+    }),
+    events: registrations.events,
+    packages: packageRows ?? [],
+    projects: courseRows.map((row) => toProject(row, figures.error ? null : ((figures.data ?? []) as CourseFigures[]))),
+    staff: true,
+    today,
+  });
 
   // ---------- points ----------
   const pointRows = pointsAvailable ? ((points.data ?? []) as Row[]) : [];
@@ -430,15 +388,12 @@ export async function loadMember360(
   if (unread.error) logDbError("admin.member360 unread", unread.error);
 
   // ---------- what the member sees ----------
-  const paymentByRegistration = new Map(paymentRows.map((row) => [str(row.event_registration_id), row]));
-  const eventSlips = events.upcoming
-    .filter((row) => row.status === "pending_payment")
-    .map((row) => ({ amount: num(paymentByRegistration.get(row.id)?.amount) ?? row.fee ?? 0, id: row.id, label: row.name }));
+  const eventSlips = registrations.events.filter((event) => event.owesSlip).map((event) => ({ amount: event.fee, id: event.id, label: event.name }));
   const otherSlips = payments
     .filter((row) => row.purpose !== "event" && row.status === "pending" && !row.hasSlip)
     .map((row) => ({ amount: row.amount, id: row.id, label: row.label }));
   const preview = buildMemberPreview({
-    events: events.upcoming.map((row) => ({ date: row.date, id: row.id, name: row.name, status: row.status })),
+    events: events.upcoming.map((event) => ({ date: event.date, id: event.id, name: event.name, state: eventState(event) })),
     lessons: lessons.upcoming.map((row) => ({ date: row.date, id: row.id, status: row.status, time: row.startTime, title: row.title })),
     membership: summary,
     pendingPayments: [...eventSlips, ...otherSlips],
@@ -449,9 +404,9 @@ export async function loadMember360(
 
   return {
     audit,
-    credits: { available: Boolean(credits.table) && !credits.error, balance: creditRows ? ledgerBalance(creditRows) : null },
     directory: directoryRow,
     events,
+    history,
     lessons,
     loadError: collectLoadErrors("admin.member360", failures),
     member,
@@ -464,7 +419,7 @@ export async function loadMember360(
       terms: membershipTerms,
     },
     notifications: { rows: notificationRows, unread: unreadCount },
-    packages: { available: packagesAvailable, rows: packageRows },
+    packages: packageRows,
     payments: { access: paymentAccess, rows: payments },
     points: { available: pointsAvailable, balance: ledgerBalance(pointRows, ["delta", "points", "amount"]), recent: pointsRecent },
     preview,

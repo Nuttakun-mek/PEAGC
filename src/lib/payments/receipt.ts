@@ -1,22 +1,5 @@
-// Receipts: number format (issued by the database trigger on approval) and the amount in Thai
-// words for the printed receipt.
-
-const RECEIPT_PATTERN = /^RC(\d{4})-(\d{6,})$/;
-
-/** "RC2569-000123": per club, per Buddhist year of approval, running number of 6+ digits. */
-export function formatReceiptNo(beYear: number, sequence: number) {
-  return `RC${beYear}-${String(sequence).padStart(6, "0")}`;
-}
-
-export function parseReceiptNo(value: string | null | undefined) {
-  const match = RECEIPT_PATTERN.exec((value ?? "").trim());
-  return match ? { beYear: Number(match[1]), sequence: Number(match[2]) } : null;
-}
-
-/** Buddhist year on the Bangkok calendar (2026-12-31T20:00Z is already 2570). */
-export function buddhistYear(date: Date) {
-  return new Date(date.getTime() + 7 * 60 * 60 * 1000).getUTCFullYear() + 543;
-}
+// Receipts: the amount in Thai words for the printed receipt. (The number comes from the database
+// when a payment is approved.)
 
 const digitWords = ["ศูนย์", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"];
 const placeWords = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"];

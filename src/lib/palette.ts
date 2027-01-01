@@ -45,8 +45,9 @@ type QuickAction = { area: AdminArea; href: string; icon: AppIconName; keywords:
 /** Common jobs one Enter away. `#create` opens the page's "+ เพิ่ม…" panel. */
 export const quickActions: QuickAction[] = [
   { area: "payments", href: "/admin/payments?stage=awaiting_review", icon: "payments", keywords: "สลิป อนุมัติ โอนเงิน", label: "ตรวจสลิปที่รออยู่" },
+  { area: "payments", href: "/admin/payments/statement", icon: "payments", keywords: "สเตทเมนต์ ธนาคาร เงินเข้า นำเข้า", label: "ตรวจยอดกับรายการเดินบัญชี" },
   { area: "members", href: "/admin/members?filter=pending_verification", icon: "members", keywords: "อนุมัติ สมัครใหม่ ตรวจสอบ", label: "สมาชิกรออนุมัติ" },
-  { area: "events", href: "/admin/events#create", icon: "add", keywords: "สร้าง ออกรอบ แข่งขัน", label: "เพิ่มกิจกรรม" },
+  { area: "events", href: "/admin/events?edit=new", icon: "add", keywords: "สร้าง ออกรอบ แข่งขัน", label: "เพิ่มกิจกรรม" },
   { area: "members", href: "/admin/members#create", icon: "add", keywords: "สร้าง สมัคร", label: "เพิ่มสมาชิก" },
   { area: "lessons", href: "/admin/lessons?tab=today", icon: "calendar", keywords: "เช็กชื่อ เช็คชื่อ ผู้เรียน รายวัน", label: "วันนี้ใครเรียน" },
   { area: "lessons", href: "/admin/lessons?tab=create", icon: "add", keywords: "สร้าง คอร์ส ตารางเรียน", label: "สร้างรอบเรียน" },

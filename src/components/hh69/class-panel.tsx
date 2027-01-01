@@ -7,6 +7,8 @@ import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { LessonsAdminDialog } from "@/components/lessons-admin-dialog";
 import { Hh69WaitPeople } from "@/components/hh69/admin-waits";
 import { Hh69ClassNoteText } from "@/components/hh69/class-note";
+import { Hh69ClassQr } from "@/components/hh69/class-qr";
+import { StatusBanner } from "@/components/status-banner";
 import { SubmitButton } from "@/components/submit-button";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonClass, fieldInputClass, fieldLabel } from "@/components/ui/styles";
@@ -29,9 +31,12 @@ const marks = [
 /**
  * A project class opened from the lesson calendar: who is in it, ticking them in, the make-up for an
  * absence, another instructor for this class, adding a learner, cancelling a seat or the whole class,
- * without leaving the calendar.
+ * without leaving the calendar. It warns when the instructor said they are away that day, and while
+ * check-in is open it shows the class's QR for the learners to scan.
  */
 export function Hh69ClassPanel({
+  away = null,
+  awayCoachIds,
   checkinMinutes = HH69_CHECKIN_MINUTES,
   closeHref,
   coachCode,
@@ -42,11 +47,16 @@ export function Hh69ClassPanel({
   members,
   notes,
   nowMs,
+  qr = null,
   queue,
   request,
   returnTo,
   takers,
 }: {
+  /** the class's instructor said they cannot teach that day (lesson_coach_away) */
+  away?: { reason: string | null } | null;
+  /** instructors away on the class's day: shown but not choosable in "เปลี่ยนผู้สอน" */
+  awayCoachIds?: ReadonlySet<string>;
   /** how long before the class check-in opens, as the project says */
   checkinMinutes?: number;
   closeHref: string;
@@ -63,6 +73,8 @@ export function Hh69ClassPanel({
   /** by seat: what the instructor wrote */
   notes?: ReadonlyMap<string, ClassNote>;
   nowMs: number;
+  /** the address of the class's check-in QR, only while check-in is open */
+  qr?: string | null;
   /** who waits for this class */
   queue?: WaitQueue;
   /** a request for leave or a stand-in to decide, or "needs an instructor" */
@@ -105,9 +117,15 @@ export function Hh69ClassPanel({
         </div>
       </header>
       <div className="grid gap-4 px-5 py-5">
+        {away && !cancelled && Date.parse(item.ends_at) > nowMs ? (
+          <StatusBanner title="ผู้สอนแจ้งว่าไม่ว่างวันนี้" tone="warning">
+            {away.reason ? `เหตุผล: ${away.reason} · ` : ""}เลือกผู้สอนคนอื่นสำหรับคาบนี้ หรือยกเลิกคาบ
+          </StatusBanner>
+        ) : null}
         {request}
+        {qr && !disabled ? <Hh69ClassQr title={`${item.title} ${hh69BangkokClock(item.starts_at)}–${hh69BangkokClock(item.ends_at)} น.`} url={qr} /> : null}
         {canChangeCoach ? (
-          <details className="rounded-xl border border-line bg-white">
+          <details className="rounded-xl border border-line bg-white" open={Boolean(away) || undefined}>
             <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold text-brand-600">เปลี่ยนผู้สอนเฉพาะคาบนี้</summary>
             <form action={hh69SetClassCoach} className="flex flex-col gap-2 px-4 pb-4 sm:flex-row">
               <input name="sessionId" type="hidden" value={item.id} />
@@ -117,8 +135,9 @@ export function Hh69ClassPanel({
                   เลือกผู้สอน
                 </option>
                 {others.map((coach) => (
-                  <option key={coach.id} value={coach.id}>
+                  <option disabled={awayCoachIds?.has(coach.id)} key={coach.id} value={coach.id}>
                     {coach.label}
+                    {awayCoachIds?.has(coach.id) ? " (ไม่ว่างวันนี้)" : ""}
                   </option>
                 ))}
               </select>

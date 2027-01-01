@@ -11,7 +11,6 @@ import {
   matchesMemberTargets,
   memberBookingPhase,
   notesByBooking,
-  offerTimeLeft,
   slotAvailability,
   slotBlocker,
   slotSeatsText,
@@ -138,16 +137,6 @@ describe("bookingActions", () => {
     const past = bookingActions({ ...base, date: "2026-11-20", status: "booked" }, v2);
     expect(past).toMatchObject({ ahead: false, canCancel: false, canChange: false });
     expect(bookingActions({ ...base, status: "attended" }, v2).canCancel).toBe(false);
-  });
-});
-
-describe("offerTimeLeft", () => {
-  it("formats hours and minutes", () => {
-    expect(offerTimeLeft("2026-11-23T04:20:00.000Z", NOW)).toBe("เหลือ 1 ชม. 20 นาที");
-    expect(offerTimeLeft("2026-11-23T05:00:00.000Z", NOW)).toBe("เหลือ 2 ชม.");
-    expect(offerTimeLeft("2026-11-23T03:05:30.000Z", NOW)).toBe("เหลือ 5 นาที");
-    expect(offerTimeLeft("2026-11-23T02:00:00.000Z", NOW)).toBe("หมดเวลาแล้ว");
-    expect(offerTimeLeft(null, NOW)).toBe("หมดเวลาแล้ว");
   });
 });
 

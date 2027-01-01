@@ -5,6 +5,9 @@ import { CLUB_NAME, ClubCrest } from "@/components/brand";
 import { formatTimeRange } from "@/components/lesson-slot-table";
 import { buttonClass } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
+import { hh69BangkokClock, hh69BangkokDate } from "@/lib/hh69/admin";
+import { CLASS_TOKEN, type ClassCheckInAnswer, type ClassCheckInView, classCheckInView } from "@/lib/hh69/class-checkin";
+import { hh69Session } from "@/lib/hh69/db";
 import { formatThaiDateLong, formatThaiDateTime, formatThaiTime } from "@/lib/display";
 import { bangkokDate } from "@/lib/lessons/booking";
 import { rpcErrorCode, rpcErrorMessage, rpcErrorTime } from "@/lib/lessons/errors";
@@ -14,9 +17,11 @@ import { createClient } from "@/lib/supabase/server";
 // QR check-in landing: the coach shows a QR (or one is printed at the venue) that opens
 // /member/check-in?token=… . Signing in keeps the token (next=…), then check_in_lesson marks the
 // booking 'attended'. Scanning twice is harmless (the RPC answers "already").
+// A project class's QR (shown by its instructor, migration 20261223100000) opens ?class=… instead:
+// hh69.check_in_class marks the learner's seat มา (or สาย 15 minutes after the start).
 
 type PageProps = {
-  searchParams: Promise<{ bypass?: string; t?: string; token?: string }>;
+  searchParams: Promise<{ bypass?: string; class?: string; t?: string; token?: string }>;
 };
 
 type CheckInResult = {
@@ -29,6 +34,7 @@ type CheckInResult = {
 };
 
 type Outcome =
+  | { kind: "class"; answer: ClassCheckInAnswer; view: ClassCheckInView }
   | { kind: "success"; result: CheckInResult }
   | { kind: "error"; message: string; tryAgain: boolean }
   | { kind: "missing" }
@@ -38,8 +44,13 @@ const TOKEN = /^[0-9a-f]{32}$/i;
 
 export default async function LessonCheckInPage({ searchParams }: PageProps) {
   const params = await searchParams;
+  const classToken = (params.class ?? "").trim();
   const token = (params.token ?? params.t ?? "").trim();
-  const nextPath = token ? `/member/check-in?token=${encodeURIComponent(token)}` : "/member/check-in";
+  const nextPath = classToken
+    ? `/member/check-in?class=${encodeURIComponent(classToken)}`
+    : token
+      ? `/member/check-in?token=${encodeURIComponent(token)}`
+      : "/member/check-in";
   const access = await resolveAccess({
     allowBypassRole: "member",
     nextPath,
@@ -49,7 +60,20 @@ export default async function LessonCheckInPage({ searchParams }: PageProps) {
   const q = access.isBypass ? "?bypass=member" : "";
 
   let outcome: Outcome;
-  if (!token) {
+  if (classToken) {
+    let answer: ClassCheckInAnswer = { result: "invalid" };
+    if (access.isBypass) {
+      const today = bangkokDate();
+      answer = { checked_in_at: new Date().toISOString(), ends_at: `${today}T18:00:00+07:00`, result: "attended", starts_at: `${today}T17:00:00+07:00`, title: "กอล์ฟคนละครึ่ง (ตัวอย่าง)" };
+    } else if (CLASS_TOKEN.test(classToken)) {
+      const { data, error } = await (await hh69Session()).rpc("check_in_class", { scanned: classToken });
+      if (error) {
+        logDbError("member.check-in class", error);
+        answer = { result: classifyDbError(error) === "schema-outdated" ? "unavailable" : "failed" };
+      } else answer = (data ?? { result: "invalid" }) as ClassCheckInAnswer;
+    }
+    outcome = answer.result === "unavailable" ? { kind: "unavailable" } : { answer, kind: "class", view: classCheckInView(answer) };
+  } else if (!token) {
     outcome = { kind: "missing" };
   } else if (access.isBypass) {
     const today = bangkokDate();
@@ -87,7 +111,28 @@ export default async function LessonCheckInPage({ searchParams }: PageProps) {
         </div>
 
         <section aria-live="polite" className="rounded-2xl border border-line bg-white p-6 text-center shadow-card">
-          {outcome.kind === "success" ? (
+          {outcome.kind === "class" ? (
+            <>
+              {outcome.view.kind === "success" ? (
+                <CircleCheck className="mx-auto size-20 text-success" aria-hidden="true" />
+              ) : (
+                <CircleX className="mx-auto size-20 text-danger" aria-hidden="true" />
+              )}
+              <h1 className={`mt-4 font-semibold ${outcome.view.kind === "success" ? "text-display text-success" : "text-h2 text-danger"}`}>{outcome.view.title}</h1>
+              {outcome.answer.title ? <p className="mt-3 text-h3 font-semibold text-ink">{outcome.answer.title}</p> : null}
+              {outcome.answer.starts_at && outcome.answer.ends_at ? (
+                <>
+                  <p className="mt-1 text-base text-ink-muted">{formatThaiDateLong(hh69BangkokDate(outcome.answer.starts_at))}</p>
+                  <p className="text-h3 font-semibold tabular-nums text-brand-600">
+                    {hh69BangkokClock(outcome.answer.starts_at)}–{hh69BangkokClock(outcome.answer.ends_at)} น.
+                  </p>
+                </>
+              ) : null}
+              {outcome.answer.checked_in_at ? <p className="mt-3 text-base text-ink-muted">บันทึกเวลา {formatThaiDateTime(outcome.answer.checked_in_at)}</p> : null}
+              <p className="mt-3 text-base text-ink">{outcome.view.body}</p>
+              {outcome.view.tryAgain ? <p className="mt-2 text-base text-ink-muted">ถึงเวลาแล้วสแกน QR อีกครั้ง</p> : null}
+            </>
+          ) : outcome.kind === "success" ? (
             <>
               <CircleCheck className="mx-auto size-20 text-success" aria-hidden="true" />
               <h1 className="mt-4 text-display font-semibold text-success">
@@ -127,9 +172,15 @@ export default async function LessonCheckInPage({ searchParams }: PageProps) {
         </section>
 
         <div className="mt-5 grid gap-3">
-          <Link className={`${buttonClass("primary", "lg")} w-full`} href={`/member/lessons${q}`}>
-            ไปหน้าเรียนกอล์ฟ
-          </Link>
+          {outcome.kind === "class" ? (
+            <Link className={`${buttonClass("primary", "lg")} w-full`} href={`/member${q}#project-lessons`}>
+              ดูคาบเรียนของฉัน
+            </Link>
+          ) : (
+            <Link className={`${buttonClass("primary", "lg")} w-full`} href={`/member/lessons${q}`}>
+              ไปหน้าเรียนกอล์ฟ
+            </Link>
+          )}
           <Link className={`${buttonClass("secondary", "lg")} w-full`} href={`/member${q}`}>
             หน้าสมาชิก
           </Link>

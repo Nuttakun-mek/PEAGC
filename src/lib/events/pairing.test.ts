@@ -7,9 +7,9 @@ import {
   autoAssignPlayers,
   eventErrorToStatus,
   holdsSeat,
+  isPairable,
   planPairingGroups,
   restoredStatus,
-  summarizeRegistrations,
 } from "./pairing";
 
 describe("addMinutes", () => {
@@ -141,28 +141,13 @@ describe("autoAssignPlayers", () => {
 
 describe("seat accounting", () => {
   it("matches SQL seat statuses", () => {
-    expect(["registered", "pending_payment", "payment_review", "paid", "checked_in"].every(holdsSeat)).toBe(true);
+    expect(["registered", "pending_review", "pending_payment", "payment_review", "paid", "checked_in"].every(holdsSeat)).toBe(true);
     expect(["cancelled", "no_show", "waitlist", "draft"].some(holdsSeat)).toBe(false);
   });
 
-  it("summarizes a field", () => {
-    const summary = summarizeRegistrations([
-      { checked_in_at: "x", pairing_group_id: "g", status: "paid" },
-      { checked_in_at: null, pairing_group_id: null, status: "pending_payment" },
-      { checked_in_at: null, pairing_group_id: null, status: "waitlist" },
-      { checked_in_at: null, pairing_group_id: null, status: "cancelled" },
-      { checked_in_at: null, pairing_group_id: "g", status: "registered" },
-    ]);
-    expect(summary).toEqual({
-      cancelled: 1,
-      checkedIn: 1,
-      confirmed: 2,
-      noShow: 0,
-      seats: 3,
-      unpaid: 1,
-      unpaired: 1,
-      waitlist: 1,
-    });
+  it("an entry waiting for its check keeps its seat but cannot play yet", () => {
+    expect([holdsSeat("pending_review"), isPairable("pending_review"), isPairable("pending_payment")]).toEqual([true, false, true]);
+    expect(["cancelled", "no_show", "waitlist", "draft"].some(isPairable)).toBe(false);
   });
 
   it("restores the right status after an undone no-show", () => {
@@ -176,6 +161,8 @@ describe("eventErrorToStatus", () => {
   it("maps RPC exceptions", () => {
     expect(eventErrorToStatus("ALREADY_REGISTERED", "x")).toBe("already-registered");
     expect(eventErrorToStatus("PAIRING_GROUP_FULL", "x")).toBe("group-full");
+    // Somebody sent the form after staff changed the announcement they had acknowledged.
+    expect(eventErrorToStatus("TERMS_CHANGED", "x")).toBe("terms-changed");
     expect(eventErrorToStatus("boom", "fallback")).toBe("fallback");
   });
 });

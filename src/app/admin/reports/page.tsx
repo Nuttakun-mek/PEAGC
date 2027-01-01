@@ -1,4 +1,6 @@
+import { ReportsClassRatings } from "@/components/reports-class-ratings";
 import { ReportsRevenueChart } from "@/components/reports-revenue-chart";
+import { ReportsWeeklyTrends } from "@/components/reports-weekly-trends";
 import { LoadErrorBanner, StatusBanner } from "@/components/status-banner";
 import { DateField } from "@/components/ui/date-fields";
 import { PageHeader } from "@/components/ui/page-header";
@@ -9,6 +11,7 @@ import { getStaffClub } from "@/lib/auth/staff";
 import { formatBaht, formatThaiDate, formatThaiDateShort } from "@/lib/display";
 import { appIcons } from "@/lib/icons";
 import { bangkokDate } from "@/lib/lessons/booking";
+import { coachPayRoles } from "@/lib/lessons/coach-pay";
 import { NO_DATA, eventAttendance, financeByEvent, lessonUsageByProgram, percent } from "@/lib/reports/aggregate";
 import { coachTeachingHours, formatHours, lessonTotals, noShowRate } from "@/lib/reports/lessons";
 import { type ReportData, financeRoles, loadReportData, reportPeriod, reportPresets, reportRoles } from "@/lib/reports/load";
@@ -100,6 +103,8 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   const period = reportPeriod(params.from, params.to, today);
 
   let data: ReportData;
+  // "สรุปค่าสอนรายเดือน" is linked for those who may see pay.
+  let canSeePay = access.isBypass;
   if (access.isBypass) {
     data = sampleReportData(period, today);
   } else {
@@ -123,6 +128,8 @@ export default async function ReportsPage({ searchParams }: PageProps) {
     const finance = await getStaffClub(financeRoles);
     const paymentAccess = finance.status === "ok" && finance.clubId === staff.clubId;
     data = await loadReportData(staff.supabase, staff.clubId, period, { paymentAccess });
+    const pay = await getStaffClub(coachPayRoles);
+    canSeePay = pay.status === "ok" && pay.clubId === staff.clubId;
   }
 
   const finance = financeByEvent(data.payments);
@@ -396,10 +403,18 @@ export default async function ReportsPage({ searchParams }: PageProps) {
         </section>
 
         <section aria-labelledby="report-coaches-title" className={`${card} mt-6`}>
-          <h2 className="flex items-center gap-2 text-h3 font-semibold text-ink" id="report-coaches-title">
-            <appIcons.coach className="size-5 text-brand-600" aria-hidden="true" />
-            ชั่วโมงสอนของผู้สอน
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-h3 font-semibold text-ink" id="report-coaches-title">
+              <appIcons.coach className="size-5 text-brand-600" aria-hidden="true" />
+              ชั่วโมงสอนของผู้สอน
+            </h2>
+            {canSeePay ? (
+              <a className={`${buttonClass("secondary", "sm")} min-h-11`} href={`/admin/reports/pay${access.isBypass ? "?bypass=admin" : ""}`}>
+                <appIcons.payments className="size-4" aria-hidden="true" />
+                สรุปค่าสอนรายเดือน
+              </a>
+            ) : null}
+          </div>
           {coaches.length ? (
             <div className="mt-3 overflow-x-auto">
               <table className="min-w-full text-sm">
@@ -431,6 +446,12 @@ export default async function ReportsPage({ searchParams }: PageProps) {
             <p className="mt-3 text-sm text-ink-muted">ไม่มีรอบเรียนในช่วงนี้</p>
           )}
         </section>
+
+        {/* Week-by-week attendance, stars and hours for the committee (always the last 12 weeks). */}
+        <ReportsWeeklyTrends bypass={access.isBypass} clubId={access.clubId} />
+
+        {/* Learners' stars for project classes (no names): its own loader and empty state. */}
+        <ReportsClassRatings bypass={access.isBypass} clubId={access.clubId} from={period.from} to={period.to} />
 
         <section aria-labelledby="report-events-title" className={`${card} mt-6`}>
           <h2 className="flex items-center gap-2 text-h3 font-semibold text-ink" id="report-events-title">

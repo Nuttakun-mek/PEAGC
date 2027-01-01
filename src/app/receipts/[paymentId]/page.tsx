@@ -7,22 +7,26 @@ import { ReceiptPrintButton } from "@/components/payments-receipt-print-button";
 import { StatusBanner } from "@/components/status-banner";
 import { buttonClass } from "@/components/ui/styles";
 import { resolveAccess } from "@/lib/auth/access";
-import { formatBaht, formatThaiDateLong, formatThaiDateTime, orUnset } from "@/lib/display";
+import { formatBaht, formatThaiDateLong, orUnset } from "@/lib/display";
+import { isUuid } from "@/lib/lessons/admin";
 import { paymentItemTitle } from "@/lib/payments/labels";
+import { logPaymentError } from "@/lib/payments/log";
 import { bahtText } from "@/lib/payments/receipt";
 import { readVerification } from "@/lib/payments/verification";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { logDbError } from "@/lib/supabase/errors";
 import { createClient } from "@/lib/supabase/server";
 
+// The address can hold the key of an entry, so it must not travel with a link.
 export const metadata: Metadata = {
+  referrer: "no-referrer",
   robots: { follow: false, index: false },
   title: "ใบเสร็จรับเงิน",
 };
 
 type PageProps = {
   params: Promise<{ paymentId: string }>;
-  searchParams: Promise<{ bypass?: string }>;
+  /** `entry`: the key of an entry, for people without an account. */
+  searchParams: Promise<{ bypass?: string; entry?: string }>;
 };
 
 type ReceiptData = {
@@ -41,26 +45,25 @@ type ReceiptData = {
   status: string;
 };
 
+type Payer = { full_name: string; member_code: string | null; user_id: string | null };
+
 type PaymentRow = {
-  amount: number;
-  club_id: string;
-  description?: string | null;
-  event_registration_id: string | null;
-  id: string;
-  member_id?: string | null;
-  purpose?: string | null;
-  receipt_issued_at?: string | null;
-  receipt_no?: string | null;
+  amount: number | string;
+  clubs: { name: string } | null;
+  description: string | null;
+  event_registrations: { events: { name: string } | null; guest_name: string | null; members: Payer | null } | null;
+  members: Payer | null;
+  purpose: string;
+  receipt_issued_at: string | null;
+  receipt_no: string | null;
   reviewed_at: string | null;
   reviewed_by: string | null;
   slip_file_id: string | null;
   status: string;
   transferred_at: string | null;
   updated_at: string | null;
-  verification?: unknown;
+  verification: unknown;
 };
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const sampleReceipt = (bypass: string): ReceiptData => ({
   amount: 2200,
@@ -78,65 +81,76 @@ const sampleReceipt = (bypass: string): ReceiptData => ({
   status: "approved",
 });
 
-function first<T>(value: T | T[] | null | undefined): T | null {
-  return (Array.isArray(value) ? value[0] : value) ?? null;
+/**
+ * Who may open it, and who accepted the money. With the key of an entry: only a payment of that
+ * entry. Otherwise the user's own client decides: the member who paid (own payments policy) or
+ * finance staff / auditors of the club. Everyone else gets "not found".
+ */
+async function findPayment(paymentId: string, entryToken: string | undefined) {
+  const query = entryToken
+    ? createAdminClient()
+        .from("payment_records")
+        .select("id, reviewed_by, event_registrations!inner(event_entries!inner(registration_id))")
+        .eq("event_registrations.event_entries.access_token", entryToken)
+        .is("event_registrations.event_entries.erased_at", null)
+    : (await createClient()).from("payment_records").select("id, reviewed_by");
+  const { data, error } = await query.eq("id", paymentId).maybeSingle();
+  if (error) logPaymentError("receipt", error);
+  return data as unknown as { id: string; reviewed_by: string | null } | null;
 }
 
-async function loadReceipt(paymentId: string, viewerId: string | null): Promise<ReceiptData | null> {
-  if (!UUID.test(paymentId)) return null;
-  // The user's own client decides who may see it: the member who paid (own payments policy) or
-  // finance staff / auditors of the club. Everyone else gets "not found".
-  const supabase = await createClient();
-  const { data, error } = await supabase.from("payment_records").select("*").eq("id", paymentId).maybeSingle();
-  if (error) logDbError("receipts.payment", error);
-  const payment = data as PaymentRow | null;
-  if (!payment) return null;
+async function loadReceipt(paymentId: string, { entryToken, viewerId }: { entryToken?: string; viewerId: string | null }): Promise<ReceiptData | null> {
+  if (!isUuid(paymentId) || (entryToken !== undefined && !isUuid(entryToken))) return null;
+  const found = await findPayment(paymentId, entryToken);
+  if (!found) return null;
 
   const admin = createAdminClient();
-  const [{ data: registration }, { data: club }, { data: approver }] = await Promise.all([
-    payment.event_registration_id
-      ? admin.from("event_registrations").select("member_id, events(name)").eq("id", payment.event_registration_id).maybeSingle()
-      : Promise.resolve({ data: null }),
-    admin.from("clubs").select("name").eq("id", payment.club_id).maybeSingle(),
-    payment.reviewed_by ? admin.from("profiles").select("display_name").eq("id", payment.reviewed_by).maybeSingle() : Promise.resolve({ data: null }),
+  const [{ data, error }, { data: approver }] = await Promise.all([
+    admin
+      .from("payment_records")
+      .select(
+        `amount, description, purpose, receipt_issued_at, receipt_no, reviewed_at, reviewed_by, slip_file_id, status, transferred_at, updated_at, verification,
+         clubs(name), members(full_name, member_code, user_id), event_registrations(guest_name, events(name), members(full_name, member_code, user_id))`,
+      )
+      .eq("id", paymentId)
+      .single(),
+    found.reviewed_by ? admin.from("profiles").select("display_name").eq("id", found.reviewed_by).maybeSingle() : { data: null },
   ]);
-  const registrationRow = registration as { events?: { name?: string } | Array<{ name?: string }> | null; member_id?: string | null } | null;
-  const memberId = payment.member_id ?? registrationRow?.member_id ?? null;
-  const { data: member } = memberId
-    ? await admin.from("members").select("full_name, member_code, user_id").eq("id", memberId).maybeSingle()
-    : { data: null };
-  const isPayer = Boolean(viewerId && member?.user_id === viewerId);
-  const verifiedBy = readVerification(payment.verification).verified_by;
+  if (error) logPaymentError("receipt", error);
+  if (!data) return null;
 
+  const payment = data as unknown as PaymentRow;
+  const entry = payment.event_registrations;
+  const payer = payment.members ?? entry?.members ?? null;
+  const { refund, verified_by: verifiedBy } = readVerification(payment.verification);
+  const isPayer = Boolean(viewerId && payer?.user_id === viewerId);
   return {
-    amount: Number(payment.amount ?? 0),
-    approvedBy:
-      verifiedBy === "slipok" && !payment.reviewed_by
-        ? "ตรวจอัตโนมัติ (SlipOK)"
-        : orUnset((approver as { display_name?: string } | null)?.display_name, "เหรัญญิกชมรม"),
-    backHref: isPayer ? "/member#payments" : "/admin/payments",
-    clubName: (club as { name?: string } | null)?.name || CLUB_NAME,
+    amount: Number(payment.amount),
+    approvedBy: verifiedBy === "slipok" && !payment.reviewed_by ? "ตรวจอัตโนมัติ (SlipOK)" : orUnset(approver?.display_name, "เหรัญญิกชมรม"),
+    backHref: entryToken ? `/apply/entry/${entryToken}` : isPayer ? "/member#payments" : "/admin/payments",
+    clubName: payment.clubs?.name || CLUB_NAME,
     issuedAt: payment.receipt_issued_at ?? payment.reviewed_at,
-    item: paymentItemTitle(payment.purpose ?? "event", { description: payment.description, eventName: first(registrationRow?.events)?.name }),
+    item: paymentItemTitle(payment.purpose, { description: payment.description, eventName: entry?.events?.name }),
     paidAt: payment.transferred_at ?? payment.reviewed_at,
     paidBy: payment.slip_file_id ? "โอนเงิน" : "เงินสดหรือช่องทางอื่น",
-    payerCode: member?.member_code ?? null,
-    payerName: member?.full_name ?? "สมาชิก",
-    receiptNo: payment.receipt_no ?? null,
-    refundedAt: payment.status === "refunded" ? payment.updated_at : null,
+    payerCode: payer?.member_code ?? null,
+    payerName: payer?.full_name ?? entry?.guest_name ?? "สมาชิก",
+    receiptNo: payment.receipt_no,
+    refundedAt: payment.status === "refunded" ? (refund?.refunded_on ?? payment.updated_at) : null,
     status: payment.status,
   };
 }
 
+/** Somebody without an account comes with the key of their entry; everybody else signs in. */
+async function openReceipt(paymentId: string, search: { bypass?: string; entry?: string }) {
+  if (search.entry) return loadReceipt(paymentId, { entryToken: search.entry, viewerId: null });
+  const access = await resolveAccess({ allowBypassRole: search.bypass === "admin" ? "admin" : "member", nextPath: `/receipts/${paymentId}`, searchParams: search });
+  return access.isBypass ? sampleReceipt(search.bypass ?? "member") : loadReceipt(paymentId, { viewerId: access.userId });
+}
+
 export default async function ReceiptPage({ params, searchParams }: PageProps) {
   const [{ paymentId }, search] = await Promise.all([params, searchParams]);
-  const access = await resolveAccess({
-    allowBypassRole: search.bypass === "admin" ? "admin" : "member",
-    nextPath: `/receipts/${paymentId}`,
-    searchParams: search,
-  });
-
-  const receipt = access.isBypass ? sampleReceipt(search.bypass ?? "member") : await loadReceipt(paymentId, access.userId);
+  const receipt = await openReceipt(paymentId, search);
   if (!receipt) notFound();
 
   const issued = (receipt.status === "approved" || receipt.status === "refunded") && receipt.receiptNo;
@@ -181,7 +195,7 @@ export default async function ReceiptPage({ params, searchParams }: PageProps) {
 
           {receipt.refundedAt ? (
             <p className="mt-4 rounded-lg border border-danger/30 bg-danger-bg px-3 py-2 text-sm font-semibold text-danger">
-              คืนเงินแล้วเมื่อ {formatThaiDateTime(receipt.refundedAt)} ใบเสร็จนี้ใช้อ้างอิงเท่านั้น
+              คืนเงินแล้วเมื่อ {formatThaiDateLong(receipt.refundedAt)} ใบเสร็จนี้ใช้อ้างอิงเท่านั้น
             </p>
           ) : null}
 

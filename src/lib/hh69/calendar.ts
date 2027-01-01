@@ -63,10 +63,6 @@ export function hh69WeekdayOf(date: string) {
   return new Date(utc(date)).getUTCDay();
 }
 
-export function hh69DaysInMonth({ month, year }: Hh69Month) {
-  return new Date(Date.UTC(year, month, 0)).getUTCDate();
-}
-
 export function hh69MonthOf(date: string): Hh69Month {
   return { month: Number(date.slice(5, 7)), year: Number(date.slice(0, 4)) };
 }

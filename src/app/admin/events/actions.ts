@@ -1,276 +1,151 @@
 "use server";
 
+import { recordAudit } from "@/lib/audit";
+import { requireStaffClub } from "@/lib/auth/staff";
+import { parseSelectionSlots, usesEntryForm } from "@/lib/entries/labels";
+import { backToEvent, eventAdminPath } from "@/lib/events/staff";
+import { type EventErrors, eventAdminRoles, readEventForm, renameSlots, renamedDivisions, slugTakenMessage, targetFields } from "@/lib/events/workflow-setup";
 import { eventStatusOptions } from "@/lib/labels";
-import { redirectAfterAction as redirect } from "@/lib/navigation";
-import { failureStatus, logDbError } from "@/lib/supabase/errors";
-import { createClient } from "@/lib/supabase/server";
-import { anyCorruptedText } from "@/lib/text-integrity";
+import { redirectAfterAction } from "@/lib/navigation";
+import { hasReceiverAccount, loadPaymentSettings } from "@/lib/payments/settings";
+import { classifyDbError, dbFailureMessages, failureStatus, logDbError } from "@/lib/supabase/errors";
+import { fetchAllRows } from "@/lib/supabase/fetch-all";
 
-const eventAdminRoles = ["platform_owner", "club_admin", "committee"];
+/** Keep the suggestion lists a sensible size; typing still filters them. */
+const MAX_NAMES = 1000;
 
-function getString(formData: FormData, key: string) {
+function text(formData: FormData, key: string) {
   return String(formData.get(key) ?? "").trim();
 }
 
-function getNumberOrNull(formData: FormData, key: string) {
-  const value = getString(formData, key);
+export type EventSaveState = { attempt: number; errors: EventErrors; message: string | null };
 
-  if (!value) {
-    return null;
+/**
+ * Creates an event, or saves the settings of `eventId`, and goes to its own page. A refusal answers
+ * in place, with a message per field, so nothing typed is lost.
+ */
+export async function saveEvent(previous: EventSaveState, formData: FormData): Promise<EventSaveState> {
+  const refuse = (message: string, errors: EventErrors = {}): EventSaveState => ({ attempt: previous.attempt + 1, errors, message });
+  const eventId = text(formData, "eventId");
+  const { clubId, supabase, userId } = await requireStaffClub(eventAdminRoles, "/admin/events");
+  const [{ data: before }, settings] = await Promise.all([
+    eventId ? supabase.from("events").select("*").eq("club_id", clubId).eq("id", eventId).maybeSingle() : { data: null },
+    loadPaymentSettings(supabase, clubId),
+  ]);
+  if (eventId && !before) return refuse("ไม่พบกิจกรรมนี้ หรือบัญชีนี้ไม่มีสิทธิ์แก้ไข");
+
+  const { columns, divisions, errors } = readEventForm(formData, { canTakeMoney: hasReceiverAccount(settings), open: before?.status === "open" });
+  if (Object.keys(errors).length) return refuse("ยังไม่ได้บันทึก แก้ช่องที่มีข้อความสีแดงแล้วกดอีกครั้ง", errors);
+
+  // People move along when their division gets another name. They are read before anything changes,
+  // so two names can also be swapped.
+  const renamed = before && divisions ? renamedDivisions(divisions) : [];
+  if (renamed.length) columns.selection_slots = renameSlots(parseSelectionSlots(before.selection_slots), renamed);
+  const moves = await Promise.all(
+    renamed.map(async ({ from, to }) => {
+      const { data } = await supabase.from("event_registrations").select("id").eq("event_id", eventId).eq("division", from);
+      return { ids: (data ?? []).map((row) => row.id as string), to };
+    }),
+  );
+
+  const row = { ...columns, updated_by: userId };
+  // Read the row back: an update that matches nothing (or is filtered out by RLS) returns no error.
+  const { data: saved, error } = before
+    ? await supabase.from("events").update(row).eq("club_id", clubId).eq("id", eventId).select("id").maybeSingle()
+    : await supabase.from("events").insert({ ...row, club_id: clubId, created_by: userId, owner_user_id: userId, status: "draft" }).select("id").single();
+  // The link name is the only thing on an event that has to be unique.
+  if (classifyDbError(error) === "duplicate") return refuse(slugTakenMessage, { entrySlug: slugTakenMessage });
+  if (error || !saved) {
+    logDbError("events.save", error);
+    return refuse(dbFailureMessages[failureStatus("", error)] ?? "ยังไม่ได้บันทึก ลองอีกครั้ง หากยังไม่ได้ให้แจ้งผู้ดูแลระบบ");
   }
 
-  const parsed = Number(value);
-
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-function getStringList(formData: FormData, key: string) {
-  return getString(formData, key)
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
-function redirectEvents(status: string, eventId?: string, filter?: string): never {
-  const params = new URLSearchParams({ status });
-
-  if (eventId) {
-    params.set("event", eventId);
-  }
-  if (filter) {
-    params.set("filter", filter);
+  let moved = true;
+  for (const { ids, to } of moves) {
+    for (let start = 0; start < ids.length; start += 100) {
+      const { error: moveError } = await supabase.from("event_registrations").update({ division: to, updated_by: userId }).in("id", ids.slice(start, start + 100));
+      logDbError("events.rename_division", moveError);
+      if (moveError) moved = false;
+    }
   }
 
-  redirect(`/admin/events?${params.toString()}${eventId ? `#event-${eventId}` : ""}`);
-}
-
-async function requireEventAdminClub() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect("/login?next=/admin/events");
-  }
-
-  const { data: role, error } = await supabase
-    .from("user_roles")
-    .select("club_id, role_key")
-    .eq("user_id", user.id)
-    .in("role_key", eventAdminRoles)
-    .limit(1)
-    .maybeSingle();
-
-  if (error || !role) {
-    redirect("/member?status=admin-required");
-  }
-
-  return { clubId: role.club_id as string, supabase, userId: user.id };
-}
-
-function normalizeStatus(value: string) {
-  return (eventStatusOptions as readonly string[]).includes(value) ? value : "draft";
-}
-
-/** `archived_at` is what hides an event from every list; keep it in step with the status. */
-function archiveFields(status: string, previousArchivedAt: string | null | undefined) {
-  if (status === "archived") {
-    return { archived_at: previousArchivedAt ?? new Date().toISOString() };
-  }
-  return { archived_at: null };
-}
-
-function getEventPayload(formData: FormData, clubId: string, userId: string) {
-  const name = getString(formData, "name");
-  const eventDate = getString(formData, "eventDate");
-
-  if (!name || !eventDate) {
-    return null;
-  }
-
-  return {
-    capacity: getNumberOrNull(formData, "capacity"),
-    club_id: clubId,
-    description: getString(formData, "description") || null,
-    event_date: eventDate,
-    event_type: getString(formData, "eventType") || "golf_round",
-    guest_price: getNumberOrNull(formData, "guestPrice") ?? 0,
-    includes: getString(formData, "includes") || null,
-    member_price: getNumberOrNull(formData, "memberPrice") ?? 0,
-    name,
-    owner_user_id: userId,
-    status: normalizeStatus(getString(formData, "status")),
-    target_bureaus: getStringList(formData, "targetBureaus"),
-    target_departments: getStringList(formData, "targetDepartments"),
-    target_divisions: getStringList(formData, "targetDivisions"),
-    target_sections: getStringList(formData, "targetSections"),
-    target_work_lines: getStringList(formData, "targetWorkLines"),
-    tee_off_time: getString(formData, "teeOffTime") || null,
-    updated_by: userId,
-    venue: getString(formData, "venue") || null,
-    // Only sent when the form showed the course field (the courses migration is applied).
-    ...(formData.has("courseTeeId")
-      ? { course_id: null, course_tee_id: getString(formData, "courseTeeId") || null }
-      : {}),
-  };
-}
-
-function hasCorruptedEventText(payload: NonNullable<ReturnType<typeof getEventPayload>>) {
-  return anyCorruptedText([payload.name, payload.venue, payload.description, payload.includes]);
-}
-
-export async function createEvent(formData: FormData) {
-  const { clubId, supabase, userId } = await requireEventAdminClub();
-  const payload = getEventPayload(formData, clubId, userId);
-
-  if (!payload) {
-    redirectEvents("missing-required");
-  }
-  if (hasCorruptedEventText(payload)) {
-    redirectEvents("text-corrupted");
-  }
-
-  const { data: event, error } = await supabase
-    .from("events")
-    .insert({
-      ...payload,
-      ...archiveFields(payload.status, null),
-      created_by: userId,
-    })
-    .select("id")
-    .single();
-
-  if (error || !event) {
-    logDbError("events.create", error);
-    redirectEvents(failureStatus("create-failed", error));
-  }
-
-  await supabase.from("audit_logs").insert({
-    action: "event.created",
-    actor_user_id: userId,
-    after_data: payload,
-    club_id: clubId,
-    entity_id: event.id,
-    entity_type: "events",
+  await recordAudit(supabase, {
+    action: before ? "event.updated" : "event.created",
+    actorUserId: userId,
+    after: columns,
+    before,
+    clubId,
+    entityId: saved.id,
+    entityType: "events",
     metadata: { source: "admin.events" },
   });
-
-  redirectEvents("created", event.id);
+  redirectAfterAction(eventAdminPath(saved.id, "overview", !before ? "created" : moved ? "updated" : "division-failed"));
 }
 
-export async function updateEvent(formData: FormData) {
-  const eventId = getString(formData, "eventId");
-
-  if (!eventId) {
-    redirectEvents("missing-required");
-  }
-
-  const { clubId, supabase, userId } = await requireEventAdminClub();
-  const payload = getEventPayload(formData, clubId, userId);
-
-  if (!payload) {
-    redirectEvents("missing-required", eventId);
-  }
-  if (hasCorruptedEventText(payload)) {
-    redirectEvents("text-corrupted", eventId);
-  }
-
-  const { data: before } = await supabase
-    .from("events")
-    .select("*")
-    .eq("club_id", clubId)
-    .eq("id", eventId)
-    .maybeSingle();
-
-  if (!before) {
-    redirectEvents("update-not-found", eventId);
-  }
-
-  // Read the row back: an update that matches nothing (or is filtered out by RLS) returns no
-  // error, so "saved" used to be reported for changes that never reached the database.
-  const { data: saved, error } = await supabase
-    .from("events")
-    .update({ ...payload, ...archiveFields(payload.status, before.archived_at) })
-    .eq("club_id", clubId)
-    .eq("id", eventId)
-    .select("id, status")
-    .maybeSingle();
-
-  if (error) {
-    logDbError("events.update", error);
-    redirectEvents(failureStatus("update-failed", error), eventId);
-  }
-  if (!saved || saved.status !== payload.status) {
-    console.error("[events.update] row not updated", eventId, saved?.status, payload.status);
-    redirectEvents("update-not-saved", eventId);
-  }
-
-  await supabase.from("audit_logs").insert({
-    action: "event.updated",
-    actor_user_id: userId,
-    after_data: payload,
-    before_data: before,
-    club_id: clubId,
-    entity_id: eventId,
-    entity_type: "events",
-    metadata: { source: "admin.events" },
-  });
-
-  redirectEvents("updated", eventId, payload.status === "archived" ? "archived" : undefined);
-}
-
-/** One-click status change from the event row: close sign-ups, cancel, archive or restore. */
+/** One press on the event's page: open, close, finish, cancel, archive or bring back. `openNow` also drops an opening time that has not come yet. */
 export async function setEventStatus(formData: FormData) {
-  const eventId = getString(formData, "eventId");
-  const status = getString(formData, "status");
-
-  if (!eventId || !(eventStatusOptions as readonly string[]).includes(status)) {
-    redirectEvents("missing-required", eventId || undefined);
-  }
-
-  const { clubId, supabase, userId } = await requireEventAdminClub();
+  const eventId = text(formData, "eventId");
+  const status = text(formData, "status");
+  const { clubId, supabase, userId } = await requireStaffClub(eventAdminRoles, "/admin/events");
   const { data: before } = await supabase
     .from("events")
-    .select("id, status, archived_at")
+    .select("id, status, archived_at, entry_mode, entry_slug, entry_open_at, entry_close_at, member_price")
     .eq("club_id", clubId)
     .eq("id", eventId)
     .maybeSingle();
+  if (!before || !(eventStatusOptions as readonly string[]).includes(status)) redirectAfterAction("/admin/events?status=update-not-found");
 
-  if (!before) {
-    redirectEvents("update-not-found", eventId);
+  // `archived_at` is what hides an event from every list; keep it in step with the status.
+  const changes: Record<string, unknown> = { archived_at: status === "archived" ? (before.archived_at ?? new Date().toISOString()) : null, status };
+  if (status === "open" && usesEntryForm(before.entry_mode)) {
+    if (!before.entry_slug) backToEvent(eventId, "overview", "event-link-required");
+    // Entrants would have nowhere to send the money.
+    if (Number(before.member_price) > 0 && !hasReceiverAccount(await loadPaymentSettings(supabase, clubId))) backToEvent(eventId, "overview", "event-account-required");
+    const now = new Date();
+    // A closing time that has passed would keep the form shut.
+    if (before.entry_close_at && new Date(before.entry_close_at) <= now) changes.entry_close_at = null;
+    if (text(formData, "openNow") && before.entry_open_at && new Date(before.entry_open_at) > now) changes.entry_open_at = null;
   }
 
-  const { data: saved, error } = await supabase
-    .from("events")
-    .update({ status, updated_by: userId, ...archiveFields(status, before.archived_at) })
-    .eq("club_id", clubId)
-    .eq("id", eventId)
-    .select("id, status")
-    .maybeSingle();
-
-  if (error) {
+  const { data: saved, error } = await supabase.from("events").update({ ...changes, updated_by: userId }).eq("club_id", clubId).eq("id", eventId).select("status").maybeSingle();
+  if (error || saved?.status !== status) {
     logDbError("events.set_status", error);
-    redirectEvents(failureStatus("update-failed", error), eventId);
-  }
-  if (!saved || saved.status !== status) {
-    console.error("[events.set_status] row not updated", eventId, saved?.status, status);
-    redirectEvents("update-not-saved", eventId);
+    backToEvent(eventId, "overview", error ? failureStatus("update-failed", error) : "update-not-saved");
   }
 
-  await supabase.from("audit_logs").insert({
+  await recordAudit(supabase, {
     action: "event.status_changed",
-    actor_user_id: userId,
-    after_data: { status },
-    before_data: { archived_at: before.archived_at, status: before.status },
-    club_id: clubId,
-    entity_id: eventId,
-    entity_type: "events",
+    actorUserId: userId,
+    after: changes,
+    before: Object.fromEntries(Object.keys(changes).map((key) => [key, before[key as keyof typeof before]])),
+    clubId,
+    entityId: eventId,
+    entityType: "events",
     metadata: { source: "admin.events" },
   });
+  if (status === "archived") redirectAfterAction("/admin/events?status=event-archived");
+  if (before.status === "archived") backToEvent(eventId, "overview", "event-restored");
+  backToEvent(eventId, "overview", status === "open" ? "signup-opened" : status === "closed" ? "signup-stopped" : "event-status-changed");
+}
 
-  if (status === "archived") {
-    redirectEvents("event-archived");
-  }
-  redirectEvents(before.status === "archived" ? "event-restored" : "event-status-changed", eventId);
+/** Names from the association directory for the eligibility boxes; read only when somebody opens that part. */
+export async function loadTargetNames(): Promise<Record<string, string[]>> {
+  const { clubId, supabase } = await requireStaffClub(eventAdminRoles, "/admin/events");
+  const { data } = await fetchAllRows<Record<string, string | null>>(
+    (from, to) =>
+      supabase
+        .from("employee_directory")
+        .select(targetFields.map((target) => target.column).join(", "))
+        .eq("club_id", clubId)
+        .is("archived_at", null)
+        .order("id")
+        .range(from, to) as never,
+    { maxRows: 20_000 },
+  );
+  return Object.fromEntries(
+    targetFields.map(({ column }) => [
+      column,
+      [...new Set((data ?? []).map((row) => row[column]?.trim() ?? "").filter(Boolean))].sort((a, b) => a.localeCompare(b, "th")).slice(0, MAX_NAMES),
+    ]),
+  );
 }

@@ -14,6 +14,7 @@ export type StatusKind =
   | "directory"
   | "employeeMatch"
   | "enrollment"
+  | "entryReview"
   | "event"
   | "lesson"
   | "member"
@@ -43,6 +44,8 @@ const tones: Record<StatusKind, Record<string, StatusTone>> = {
   employeeMatch: { matched: "success", mismatch: "warning", not_checked: "neutral", not_found: "danger" },
   // lesson_enrollments.status (lesson packages / credits)
   enrollment: { active: "success", cancelled: "neutral", expired: "danger", pending_payment: "warning" },
+  // event_entries.review_status: staff check of a competition entry
+  entryReview: { approved: "success", rejected: "danger", returned: "warning", waiting: "warning" },
   event: { archived: "neutral", cancelled: "danger", closed: "neutral", completed: "neutral", draft: "neutral", open: "info" },
   lesson: { active: "success", archived: "neutral", cancelled: "danger", closed: "neutral", completed: "neutral", draft: "neutral", full: "warning", inactive: "neutral", open: "info" },
   member: {
@@ -79,6 +82,7 @@ const tones: Record<StatusKind, Record<string, StatusTone>> = {
     paid: "success",
     payment_review: "warning",
     pending_payment: "warning",
+    pending_review: "warning",
     registered: "success",
     waitlist: "warning",
   },

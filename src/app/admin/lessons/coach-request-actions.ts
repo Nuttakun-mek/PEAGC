@@ -8,6 +8,7 @@ import {
   rpcFailureStatus,
 } from "@/app/admin/lessons/action-helpers";
 import { recordAudit } from "@/lib/audit";
+import { isCoachAwayError } from "@/lib/lessons/coach-away";
 import { failureStatus, logDbError } from "@/lib/supabase/errors";
 import { anyCorruptedText } from "@/lib/text-integrity";
 
@@ -69,6 +70,7 @@ export async function assignLessonSlotCoach(formData: FormData) {
     .maybeSingle();
 
   if (error || !after) {
+    if (isCoachAwayError(error)) redirectBack(formData, "rpc:COACH_AWAY");
     if (error) logDbError("lesson_slots.assign_coach", error);
     redirectBack(formData, failureStatus("slot-update-failed", error));
   }

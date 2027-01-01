@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+import { SCRIPT_POLICY_HEADER, scriptPolicy } from "./src/lib/security/script-policy";
+
 const nextConfig: NextConfig = {
   allowedDevOrigins: ["127.0.0.1"],
   // The local E2E run builds into its own folder (PEAGC_DIST_DIR=.next-e2e) with local Supabase
@@ -8,13 +10,14 @@ const nextConfig: NextConfig = {
   // That E2E build uses its own tsconfig (so tsconfig.json is never rewritten) and skips the type
   // check, which `npm run typecheck` and the normal build already do.
   ...(process.env.PEAGC_DIST_DIR ? { typescript: { ignoreBuildErrors: true, tsconfigPath: "tsconfig.e2e.json" } } : {}),
-  // The per-event share image reads the Sarabun fonts and the crest from disk at request time;
-  // make sure Vercel bundles them with that function.
-  outputFileTracingIncludes: {
-    "/events/**": ["./src/app/fonts/Sarabun-Regular.ttf", "./src/app/fonts/Sarabun-SemiBold.ttf", "./public/brand/peagc-crest-256.png"],
-  },
-  // Browser hardening on every response. No full script CSP yet (inline Next scripts would need
-  // nonces); form-action is left open because OAuth sign-in redirects a form post to the provider.
+  // The share images of an event and of its sign-up link read the Sarabun fonts and the crest from
+  // disk at request time; make sure Vercel bundles them with those functions.
+  outputFileTracingIncludes: Object.fromEntries(
+    ["/apply/**", "/events/**"].map((route) => [route, ["./src/app/fonts/Sarabun-Regular.ttf", "./src/app/fonts/Sarabun-SemiBold.ttf", "./public/brand/peagc-crest-256.png"]]),
+  ),
+  // Browser hardening on every response. No Content-Security-Policy here: on Vercel it would hide the
+  // one-time mark of the scripts from the page (src/lib/security/script-policy.ts; src/proxy.ts sets it
+  // per page). X-Frame-Options keeps other sites from framing this one.
   async headers() {
     return [
       {
@@ -22,12 +25,21 @@ const nextConfig: NextConfig = {
           { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
           { key: "X-Content-Type-Options", value: "nosniff" },
           { key: "X-Frame-Options", value: "SAMEORIGIN" },
-          { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           // Slip and scorecard photos may use the camera; nothing needs the rest.
           { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()" },
         ],
         source: "/:path*",
+      },
+      // The sign-up pages do not go through the proxy, so they get the policy without a nonce.
+      ...["/enroll/:path*", "/half-half-69/:path*"].map((source) => ({ headers: [{ key: SCRIPT_POLICY_HEADER, value: scriptPolicy() }], source })),
+      {
+        // The push service worker: always the latest copy, and it may load nothing but itself.
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Content-Security-Policy", value: "default-src 'self'; script-src 'self'" },
+        ],
+        source: "/sw.js",
       },
     ];
   },

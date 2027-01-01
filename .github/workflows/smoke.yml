@@ -21,16 +21,17 @@ jobs:
     env:
       SMOKE_BASE_URL: https://peagc.vercel.app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
 
-      - run: npx playwright install --with-deps chromium
+      # Only the browser: --with-deps adds fonts the site does not use, from a server that is sometimes slow.
+      - run: npx playwright install --only-shell chromium
 
       - name: Wait for production to serve this commit
         if: github.event_name == 'push'

@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/ui/status-badge";
 import { buttonPrimary, card, fieldHint, fieldInput, fieldInputClass, fieldLabel, fieldTextarea } from "@/components/ui/styles";
 import { appIcons } from "@/lib/icons";
 import { type BookingPhase, toBangkokInputValue } from "@/lib/lessons/booking";
+import { type CoachOpenSettings, coachOpenLimits } from "@/lib/lessons/coach-open";
 import { type LessonRuleNumberKey, type LessonRules, describeLessonRules, lessonRuleLimits } from "@/lib/lessons/rules";
 
 // แท็บ "กติกา" (booking window + every rule of lesson_booking_settings) and แท็บ "ประกาศ".
@@ -58,12 +59,14 @@ const v1Rules = new Set<string>(["max_bookings_per_member", "cancel_cutoff_hours
 
 export function LessonsAdminRules({
   bypass,
+  coachOpen,
   phase,
   rules,
   usesCredits,
   v2,
 }: {
   bypass: boolean;
+  coachOpen: CoachOpenSettings;
   phase: BookingPhase;
   rules: LessonRules;
   usesCredits: boolean;
@@ -153,10 +156,10 @@ export function LessonsAdminRules({
               </div>
               {group.title === "ขาดเรียน" ? (
                 <label className="mt-3 flex items-start gap-3 rounded-lg border border-line px-3 py-3 text-sm font-medium text-ink">
-                  <input className={`${checkboxClass} mt-1`} defaultChecked={rules.auto_no_show} disabled={bypass || !v2} name="auto_no_show" type="checkbox" />
+                  <input className={`${checkboxClass} mt-0.5`} defaultChecked={rules.auto_no_show} disabled={bypass || !v2} name="auto_no_show" type="checkbox" />
                   <span>
                     ไม่เช็กชื่อภายใน 30 นาทีหลังเลิกเรียน นับเป็นขาดเรียน
-                    <span className="block text-xs font-normal text-ink-subtle">ตรวจวันละครั้งตอน 18:00 น.</span>
+                    <span className="block text-xs font-normal text-ink-subtle">ตรวจวันละครั้ง ช่วง 18:00–19:00 น.</span>
                   </span>
                 </label>
               ) : null}
@@ -165,6 +168,45 @@ export function LessonsAdminRules({
           <button className={`${buttonPrimary} w-full @md:w-fit`} disabled={bypass} type="submit">
             <SaveIcon className="size-4" aria-hidden="true" />
             บันทึกกติกา
+          </button>
+        </form>
+      </section>
+
+      <section className={`mt-6 scroll-mt-24 ${card}`} data-coach-open-settings id="coach-open">
+        <h2 className={sectionTitle}>ผู้สอนเปิดรอบสอนเอง</h2>
+        <p className="mt-1 text-sm text-ink-muted">
+          ผู้สอนเลือกคอร์ส วัน เวลา และที่นั่งเองจากหน้าผู้สอน รอบเปิดให้สมาชิกจองทันที (เมื่อช่วงเปิดจองเปิดอยู่) เจ้าหน้าที่ได้รับแจ้งทุกครั้ง
+          และแก้ ย้าย หรือยกเลิกรอบนั้นได้ตามปกติ ระบบไม่ให้เปิดทับรอบหรือคาบโครงการของผู้สอน วันที่ผู้สอนแจ้งไม่ว่าง วันงดเรียน หรือช่องที่มีรอบอยู่แล้ว
+        </p>
+        {!coachOpen.available ? <p className="mt-3 rounded-lg bg-warning-bg px-3 py-2 text-sm text-warning">ตั้งค่าได้หลังอัปเดตฐานข้อมูล</p> : null}
+        <form action={saveLessonBookingSettings} className="@container mt-4 grid gap-4">
+          <input name="section" type="hidden" value="coach-open" />
+          <label className="flex items-start gap-3 rounded-lg border border-line px-3 py-3 text-sm font-medium text-ink">
+            <input className={`${checkboxClass} mt-0.5`} defaultChecked={coachOpen.open} disabled={bypass || !coachOpen.available} name="coach_self_open" type="checkbox" />
+            <span>
+              ให้ผู้สอนเปิดรอบสอนเองได้
+              <span className="block text-xs font-normal text-ink-subtle">ปิดอยู่ = ผู้สอนไม่เห็นปุ่มเปิดรอบ รอบที่เปิดไว้แล้วยังอยู่</span>
+            </span>
+          </label>
+          <div className="grid gap-4 @md:grid-cols-2">
+            <label className="block">
+              <span className={fieldLabel}>เปิดล่วงหน้าได้ไม่เกิน</span>
+              <span className="mt-1.5 flex items-center gap-2">
+                <input className={`${fieldInputClass("md", { margin: false })} min-w-0 tabular-nums`} defaultValue={coachOpen.daysAhead} disabled={bypass || !coachOpen.available} inputMode="numeric" max={coachOpenLimits.daysAhead.max} min={coachOpenLimits.daysAhead.min} name="coach_open_days_ahead" required type="number" />
+                <span className="shrink-0 text-sm text-ink-muted">วัน</span>
+              </span>
+            </label>
+            <label className="block">
+              <span className={fieldLabel}>ที่นั่งต่อรอบไม่เกิน</span>
+              <span className="mt-1.5 flex items-center gap-2">
+                <input className={`${fieldInputClass("md", { margin: false })} min-w-0 tabular-nums`} defaultValue={coachOpen.maxSeats} disabled={bypass || !coachOpen.available} inputMode="numeric" max={coachOpenLimits.maxSeats.max} min={coachOpenLimits.maxSeats.min} name="coach_open_max_seats" required type="number" />
+                <span className="shrink-0 text-sm text-ink-muted">ที่</span>
+              </span>
+            </label>
+          </div>
+          <button className={`${buttonPrimary} w-full @md:w-fit`} disabled={bypass || !coachOpen.available} type="submit">
+            <SaveIcon className="size-4" aria-hidden="true" />
+            บันทึกการตั้งค่าผู้สอน
           </button>
         </form>
       </section>
@@ -202,7 +244,7 @@ export function LessonsAdminAnnouncement({ acks, bypass, rules }: { acks: number
           <textarea className={fieldTextarea} defaultValue={rules.announcement_body} disabled={bypass} name="announcementBody" placeholder="กติกา การแต่งกาย อุปกรณ์ จุดนัดพบ การมาสาย การงดสิทธิ์" rows={7} />
         </label>
         <label className="flex items-start gap-3 rounded-lg border border-line px-3 py-3 text-sm font-medium text-ink">
-          <input className={`${checkboxClass} mt-1`} defaultChecked={rules.announcement_version === 0} disabled={bypass} name="announcementNewVersion" type="checkbox" />
+          <input className={`${checkboxClass} mt-0.5`} defaultChecked={rules.announcement_version === 0} disabled={bypass} name="announcementNewVersion" type="checkbox" />
           <span>
             ออกเป็นฉบับใหม่ (สมาชิกต้องกดรับทราบอีกครั้ง)
             <span className="block text-xs font-normal text-ink-subtle">ไม่ติ๊ก = แก้คำผิดในฉบับเดิม สมาชิกที่รับทราบแล้วไม่ต้องกดใหม่</span>

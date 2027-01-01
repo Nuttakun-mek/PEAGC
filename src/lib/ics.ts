@@ -15,6 +15,8 @@ export type IcsEvent = {
   location?: string | null;
   description?: string | null;
   url?: string | null;
+  /** Left out = confirmed. A subscribed calendar takes a cancelled event off the phone. */
+  status?: "CANCELLED" | "CONFIRMED" | "TENTATIVE";
 };
 
 function escapeText(value: string) {
@@ -57,7 +59,19 @@ function nextDay(date: string) {
   return value.toISOString().slice(0, 10);
 }
 
-export function buildIcs(events: IcsEvent[], { calendarName = "ชมรมกอล์ฟ PEA", now = new Date() }: { calendarName?: string; now?: Date } = {}) {
+export function buildIcs(
+  events: IcsEvent[],
+  {
+    calendarName = "ชมรมกอล์ฟ PEA",
+    now = new Date(),
+    refreshMinutes,
+  }: {
+    calendarName?: string;
+    now?: Date;
+    /** For a subscribed feed: how often a calendar app should fetch it again. */
+    refreshMinutes?: number;
+  } = {},
+) {
   const stamp = now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
   const lines = [
     "BEGIN:VCALENDAR",
@@ -67,6 +81,7 @@ export function buildIcs(events: IcsEvent[], { calendarName = "ชมรมก�
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeText(calendarName)}`,
     "X-WR-TIMEZONE:Asia/Bangkok",
+    ...(refreshMinutes ? [`REFRESH-INTERVAL;VALUE=DURATION:PT${refreshMinutes}M`, `X-PUBLISHED-TTL:PT${refreshMinutes}M`] : []),
     "BEGIN:VTIMEZONE",
     "TZID:Asia/Bangkok",
     "BEGIN:STANDARD",
@@ -90,6 +105,7 @@ export function buildIcs(events: IcsEvent[], { calendarName = "ชมรมก�
     if (event.location) lines.push(`LOCATION:${escapeText(event.location)}`);
     if (event.description) lines.push(`DESCRIPTION:${escapeText(event.description)}`);
     if (event.url) lines.push(`URL:${event.url}`);
+    if (event.status) lines.push(`STATUS:${event.status}`);
     lines.push("END:VEVENT");
   }
 

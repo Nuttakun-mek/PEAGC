@@ -14,6 +14,7 @@
 import type { StatusTone } from "@/lib/status";
 
 import { realNickname } from "./nickname";
+import { hh69NoticeStatusText, hh69NoticeStatusTone } from "./notices";
 import { HH69_MAX_SESSION_COUNT, HH69_MAX_SKIP_DATES, type Hh69Schedule, hh69BangkokDate as seriesDate, hh69RoundEvery, hh69SessionDate } from "./series";
 import { HH69_ADMIN_PATH, type Hh69Booking, type Hh69Cohort, type Hh69RegMode, type Hh69Round, hh69CohortPath } from "./types";
 
@@ -572,6 +573,8 @@ function groupChangeTold(told: number, total: number) {
 export function hh69AdminStatusText(status: string, shared: Record<string, string> = {}) {
   if (statusMessages[status]) return statusMessages[status];
   if (shared[status]) return shared[status];
+  const notice = hh69NoticeStatusText(status);
+  if (notice) return notice;
   const [key, ...rest] = status.split(":");
   const value = rest.join(":");
   const count = Number(value);
@@ -595,6 +598,8 @@ export function hh69AdminStatusText(status: string, shared: Record<string, strin
 }
 
 export function hh69AdminStatusTone(status: string): "success" | "warning" | "error" {
+  const noticeTone = hh69NoticeStatusTone(status);
+  if (noticeTone) return noticeTone;
   const [key, value = ""] = status.split(":");
   // Someone still has to be told by staff: amber stays on screen, green fades out by itself.
   const [told, total] = value.split("/").map(Number);

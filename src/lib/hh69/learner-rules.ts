@@ -12,8 +12,11 @@ import { HH69_CHECKIN_MINUTES } from "./session-plan";
  */
 
 export type LearnerRules = {
+  announce_free_places: boolean;
+  announce_new_classes: boolean;
   cancel_cutoff_hours: number;
   checkin_open_minutes: number;
+  makeup_self_book_enabled: boolean;
   max_waits: number;
   move_cutoff_hours: number;
   move_scope: MoveScope;
@@ -29,7 +32,7 @@ export type RuleRound = { ends_at: string; id: string; move_set: number | null; 
 export type LoadedLearnerRules = { rounds: RuleRound[]; rules: LearnerRules; state: "ok" } | { state: "failed" | "missing" };
 
 export type RuleNumber = "cancel_cutoff_hours" | "checkin_open_minutes" | "max_waits" | "move_cutoff_hours" | "waitlist_auto_hours";
-export type RuleSwitch = "self_cancel_enabled" | "self_move_enabled" | "waitlist_enabled";
+export type RuleSwitch = "announce_free_places" | "announce_new_classes" | "makeup_self_book_enabled" | "self_cancel_enabled" | "self_move_enabled" | "waitlist_enabled";
 
 /** Same limits as the check constraints of hh69.cohorts. */
 export const ruleNumbers: Record<RuleNumber, { label: string; max: number; min: number; unit: string }> = {
@@ -46,8 +49,11 @@ export const MAX_MOVE_SET = 20;
 
 /** What a project has until staff change it. */
 export const defaultLearnerRules: LearnerRules = {
+  announce_free_places: false,
+  announce_new_classes: false,
   cancel_cutoff_hours: 12,
   checkin_open_minutes: HH69_CHECKIN_MINUTES,
+  makeup_self_book_enabled: false,
   max_waits: 2,
   move_cutoff_hours: 24,
   move_scope: "same_period",
@@ -75,6 +81,9 @@ export function parseLearnerRules(form: FormData): Answer<LearnerRules> {
   if (!scope) return { status: "rules-move_scope" };
   const value: LearnerRules = {
     ...defaultLearnerRules,
+    announce_free_places: form.get("announce_free_places") === "on",
+    announce_new_classes: form.get("announce_new_classes") === "on",
+    makeup_self_book_enabled: form.get("makeup_self_book_enabled") === "on",
     move_scope: scope,
     self_cancel_enabled: form.get("self_cancel_enabled") === "on",
     self_move_enabled: form.get("self_move_enabled") === "on",

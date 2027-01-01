@@ -7,18 +7,11 @@ import { isAuthRateLimited, signInErrorStatus, signUpStatus } from "@/lib/auth/a
 import { CHANGE_PASSWORD_PATH, mustChangePassword } from "@/lib/auth/must-change";
 import { resolvePostLoginPath } from "@/lib/auth/post-login";
 import { publicOrigin } from "@/lib/auth/recovery";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { hasSupabasePublicConfig, isGoogleAuthEnabled } from "@/lib/supabase/env";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { normalizeEmail } from "@/lib/validation";
-
-function getSafeRedirectPath(value: FormDataEntryValue | null) {
-  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) {
-    return "/auth/complete";
-  }
-
-  return value;
-}
 
 function getAppOrigin() {
   return (process.env.NEXT_PUBLIC_APP_URL ?? "http://127.0.0.1:3555").replace(/\/$/, "");
@@ -115,7 +108,7 @@ export async function resendSignupConfirmation(formData: FormData) {
 export async function signInWithPassword(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
-  const next = getSafeRedirectPath(formData.get("next"));
+  const next = safeNextPath(formData.get("next"), "/auth/complete");
 
   if (!email.includes("@") || password.length < 8) {
     redirect(`/login?error=invalid-credentials&next=${encodeURIComponent(next)}`);
@@ -151,7 +144,7 @@ export async function signInWithPassword(formData: FormData) {
 }
 
 export async function signInWithGoogle(formData: FormData) {
-  const next = getSafeRedirectPath(formData.get("next"));
+  const next = safeNextPath(formData.get("next"), "/auth/complete");
 
   if (!hasSupabasePublicConfig() || !isGoogleAuthEnabled()) {
     redirect(`/login?error=missing-config&next=${encodeURIComponent(next)}`);

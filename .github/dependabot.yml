@@ -9,7 +9,14 @@ updates:
       day: monday
       timezone: Asia/Bangkok
     open-pull-requests-limit: 5
+    ignore:
+      # eslint-config-next 16 works with TypeScript below 6.1 only: npm refuses to install 7 beside it.
+      - dependency-name: typescript
+        versions: [">=6.1"]
     groups:
+      # react and react-dom refuse each other's other versions, so they move together too.
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
       # Next.js and its ESLint config move together.
       next:
         patterns: ["next", "eslint-config-next", "@next/*"]

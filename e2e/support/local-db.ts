@@ -29,6 +29,7 @@ export async function withDb<T>(fn: (client: pg.Client) => Promise<T>): Promise<
  * database that is not on this machine.
  */
 export async function cleanup(client: pg.Client) {
+  let slips: string[] = [];
   await client.query("begin");
   try {
     const club = (await client.query<{ id: string }>("select id from public.clubs where short_name = $1", [E2E.clubShortName])).rows[0]?.id;
@@ -52,6 +53,16 @@ export async function cleanup(client: pg.Client) {
       await client.query("delete from public.club_modules where club_id = $1", [club]);
       await client.query("delete from public.lesson_venues where club_id = $1", [club]);
       await client.query("delete from public.password_reset_requests where club_id = $1", [club]);
+      // Events with their registrations, competitions and cards (live-scoring.spec.ts); before members.
+      await client.query("delete from public.events where club_id = $1", [club]);
+      await client.query("delete from public.golf_courses where club_id = $1", [club]);
+      // Bank statements with their lines (event-payments.spec.ts), signed by the test admin.
+      await client.query("delete from public.bank_statement_imports where club_id = $1", [club]);
+      // The account entrants pay to and the slips they attached (event-entry.spec.ts, competition-journey.spec.ts).
+      await client.query("delete from public.club_payment_settings where club_id = $1", [club]);
+      slips = (await client.query<{ object_path: string }>("delete from public.files where club_id = $1 and bucket = 'payment-proofs' returning object_path", [club])).rows.map((row) => row.object_path);
+      // Order of Merit rules (order-of-merit.spec.ts), signed by the test admin.
+      await client.query("delete from public.club_merit_settings where club_id = $1", [club]);
       await client.query("delete from public.members where club_id = $1", [club]);
       await client.query("delete from public.member_code_reservations where club_id = $1", [club]);
       // Association directory rows (member-review.spec.ts); members point at them, so after members.
@@ -71,6 +82,10 @@ export async function cleanup(client: pg.Client) {
   } catch (error) {
     await client.query("rollback");
     throw error;
+  }
+  if (slips.length) {
+    const { apiUrl, secretKey } = localStack();
+    await createClient(apiUrl, secretKey, { auth: { persistSession: false } }).storage.from("payment-proofs").remove(slips);
   }
 }
 

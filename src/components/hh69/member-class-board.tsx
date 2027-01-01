@@ -1,7 +1,7 @@
-import { ArrowLeft, ArrowRightLeft, CalendarCheck2, MapPin, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Bell, BellOff, CalendarCheck2, MapPin, UserRound } from "lucide-react";
 import Link from "next/link";
 
-import { cancelMyClass, leaveMyWait, moveMyGroup, takeMyClass } from "@/app/member/classes/move/actions";
+import { cancelMyClass, leaveMyWait, moveMyGroup, setMyPlaceAlerts, takeMyClass } from "@/app/member/classes/move/actions";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
 import { ClassBoardForm } from "@/components/hh69/member-class-board-form";
 import { MemberSection } from "@/components/member-section";
@@ -29,7 +29,11 @@ import {
   moveHref,
   moveOutProblem,
   moveSource,
+  openPlaces,
+  openPlacesAnchor,
   ownClasses,
+  placeAlertLines,
+  placeAlertsSent,
   ruleLines,
   waitRows,
   waitedInstead,
@@ -168,10 +172,11 @@ function places(row: Pick<BoardClassRow, "capacity" | "taken" | "waiting">, tap:
   return <StatusBadge tone={tap.kind === "queue" ? "warning" : "neutral"}>ไม่ว่าง</StatusBadge>;
 }
 
-function ClassChoice({ board, row, source, tap }: { board: ClassBoard; row: BoardClassRow; source: MoveSource; tap: Tap }) {
+/** `withDate`: outside the list by day, the date is part of the label. */
+function ClassChoice({ board, row, source, tap, withDate = false }: { board: ClassBoard; row: BoardClassRow; source: MoveSource; tap: Tap; withDate?: boolean }) {
   const text = (
     <span className="min-w-0">
-      <span className="block text-base font-semibold tabular-nums text-ink">{classTime(row)}</span>
+      <span className="block text-base font-semibold tabular-nums text-ink">{withDate ? classWhen(row) : classTime(row)}</span>
       <PlaceAndCoach row={row} />
       {row.is_extra || row.kind === "makeup" ? <span className="block text-sm text-ink-muted">{classTitle(row)}</span> : null}
       {tap.kind === "no" ? <span className="block text-sm text-ink-muted">{tap.reason}</span> : null}
@@ -253,6 +258,75 @@ function ClassPicker({ board, nowMs, preview, source }: BoardProps & { source: M
         </div>
       </ClassBoardForm>
       <p className="text-sm text-ink-muted">ชื่อของผู้เรียนคนอื่นไม่แสดงในหน้านี้</p>
+    </section>
+  );
+}
+
+// ---------- free places now ----------
+
+/** Places the learner could take now: where a notice about one opens. Nothing when there are none. */
+function OpenPlaces({ board, nowMs, preview }: BoardProps) {
+  if (!canTakeClasses(board.rules)) return null;
+  const rows = openPlaces(board, nowMs);
+  if (!rows.length) return null;
+  const withCredit = board.credit > 0;
+  return (
+    <section aria-labelledby={openPlacesAnchor(board.booking_id)} className="rounded-lg border border-success/40 bg-success-bg/40 p-4" data-open-places>
+      <h3 className="scroll-mt-4 text-h3 font-semibold text-ink" id={openPlacesAnchor(board.booking_id)}>
+        ที่ว่างให้ลงตอนนี้
+      </h3>
+      <p className="mt-0.5 text-sm text-ink-muted">
+        {withCredit ? `ใครลงก่อนได้ก่อน เหลือสิทธิ์ ${board.credit} ครั้ง` : "ไม่มีสิทธิ์เหลือ ถ้าจะมาคาบเหล่านี้ กด \"ย้ายคาบนี้\" ที่คาบเดิมของคุณด้านล่าง"}
+      </p>
+      {withCredit ? (
+        <div className="mt-3">
+          <ClassBoardForm action={takeMyClass} disabled={preview}>
+            <input name="booking" type="hidden" value={board.booking_id} />
+            <input name="from" type="hidden" value={FROM_CREDIT} />
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {rows.map((row) => (
+                <li className="min-w-0" key={row.id}>
+                  <ClassChoice board={board} row={row} source={{ row: null }} tap={{ kind: "take" }} withDate />
+                </li>
+              ))}
+            </ul>
+          </ClassBoardForm>
+        </div>
+      ) : (
+        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+          {rows.map((row) => (
+            <li className={`${rowBox} min-w-0 border-line bg-white`} key={row.id}>
+              <span className="min-w-0">
+                <span className="block text-base font-semibold tabular-nums text-ink">{classWhen(row)}</span>
+                <PlaceAndCoach row={row} />
+                {row.kind === "makeup" ? <span className="block text-sm text-ink-muted">{classTitle(row)}</span> : null}
+              </span>
+              <StatusBadge tone="neutral">ว่าง {freePlaces(row)} ที่</StatusBadge>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** The learner turns the notices about free places on or off. */
+function PlaceAlerts({ board, preview }: BoardProps) {
+  if (!placeAlertsSent(board)) return null;
+  const off = Boolean(board.alerts?.off);
+  return (
+    <section>
+      <Heading>แจ้งเตือนเมื่อมีที่ว่าง</Heading>
+      <p className="mt-1 text-sm text-ink-muted">{placeAlertLines(board).join(" ")}</p>
+      <div className="mt-2">
+        <ClassBoardForm action={setMyPlaceAlerts} disabled={preview}>
+          <input name="booking" type="hidden" value={board.booking_id} />
+          <button className={buttonClass("secondary", "md")} name="wanted" type="submit" value={off ? "on" : "off"}>
+            {off ? <Bell aria-hidden="true" className="size-4" /> : <BellOff aria-hidden="true" className="size-4" />}
+            {off ? "เปิดการแจ้งเตือนที่ว่าง" : "ปิดการแจ้งเตือนที่ว่าง"}
+          </button>
+        </ClassBoardForm>
+      </div>
     </section>
   );
 }
@@ -390,9 +464,11 @@ export function MemberClassBoard({ from, ...props }: BoardProps & { from?: strin
       ) : (
         <div className="grid gap-6">
           {from ? <p className="rounded-lg bg-warning-bg px-4 py-3 text-base text-warning" id="pick">คาบที่เลือกไว้ย้ายไม่ได้แล้ว เลือกใหม่จากรายการด้านล่าง</p> : null}
+          <OpenPlaces {...props} />
           <OwnClasses {...props} />
           <Waits {...props} />
           {board.rules.self_move ? <Groups {...props} /> : null}
+          <PlaceAlerts {...props} />
           <section>
             <Heading>กติกาของโครงการ</Heading>
             <div className="mt-2 text-sm text-ink-muted">

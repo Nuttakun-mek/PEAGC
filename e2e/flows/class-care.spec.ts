@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 
 import { cleanup, createAdmin, createLogin, ensureClub, PAIRS, seedPairs, withDb } from "../support/local-db";
+import { reportsAroundToday } from "../support/reports";
 
 /**
  * Looking after project classes: a note the learner may read, leave and a stand-in for one class,
@@ -218,7 +219,7 @@ test("the overview finds the class nobody finished ticking off, and the reports 
   await shot(page, "overview-375", true);
 
   await page.setViewportSize({ height: 900, width: 1280 });
-  await page.goto("/admin/reports");
+  await page.goto(reportsAroundToday());
   await expect(page.getByRole("cell", { name: PAIRS.cohortTitle }).or(page.getByRole("rowheader", { name: PAIRS.cohortTitle })).first()).toBeVisible();
   await expect(page.getByText("โปร ประจำกลุ่ม (โปรหลัก)").first()).toBeVisible();
   await shot(page, "reports-1280", true);

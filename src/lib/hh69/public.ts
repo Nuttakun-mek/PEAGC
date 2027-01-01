@@ -95,11 +95,6 @@ export function hh69RoundLabel(round: Pick<Hh69AvailabilityRound, "coach" | "end
   return `กลุ่ม${hh69RoundEvery(round)} · ${hh69RoundTime(round)}${coach ? ` (${coach})` : ""}`;
 }
 
-/** Bangkok calendar day of a round, "2026-12-20", for grouping the list by day. */
-export function hh69BangkokDay(iso: string) {
-  return new Date(Date.parse(iso) + 7 * 3_600_000).toISOString().slice(0, 10);
-}
-
 const confirmedFormat = new Intl.DateTimeFormat("th-TH", {
   day: "numeric",
   hour: "2-digit",

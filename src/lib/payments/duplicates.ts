@@ -19,8 +19,9 @@ export function checkFileDuplicates(sameFile: DuplicateCandidate[], currentPayme
   };
 }
 
-export function isTransactionRefTaken(sameRef: DuplicateCandidate[], currentPaymentId?: string | null) {
-  return sameRef.some((row) => row.id !== currentPaymentId && row.status !== "rejected");
+/** The other payment that already uses this bank reference (a refused one does not count), or null. */
+export function transactionRefHolder(sameRef: DuplicateCandidate[], currentPaymentId?: string | null) {
+  return sameRef.find((row) => row.id !== currentPaymentId && row.status !== "rejected") ?? null;
 }
 
 const statusText: Record<string, string> = {

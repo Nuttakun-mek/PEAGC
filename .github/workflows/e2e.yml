@@ -15,37 +15,82 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  e2e:
+  checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
 
       - run: npm ci
 
-      - run: npx playwright install --with-deps chromium
+      - run: npm run typecheck
 
-      # Fresh database with every migration applied; services the flow does not use are skipped.
-      - name: Start local Supabase
-        run: npx supabase start -x analytics,edge-runtime,functions,imgproxy,inbucket,meta,realtime,studio,vector
+      - run: npx eslint src e2e
+
+      - run: npm test
+
+      # Every browser test file goes to exactly one of the machines below.
+      - run: node scripts/e2e-parts.mjs --check
+
+  # The specs are split over ten machines by the time each file takes (scripts/e2e-parts.mjs), each
+  # with its own database, so all of them take about three minutes. One machine runs its files one
+  # after the other. For more or fewer machines, change the list of parts; the rest follows.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v7
+
+      # Fresh database with every migration applied. The slowest thing to prepare, so it goes first
+      # and the rest happens meanwhile.
+      - name: Set the database going
+        run: bash scripts/ci-database.sh start
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Only the browser itself. What --with-deps adds on this machine is fonts for scripts the site
+      # does not use (it brings its own Thai font), from a package server that now and then takes
+      # minutes: about one machine in forty, so with ten machines often enough to matter.
+      - name: Browser and build, side by side
+        run: |
+          npx playwright install --only-shell chromium > "$RUNNER_TEMP/browser.log" 2>&1 &
+          browser=$!
+          node scripts/e2e-build.mjs
+          wait $browser || { cat "$RUNNER_TEMP/browser.log"; exit 1; }
+
+      - name: Wait for the database
+        run: bash scripts/ci-database.sh wait
 
       - name: E2E flow
-        run: npm run test:e2e
+        run: npm run test:e2e -- $(node scripts/e2e-parts.mjs ${{ matrix.part }} ${{ strategy.job-total }})
+        env:
+          E2E_BUILT: "1"
 
-      - uses: actions/upload-artifact@v4
+      # Browsers report what the script policy would have stopped (src/lib/security/script-policy.ts).
+      - name: The site keeps its own script policy
+        run: |
+          rows=$(docker exec supabase_db_peagc psql -U postgres -Atc "select directive, blocked, page, source, seen from public.script_policy_reports")
+          if [ -n "$rows" ]; then echo "$rows"; exit 1; fi
+
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: e2e-report
+          name: e2e-report-${{ matrix.part }}
           path: |
             playwright-report
             test-results
           retention-days: 7
-
-      - name: Stop local Supabase
-        if: always()
-        run: npx supabase stop --no-backup

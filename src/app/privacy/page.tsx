@@ -15,7 +15,7 @@ export default function PrivacyPage() {
   return (
     <main className="min-h-screen bg-canvas px-4 py-8 text-ink sm:py-12">
       <article className="mx-auto w-full max-w-3xl rounded-2xl border border-line bg-white p-5 shadow-card sm:p-8">
-        <Link className="inline-flex h-10 items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline" href="/member">
+        <Link className="inline-flex h-11 items-center gap-1.5 text-sm font-semibold text-brand-600 hover:underline" href="/member">
           <ArrowLeft className="size-4" aria-hidden="true" />
           หน้าสมาชิก
         </Link>

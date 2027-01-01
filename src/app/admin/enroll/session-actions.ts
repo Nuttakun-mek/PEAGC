@@ -8,6 +8,7 @@ import { HH69_ADMIN_PATH } from "@/lib/hh69/types";
 import { redirectAfterAction as redirect } from "@/lib/navigation";
 import { hh69SessionResults } from "@/lib/hh69/session-plan";
 import { lessonsAdminHref, safeLessonsReturnTo, withStatus } from "@/lib/lessons/admin";
+import { isCoachAwayError } from "@/lib/lessons/coach-away";
 import { logDbError } from "@/lib/supabase/errors";
 
 /**
@@ -86,6 +87,8 @@ export async function hh69SetClassCoach(formData: FormData) {
   if (!isHh69Id(coachId)) backToLessons(formData, "coach-not-found");
   const db = await staffDb();
   const { data, error } = await db.rpc("set_session_coach", { target_coach: coachId, target_session: sessionId });
+  // The instructor said they are away that day (lesson_coach_away): the database refuses.
+  if (isCoachAwayError(error)) backToLessons(formData, "coach-away");
   if (error) logDbError("hh69.set_session_coach", error);
   backToLessons(formData, error ? "failed" : String(data));
 }
@@ -179,6 +182,7 @@ export async function hh69SetRoundCoach(formData: FormData) {
   if (!isHh69Id(cohortId) || !isHh69Id(roundId)) redirect(`${HH69_ADMIN_PATH}?status=not-found`);
   const db = await staffDb();
   const { data, error } = await db.rpc("set_round_coach", { target_coach: isHh69Id(coachId) ? coachId : null, target_round: roundId });
+  if (isCoachAwayError(error)) back(cohortId, "coach-away");
   if (error) logDbError("hh69.set_round_coach", error);
   back(cohortId, error ? "sessions-failed" : String(data ?? "coach-set"));
 }
@@ -195,6 +199,7 @@ export async function hh69SetProjectCoach(formData: FormData) {
   if (!rounds?.length) back(cohortId, loadError ? "sessions-failed" : "not-found");
   for (const round of rounds) {
     const { data, error } = await db.rpc("set_round_coach", { target_coach: coachId, target_round: round.id });
+    if (isCoachAwayError(error)) back(cohortId, "coach-away");
     if (error) logDbError("hh69.set_round_coach (project)", error);
     // Pressing again finishes the rest: groups already set stay set.
     if (error || data !== "coach-set") back(cohortId, error ? "sessions-failed" : String(data));

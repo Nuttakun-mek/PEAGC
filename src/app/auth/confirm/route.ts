@@ -3,21 +3,12 @@ import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { RECOVERY_COOKIE, RECOVERY_COOKIE_MAX_AGE, RESET_PASSWORD_PATH } from "@/lib/auth/recovery";
+import { safeNextPath } from "@/lib/auth/safe-next";
 import { createClient } from "@/lib/supabase/server";
-
-function getSafeNext(url: URL) {
-  const next = url.searchParams.get("next") ?? "/";
-
-  if (!next.startsWith("/") || next.startsWith("//")) {
-    return "/";
-  }
-
-  return next;
-}
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
-  const next = getSafeNext(requestUrl);
+  const next = safeNextPath(requestUrl.searchParams.get("next"), "/");
   const tokenHash = requestUrl.searchParams.get("token_hash");
   const type = requestUrl.searchParams.get("type") as EmailOtpType | null;
   const code = requestUrl.searchParams.get("code");

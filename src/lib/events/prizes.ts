@@ -33,6 +33,19 @@ export function isPrizeCategory(value: unknown): value is PrizeCategory {
   return typeof value === "string" && (prizeCategories as readonly string[]).includes(value);
 }
 
+const categoryOrder = new Map<string, number>(prizeCategories.map((category, index) => [category, index]));
+
+/** The order prizes are listed in: by kind, then flight, hole or name, then place. */
+export function prizeOrder<Prize extends { category: string; flight: string | null; label: string | null; rank: number }>(prizes: Prize[]): Prize[] {
+  return [...prizes].sort(
+    (a, b) =>
+      (categoryOrder.get(a.category) ?? 99) - (categoryOrder.get(b.category) ?? 99) ||
+      (a.flight ?? "").localeCompare(b.flight ?? "", "th") ||
+      (a.label ?? "").localeCompare(b.label ?? "", "th", { numeric: true }) ||
+      a.rank - b.rank,
+  );
+}
+
 /** Same wording as SQL `_event_prize_title` (the member's award title). */
 export function prizeTitle(prize: { category: string; flight?: string | null; label?: string | null; rank: number }) {
   const label = prize.label?.trim() ?? "";
@@ -84,6 +97,8 @@ function compareTuples(a: number[], b: number[]) {
  * Winners from a leaderboard, in award order: best gross, then the format's main prize (net or
  * stableford, ranked by the engine incl. countback), then each flight. With `oneWinPerPlayer`
  * a player takes only the first prize they qualify for (common club rule).
+ * Divisions ranked on gross (ชาย / หญิง) have no prize across them: the best of each is its winner,
+ * and an overall "best gross" would hand the title of that division to the runner-up.
  */
 export function suggestPrizes(
   board: Leaderboard,
@@ -106,7 +121,8 @@ export function suggestPrizes(
     }
   };
 
-  const complete = board.overall.filter((player) => player.complete && player.gross !== null);
+  const grossPerDivision = rules.flightBy === "division" && rules.format === "stroke_gross" && board.flights.length > 0;
+  const complete = grossPerDivision ? [] : board.overall.filter((player) => player.complete && player.gross !== null);
   award(
     "best_gross",
     [...complete].sort((a, b) => compareTuples(grossCountback(a), grossCountback(b)) || a.name.localeCompare(b.name, "th")),

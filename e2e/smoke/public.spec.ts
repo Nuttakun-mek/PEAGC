@@ -51,12 +51,23 @@ test("the lesson sign-up page loads", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test("the scripts of a page carry the mark of its script policy", async ({ request }) => {
+  const response = await request.get("/login");
+  const mark = /'nonce-([0-9a-f]{32})'/.exec(response.headers()["content-security-policy-report-only"] ?? "")?.[1];
+  expect(mark, "policy with a mark").toBeTruthy();
+  const scripts = (await response.text()).match(/<script\b[^>]*>/g) ?? [];
+  expect(scripts.length).toBeGreaterThan(3);
+  expect(scripts.filter((tag) => !tag.includes(`nonce="${mark}"`))).toEqual([]);
+});
+
 test("pages carry the security headers", async ({ request }) => {
   const response = await request.get("/login");
   const headers = response.headers();
   expect(headers["x-frame-options"]).toBe("SAMEORIGIN");
   expect(headers["x-content-type-options"]).toBe("nosniff");
-  expect(headers["content-security-policy"]).toContain("frame-ancestors 'self'");
   expect(headers["strict-transport-security"]).toContain("max-age=");
   expect(headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+  // In the page itself: as a header it would hide the mark of the scripts (src/lib/security/script-policy.ts).
+  expect(headers["content-security-policy"]).toBeUndefined();
+  expect(await response.text()).toMatch(/<meta[^>]*object-src[^>]*http-equiv="Content-Security-Policy"/);
 });

@@ -10,11 +10,6 @@ export type CreditEnrollment = Pick<
   "credits_remaining" | "enrollment_id" | "expires_at" | "package_name" | "program_id" | "status"
 > & { created_at?: string | null };
 
-/** Balance of a ledger (sum of deltas). */
-export function ledgerBalance(txns: ReadonlyArray<{ delta: number }>) {
-  return txns.reduce((sum, txn) => sum + txn.delta, 0);
-}
-
 function time(value: string | Date | number) {
   return value instanceof Date ? value.getTime() : typeof value === "number" ? value : Date.parse(value);
 }

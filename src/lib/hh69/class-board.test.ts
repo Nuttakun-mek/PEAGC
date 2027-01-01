@@ -12,7 +12,11 @@ import {
   moveHref,
   moveOutProblem,
   moveSource,
+  openPlaces,
+  openPlacesAnchor,
   ownClasses,
+  placeAlertLines,
+  placeAlertsSent,
   ruleLines,
   sampleClassBoards,
   waitRows,
@@ -189,5 +193,48 @@ describe("withBoards", () => {
     const project = { absent: 0, attended: 0, bookingId: "sample", lessons: [], remaining: 2, sessionCount: 5, title: "x", upcoming: [] };
     expect(withBoards([project], [sample((board) => void (board.credit = 1))])[0].remaining).toBe(1);
     expect(withBoards([project], [])[0].remaining).toBe(2);
+  });
+});
+
+describe("open places", () => {
+  it("lists free classes the learner could take, soonest first, never their own or full ones", () => {
+    const board = sample();
+    const rows = openPlaces(board, now);
+    expect(rows.map((row) => row.round_id)).toEqual(["sample-group-2", "sample-group-2", "sample-group-2"]);
+    expect(rows.map((row) => Date.parse(row.starts_at))).toEqual([...rows.map((row) => Date.parse(row.starts_at))].sort((a, b) => a - b));
+    // with no credit left they are still shown: a class of theirs could move there
+    expect(board.credit).toBe(0);
+    expect(openPlaces({ ...board, credit: 2 }, now)).toHaveLength(3);
+  });
+
+  it("leaves out extra classes, started ones and classes past the time places are handed out", () => {
+    const board = sample((b) => {
+      find(b, 2, 1).is_extra = true;
+      find(b, 2, 2).open_until = new Date(now - 1).toISOString();
+    });
+    expect(openPlaces(board, now).map((row) => row.id)).toEqual(["sample-class-2-3"]);
+    expect(openPlaces(sample((b) => (b.rules = { ...b.rules, self_move: false, waitlist: false })), now)).toEqual([]);
+  });
+
+  it("is where a notice opens", () => {
+    expect(openPlacesAnchor("b1")).toBe("open-b1");
+  });
+});
+
+describe("place alerts", () => {
+  it("says what the project sends and whether the learner turned it off", () => {
+    expect(placeAlertsSent(sample())).toBe(false);
+    expect(placeAlertLines(sample())).toEqual([]);
+    const on = sample((b) => (b.alerts = { free: true, new: true, off: false }));
+    expect(placeAlertsSent(on)).toBe(true);
+    expect(placeAlertLines(on)[0]).toContain("มีที่ว่างจากการยกเลิก และผู้สอนเปิดคาบสำรองใหม่");
+    const off = sample((b) => (b.alerts = { free: false, new: true, off: true }));
+    expect(placeAlertLines(off)[0]).toMatch(/^ปิดการแจ้งเตือนไว้ เมื่อผู้สอนเปิดคาบสำรองใหม่/);
+    expect(placeAlertsSent(sample((b) => (b.alerts = { free: false, new: false, off: false })))).toBe(false);
+  });
+
+  it("confirms turning them on or off", () => {
+    expect(boardNotice("alerts-on")).toEqual({ text: "เปิดการแจ้งเตือนที่ว่างแล้ว", tone: "success" });
+    expect(boardNotice("alerts-off")).toEqual({ text: "ปิดการแจ้งเตือนที่ว่างแล้ว", tone: "success" });
   });
 });

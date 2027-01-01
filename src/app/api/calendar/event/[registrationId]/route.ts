@@ -12,7 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 
 type Row = {
   event_pairing_groups: { group_no: number; start_hole: number | null; tee_time: string | null } | null;
-  events: { event_date: string; id: string; name: string; tee_off_time: string | null; venue: string | null } | null;
+  events: { entry_mode: string; event_date: string; name: string; pairing_published_at: string | null; tee_off_time: string | null; venue: string | null } | null;
   id: string;
   members: { user_id: string | null } | null;
   status: string;
@@ -34,7 +34,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("event_registrations")
-    .select("id, status, members(user_id), events(id, name, event_date, tee_off_time, venue), event_pairing_groups(group_no, tee_time, start_hole)")
+    .select("id, status, members(user_id), events(name, event_date, tee_off_time, venue, entry_mode, pairing_published_at), event_pairing_groups(group_no, tee_time, start_hole)")
     .eq("id", registrationId)
     .maybeSingle();
   if (error) logDbError("calendar.event", error);
@@ -44,14 +44,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   const event = row.events;
-  const group = row.event_pairing_groups;
+  // Staff may still be moving people around; one-press events have no announcement of the groups.
+  const group = event.pairing_published_at || event.entry_mode === "member" ? row.event_pairing_groups : null;
   const start = (group?.tee_time ?? event.tee_off_time)?.slice(0, 5) ?? null;
   const end = start ? addMinutes(start, ROUND_MINUTES) : null;
-  const origin = request.nextUrl.origin;
+  const url = `${request.nextUrl.origin}/member/events/${row.id}`;
   const details = [
     group ? `ก๊วน ${group.group_no}${group.start_hole ? ` เริ่มหลุม ${group.start_hole}` : ""}` : null,
     row.status === "waitlist" ? "อยู่ในคิวสำรอง" : null,
-    `รายละเอียด ${origin}/events/${event.id}`,
+    `รายละเอียด ${url}`,
   ].filter(Boolean);
 
   const body = buildIcs([
@@ -64,7 +65,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       startTime: start,
       title: `ออกรอบ: ${event.name}`,
       uid: `event-registration-${row.id}`,
-      url: `${origin}/events/${event.id}`,
+      url,
     },
   ]);
   return icsResponse(body, `event-${event.event_date}.ics`);

@@ -1,7 +1,6 @@
 // Thai labels for lesson v2 values. Colours come from src/lib/status.ts (kind "booking" /
 // "enrollment"), so a <StatusBadge kind="booking" status={row.status}> picks the right tone.
 // Relative imports: vitest has no "@/" alias configured.
-import { statusTone, type StatusTone } from "../status";
 import type { LessonBookingStatus, LessonCreditReason, LessonEnrollmentStatus, SkillLevel } from "./types";
 
 /** Short label for badges and table cells. */
@@ -30,10 +29,6 @@ export const lessonBookingStatusDescriptions: Record<LessonBookingStatus, string
 
 export function lessonBookingStatusLabel(status: string | null | undefined) {
   return (status && lessonBookingStatusLabels[status as LessonBookingStatus]) || "ไม่ทราบสถานะ";
-}
-
-export function lessonBookingTone(status: string | null | undefined): StatusTone {
-  return statusTone("booking", status);
 }
 
 /** Booking holds a seat (counts against capacity). */

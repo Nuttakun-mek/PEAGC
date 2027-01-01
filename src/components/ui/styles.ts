@@ -42,7 +42,8 @@ export const buttonDanger = buttonClass("danger");
 /** Form label above a field. */
 export const fieldLabel = "block text-sm font-medium text-ink-muted";
 
-const inputHeights: Record<ControlSize, string> = { lg: "h-12", md: "h-11", sm: "h-10" };
+// Like the buttons: a small field is 44px on a phone and compact from sm up.
+const inputHeights: Record<ControlSize, string> = { lg: "h-12", md: "h-11", sm: "h-11 sm:h-10" };
 
 const fieldSurface =
   "w-full rounded-lg border border-line bg-white text-ink outline-none transition focus:border-brand-600 focus:ring-4 focus:ring-brand-600/10";

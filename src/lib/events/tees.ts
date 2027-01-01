@@ -19,7 +19,7 @@ export type EventTees = {
   courseId: string | null;
   courseName: string | null;
   defaultTeeId: string | null;
-  /** registration id -> own tee id (only registrations that have one) and title prefix. */
+  /** registration id -> own tee id and title prefix (of the member, else as typed on the sign-up form). */
   registrations: Map<string, { courseTeeId: string | null; titlePrefix: string | null }>;
   /** Active tees of the course, plus archived ones still in use; highest course rating first. */
   tees: EventTee[];
@@ -29,7 +29,7 @@ export async function loadEventTees(supabase: Client, clubId: string, eventId: s
   const empty: EventTees = { available: false, courseId: null, courseName: null, defaultTeeId: null, registrations: new Map(), tees: [] };
   const [eventResult, registrationResult] = await Promise.all([
     supabase.from("events").select("course_id, course_tee_id, golf_courses(name)").eq("club_id", clubId).eq("id", eventId).maybeSingle(),
-    supabase.from("event_registrations").select("id, course_tee_id, members(title_prefix)").eq("club_id", clubId).eq("event_id", eventId).limit(2000),
+    supabase.from("event_registrations").select("id, course_tee_id, members(title_prefix), event_entries(title_prefix)").eq("club_id", clubId).eq("event_id", eventId).limit(2000),
   ]);
   for (const [context, error] of [["event_tees.event", eventResult.error], ["event_tees.registrations", registrationResult.error]] as const) {
     if (error && classifyDbError(error) !== "schema-outdated") logDbError(context, error);
@@ -38,9 +38,14 @@ export async function loadEventTees(supabase: Client, clubId: string, eventId: s
 
   const event = eventResult.data as unknown as { course_id: string | null; course_tee_id: string | null; golf_courses: { name: string } | null } | null;
   const registrations = new Map(
-    ((registrationResult.data ?? []) as unknown as { course_tee_id: string | null; id: string; members: { title_prefix: string | null } | null }[]).map(
-      (row) => [row.id, { courseTeeId: row.course_tee_id, titlePrefix: row.members?.title_prefix ?? null }],
-    ),
+    (
+      (registrationResult.data ?? []) as unknown as {
+        course_tee_id: string | null;
+        event_entries: { title_prefix: string | null } | null;
+        id: string;
+        members: { title_prefix: string | null } | null;
+      }[]
+    ).map((row) => [row.id, { courseTeeId: row.course_tee_id, titlePrefix: row.members?.title_prefix ?? row.event_entries?.title_prefix ?? null }]),
   );
 
   let tees: EventTee[] = [];

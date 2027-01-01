@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ChevronDown, ClipboardCheck, KeyRound, ShieldAlert, UserRoundX } from "lucide-react";
+import { CalendarOff, ChevronDown, ClipboardCheck, KeyRound, ShieldAlert, UserRoundX } from "lucide-react";
 
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -12,6 +12,8 @@ import { loadProjectFigures } from "@/lib/hh69/project-figures-load";
 import { appIcons } from "@/lib/icons";
 import { lessonsAdminHref } from "@/lib/lessons/admin";
 import { addDays, bangkokDate, getBookingPhase } from "@/lib/lessons/booking";
+import { awayConflictSummary } from "@/lib/lessons/coach-away";
+import { loadAwayConflicts } from "@/lib/lessons/coach-away-load";
 import { loadCoachRequests } from "@/lib/lessons/coach-request-load";
 import { adminCoachQueue } from "@/lib/lessons/coach-requests";
 import { defaultModuleState, moduleCatalog } from "@/lib/modules";
@@ -40,10 +42,14 @@ type UpcomingItem = {
 
 type Overview = {
   awaitingPayment: number;
+  /** classes and rounds still to come on days their instructor said they are away */
+  awayClashes: ReturnType<typeof awayConflictSummary>;
   awaitingSlipReview: number;
   bookingPhase: ReturnType<typeof getBookingPhase>;
   /** instructors' requests waiting for a decision */
   coachRequests: number;
+  /** entries of competitions waiting for the check; `event` when they are all of one competition */
+  entriesToCheck: { count: number; event: string | null };
   events: number;
   lessonBookings: number;
   members: number;
@@ -53,15 +59,19 @@ type Overview = {
   pendingMembers: number;
   /** null = the club has no project classes around now */
   project: Omit<ProjectOverview, "unchecked"> & { unchecked: number; uncheckedFrom: string | null } | null;
+  /** the next competition whose sign-up has closed and whose groups are not published yet */
+  toPair: { id: string; name: string } | null;
   upcoming: UpcomingItem[];
   upcomingOpenSlots: number;
 };
 
 const sampleOverview: Overview = {
   awaitingPayment: 3,
+  awayClashes: null,
   awaitingSlipReview: 2,
   bookingPhase: "open",
   coachRequests: 1,
+  entriesToCheck: { count: 0, event: null },
   events: 3,
   lessonBookings: 8,
   members: 24,
@@ -69,6 +79,7 @@ const sampleOverview: Overview = {
   passwordRequests: 1,
   pendingMembers: 1,
   project: { absent: 3, openAbsent: 2, seatsAhead: 40, today: { checked: 2, classes: 5, people: 9 }, unchecked: 1, uncheckedFrom: addDays(bangkokDate(), -1) },
+  toPair: null,
   upcoming: [
     { date: addDays(bangkokDate(), 2), detail: "สนามฝึกซ้อม เอ", fill: { booked: 4, capacity: 6 }, href: "/admin/lessons?bypass=admin", id: "s1", kind: "lesson", time: "17:00", title: "พื้นฐานกอล์ฟ" },
     { date: addDays(bangkokDate(), 5), detail: "สนามกอล์ฟรอยัล", fill: { booked: 58, capacity: 72 }, href: "/admin/events?bypass=admin", id: "e1", kind: "event", time: "11:30", title: "ออกรอบประจำเดือน" },
@@ -103,7 +114,7 @@ async function getOverview(clubId: string): Promise<Overview> {
   const today = bangkokDate();
   const weekEnd = addDays(today, 7);
   const now = Date.now();
-  const [members, events, slips, bookings, pendingMembers, awaitingPayment, openSlots, settings, weekEvents, weekSlots, passwordRequests, projects, coachRequests] = await Promise.all([
+  const [members, events, slips, bookings, pendingMembers, awaitingPayment, openSlots, settings, weekEvents, weekSlots, passwordRequests, projects, coachRequests, waitingEntries, closedSignUps] = await Promise.all([
     supabase.from("members").select("id", head).eq("club_id", clubId).is("archived_at", null),
     supabase.from("events").select("id", head).eq("club_id", clubId).is("archived_at", null).gte("event_date", today),
     supabase.from("payment_records").select("id", head).eq("club_id", clubId).in("status", ["pending", "review"]).not("slip_file_id", "is", null),
@@ -137,7 +148,26 @@ async function getOverview(clubId: string): Promise<Overview> {
     // Back far enough to catch classes nobody ticked off, ahead far enough for the whole project.
     loadProjectFigures(supabase, clubId, `${addDays(today, -60)}T00:00:00+07:00`, `${addDays(today, 400)}T00:00:00+07:00`),
     loadCoachRequests(supabase, clubId, today),
+    supabase
+      .from("event_entries")
+      .select("event_id, event_registrations!inner(status)")
+      .eq("club_id", clubId)
+      .eq("review_status", "waiting")
+      .in("event_registrations.status", ["pending_review", "waitlist"]),
+    supabase
+      .from("events")
+      .select("id, name")
+      .eq("club_id", clubId)
+      .is("archived_at", null)
+      .neq("entry_mode", "member")
+      .in("status", ["open", "closed"])
+      .gte("event_date", today)
+      .lt("entry_close_at", new Date(now).toISOString())
+      .is("pairing_published_at", null)
+      .order("event_date")
+      .limit(1),
   ]);
+  const awayClashes = awayConflictSummary(await loadAwayConflicts(supabase, clubId));
 
   const count = (result: { count: number | null; error: { code?: string; message?: string } | null }, label: string) => {
     if (result.error) logDbError(`admin.dashboard ${label}`, result.error);
@@ -146,6 +176,9 @@ async function getOverview(clubId: string): Promise<Overview> {
   if (weekEvents.error) logDbError("admin.dashboard week events", weekEvents.error);
   if (weekSlots.error) logDbError("admin.dashboard week slots", weekSlots.error);
   if (projects.error) logDbError("admin.dashboard project classes", projects.error);
+  if (waitingEntries.error) logDbError("admin.dashboard entries", waitingEntries.error);
+  if (closedSignUps.error) logDbError("admin.dashboard closed sign-ups", closedSignUps.error);
+  const entryEvents = new Set((waitingEntries.data ?? []).map((entry) => entry.event_id as string));
   const queue = adminCoachQueue(coachRequests.requests, now);
   const { unchecked, ...project } = projectOverview(projects.data, now);
 
@@ -179,9 +212,11 @@ async function getOverview(clubId: string): Promise<Overview> {
 
   return {
     awaitingPayment: count(awaitingPayment, "awaiting payment"),
+    awayClashes,
     awaitingSlipReview: count(slips, "slips"),
     bookingPhase: getBookingPhase(settings.data),
     coachRequests: queue.pending.length,
+    entriesToCheck: { count: waitingEntries.data?.length ?? 0, event: entryEvents.size === 1 ? [...entryEvents][0] : null },
     events: count(events, "events"),
     lessonBookings: count(bookings, "lesson bookings") + project.seatsAhead,
     members: count(members, "members"),
@@ -189,6 +224,7 @@ async function getOverview(clubId: string): Promise<Overview> {
     passwordRequests: count(passwordRequests, "password requests"),
     pendingMembers: count(pendingMembers, "pending members"),
     project: projects.data.some((row) => classPeople(row) > 0) ? { ...project, unchecked: unchecked.length, uncheckedFrom: unchecked[0] ? classDate(unchecked[0].starts_at) : null } : null,
+    toPair: closedSignUps.data?.[0] ?? null,
     upcoming,
     upcomingOpenSlots: count(openSlots, "open slots"),
   };
@@ -249,11 +285,35 @@ export default async function AdminPage({ searchParams }: AdminPageProps) {
       title: overview.coachRequests ? `คำขอจากผู้สอน ${overview.coachRequests} รายการ` : `ต้องหาผู้สอนแทน ${overview.needsCoach} คาบ`,
       tone: "danger",
     },
+    allowed("lessons") && overview.awayClashes && {
+      detail: `${overview.awayClashes.coaches.join(", ")} แจ้งว่าไม่ว่าง เริ่มที่ ${formatThaiDateShort(classDate(overview.awayClashes.first.starts_at))} เลือกผู้สอนแทนหรือยกเลิกคาบ`,
+      href:
+        overview.awayClashes.first.kind === "class"
+          ? lessonsAdminHref({ bypass: access.isBypass, date: classDate(overview.awayClashes.first.starts_at), extra: { class: overview.awayClashes.first.item_id } })
+          : lessonsAdminHref({ bypass: access.isBypass, date: classDate(overview.awayClashes.first.starts_at), slot: overview.awayClashes.first.item_id }),
+      icon: CalendarOff,
+      title: `ผู้สอนไม่ว่างแต่มีคาบ ${overview.awayClashes.count} คาบ`,
+      tone: "danger",
+    },
     allowed("lessons") && overview.project && overview.project.unchecked > 0 && overview.project.uncheckedFrom && {
       detail: `คาบที่เรียนจบแล้วแต่ยังเช็กชื่อไม่ครบ เริ่มที่ ${formatThaiDateShort(overview.project.uncheckedFrom)}`,
       href: lessonsAdminHref({ bypass: access.isBypass, date: overview.project.uncheckedFrom, tab: "today" }),
       icon: ClipboardCheck,
       title: `คาบยังไม่เช็กชื่อ ${overview.project.unchecked} คาบ`,
+      tone: "warning",
+    },
+    allowed("events") && overview.entriesToCheck.count > 0 && {
+      detail: "ตรวจเลขสมาชิกสมาคมและสลิป แล้วอนุมัติ",
+      href: overview.entriesToCheck.event ? `/admin/events/${overview.entriesToCheck.event}/entries` : "/admin/events",
+      icon: appIcons.events,
+      title: `ใบสมัครแข่งขันรอตรวจ ${overview.entriesToCheck.count} ใบ`,
+      tone: "warning",
+    },
+    allowed("events") && overview.toPair && {
+      detail: `${overview.toPair.name} ปิดรับสมัครแล้ว จัดก๊วนและเวลาออกรอบ แล้วประกาศให้ผู้เล่นทราบ`,
+      href: `/admin/events/${overview.toPair.id}/pairing`,
+      icon: appIcons.pairing,
+      title: "ถึงเวลาจัดก๊วน",
       tone: "warning",
     },
     allowed("payments") && overview.awaitingSlipReview > 0 && {

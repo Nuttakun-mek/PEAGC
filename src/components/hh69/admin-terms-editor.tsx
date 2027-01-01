@@ -22,8 +22,8 @@ function Inline({ text }: { text: string }) {
 }
 
 /** Read-only rendering of the terms (text only, never HTML from the admin). */
-export function Hh69AdminTermsPreview({ blocks }: { blocks: Hh69TermsBlock[] }) {
-  if (!blocks.length) return <p className="text-sm text-ink-subtle">ยังไม่มีข้อกำหนด</p>;
+export function Hh69AdminTermsPreview({ blocks, noun = "ข้อกำหนด" }: { blocks: Hh69TermsBlock[]; noun?: string }) {
+  if (!blocks.length) return <p className="text-sm text-ink-subtle">ยังไม่มี{noun}</p>;
   return (
     <div className="grid gap-3 text-sm leading-6 text-ink">
       {blocks.map((block, index) => {
@@ -62,9 +62,26 @@ export function Hh69AdminTermsPreview({ blocks }: { blocks: Hh69TermsBlock[] }) 
 
 /**
  * Terms textarea with a live preview. Saving changed terms makes a new version (database trigger),
- * so anyone who accepted the old one is sent back to read and accept again.
+ * so anyone who accepted the old one is sent back to read and accept again. Competitions use it for
+ * the announcement entrants acknowledge (`noun`, `name`, `label`, `placeholder`).
  */
-export function Hh69AdminTermsEditor({ defaultValue, disabled, version }: { defaultValue: string; disabled?: boolean; version: number | null }) {
+export function Hh69AdminTermsEditor({
+  defaultValue,
+  disabled,
+  label = "ข้อกำหนดและเงื่อนไข",
+  name = "termsMd",
+  noun = "ข้อกำหนด",
+  placeholder = "# ข้อกำหนดการสมัคร\n1. สมัครได้เฉพาะพนักงาน กฟภ.\n2. จองได้คนละ 1 รอบ",
+  version,
+}: {
+  defaultValue: string;
+  disabled?: boolean;
+  label?: string;
+  name?: string;
+  noun?: string;
+  placeholder?: string;
+  version: number | null;
+}) {
   const [text, setText] = useState(defaultValue);
   const blocks = useMemo(() => hh69ParseTerms(text), [text]);
   const changed = hh69NormalizeTerms(text) !== hh69NormalizeTerms(defaultValue);
@@ -73,13 +90,13 @@ export function Hh69AdminTermsEditor({ defaultValue, disabled, version }: { defa
     <div className="grid gap-3">
       <div className="grid gap-4 lg:grid-cols-2">
         <label className="block">
-          <span className={fieldLabel}>ข้อกำหนดและเงื่อนไข</span>
+          <span className={fieldLabel}>{label}</span>
           <textarea
             className={`${fieldTextarea} max-sm:h-56`}
             disabled={disabled}
-            name="termsMd"
+            name={name}
             onChange={(event) => setText(event.target.value)}
-            placeholder={"# ข้อกำหนดการสมัคร\n1. สมัครได้เฉพาะพนักงาน กฟภ.\n2. จองได้คนละ 1 รอบ"}
+            placeholder={placeholder}
             rows={14}
             value={text}
           />
@@ -88,15 +105,15 @@ export function Hh69AdminTermsEditor({ defaultValue, disabled, version }: { defa
         <div>
           <p className={fieldLabel}>ตัวอย่างที่ผู้สมัครเห็น</p>
           <div className="mt-1.5 max-h-96 overflow-y-auto rounded-lg border border-line bg-canvas p-4">
-            <Hh69AdminTermsPreview blocks={blocks} />
+            <Hh69AdminTermsPreview blocks={blocks} noun={noun} />
           </div>
         </div>
       </div>
       {version !== null ? (
         <p className={`rounded-lg px-3 py-2 text-sm ${changed ? "bg-warning-bg font-medium text-warning" : "bg-canvas text-ink-muted"}`} role={changed ? "status" : undefined}>
           {changed
-            ? `แก้ข้อกำหนดแล้ว เมื่อบันทึกจะเป็นฉบับที่ ${version + 1} คนที่กำลังกรอกใบสมัครอยู่ต้องกดรับทราบใหม่`
-            : `ข้อกำหนดฉบับที่ ${version} · ถ้าแก้ไข จะขึ้นเป็นฉบับใหม่ และคนที่กำลังกรอกอยู่ต้องกดรับทราบใหม่`}
+            ? `แก้${noun}แล้ว เมื่อบันทึกจะเป็นฉบับที่ ${version + 1} คนที่กำลังกรอกใบสมัครอยู่ต้องกดรับทราบใหม่`
+            : `${noun}ฉบับที่ ${version} · ถ้าแก้ไข จะขึ้นเป็นฉบับใหม่ และคนที่กำลังกรอกอยู่ต้องกดรับทราบใหม่`}
         </p>
       ) : null}
     </div>

@@ -55,6 +55,7 @@ export const registrationStatusLabels: Record<string, string> = {
   paid: "ชำระเงินแล้ว",
   payment_review: "รอตรวจสลิป",
   pending_payment: "รอชำระเงิน",
+  pending_review: "รอตรวจสิทธิ์",
   registered: "สมัครแล้ว",
   waitlist: "คิวสำรอง",
 };
@@ -85,6 +86,7 @@ export const notificationTypeLabels: Record<string, string> = {
   lesson_update: "อัปเดตรอบเรียน",
   member_approved: "อนุมัติสมาชิก",
   member_rejected: "ไม่อนุมัติสมาชิก",
+  member_returned: "ขอให้แก้ไขใบสมัครสมาชิก",
   membership_expiring: "สมาชิกใกล้หมดอายุ",
   membership_renewed: "ต่ออายุสมาชิก",
   payment_update: "การชำระเงิน",
@@ -243,7 +245,7 @@ export type PreviewItem = {
  * appointments, things they still have to do (slips), unread notices, membership expiry.
  */
 export function buildMemberPreview(input: {
-  events: Array<{ date: string; id: string; name: string; status: string }>;
+  events: Array<{ date: string; id: string; name: string; state: { label: string; tone: StatusTone } }>;
   lessons: Array<{ date: string; id: string; status: string; time?: string | null; title: string }>;
   membership: { daysLeft: number | null; endsOn: string | null; state: MembershipState };
   pendingPayments: Array<{ amount: number; id: string; label: string }>;
@@ -263,11 +265,11 @@ export function buildMemberPreview(input: {
   for (const event of input.events.slice(0, 3)) {
     items.push({
       date: event.date,
-      detail: registrationStatusLabels[event.status] ?? event.status,
+      detail: event.state.label,
       key: `event-${event.id}`,
       kind: "event",
       title: event.name,
-      tone: ["pending_payment", "payment_review", "waitlist"].includes(event.status) ? "warning" : "success",
+      tone: event.state.tone,
     });
   }
   for (const payment of input.pendingPayments.slice(0, 3)) {

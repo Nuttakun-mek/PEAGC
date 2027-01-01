@@ -1,16 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { chunkGroups, evenSizes, planFlightGroups, splitIntoFlights } from "./flights";
+import { evenSizes, splitIntoFlights } from "./flights";
 
 const players = (handicaps: (number | null)[]) => handicaps.map((handicap, i) => ({ handicap, id: `p${i + 1}` }));
 
-describe("flight grouping", () => {
-  it("even group sizes, never a lonely single when avoidable", () => {
+describe("flights", () => {
+  it("even sizes, larger first", () => {
     expect(evenSizes(9, 3)).toEqual([3, 3, 3]);
-    expect(chunkGroups([1, 2, 3, 4, 5, 6, 7, 8, 9], 4).map((g) => g.length)).toEqual([3, 3, 3]);
-    expect(chunkGroups([1, 2, 3, 4, 5, 6, 7, 8], 4).map((g) => g.length)).toEqual([4, 4]);
-    expect(chunkGroups([1, 2, 3, 4, 5, 6, 7], 4).map((g) => g.length)).toEqual([4, 3]);
-    expect(chunkGroups([], 4)).toEqual([]);
+    expect(evenSizes(7, 2)).toEqual([4, 3]);
+    expect(evenSizes(0, 2)).toEqual([]);
   });
 
   it("thirds: lowest handicaps in A, no handicap last", () => {
@@ -20,6 +18,7 @@ describe("flight grouping", () => {
       ["B", [12, 15, 20]],
       ["C", [25, 30, null]],
     ]);
+    expect(splitIntoFlights(players([9, 4]), { mode: "thirds" }).map((f) => f.name)).toEqual(["A", "B"]);
   });
 
   it("ranges: club-defined handicap ranges", () => {
@@ -40,20 +39,8 @@ describe("flight grouping", () => {
     ]);
   });
 
-  it("plans groups of four within each flight in tee order", () => {
-    const plan = planFlightGroups(players([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]), {
-      groupSize: 4,
-      mode: "thirds",
-    });
-    // 22 players -> flights 8 / 7 / 7 -> groups 4+4, 4+3, 4+3
-    expect(plan.map((g) => [g.flight, g.registrationIds.length])).toEqual([
-      ["A", 4], ["A", 4], ["B", 4], ["B", 3], ["C", 4], ["C", 3],
-    ]);
-    expect(plan[0].registrationIds).toEqual(["p1", "p2", "p3", "p4"]);
-  });
-
-  it("single flight just groups by handicap", () => {
-    const plan = planFlightGroups(players([10, 2, 7, 1, 30]), { groupSize: 4, mode: "single" });
-    expect(plan.map((g) => g.registrationIds)).toEqual([["p4", "p2", "p3"], ["p1", "p5"]]);
+  it("single: everybody in one flight without a name, by handicap", () => {
+    expect(splitIntoFlights(players([10, 2, null]), { mode: "single" }).map((f) => [f.name, f.players.map((p) => p.id)])).toEqual([["", ["p2", "p1", "p3"]]]);
+    expect(splitIntoFlights([], { mode: "single" })).toEqual([]);
   });
 });
