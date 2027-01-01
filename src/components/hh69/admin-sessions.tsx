@@ -72,6 +72,7 @@ export function Hh69AdminSessions({
   bookings,
   checkinMinutes,
   coaches,
+  coachesFailed,
   cohortId,
   credits,
   disabled,
@@ -86,6 +87,8 @@ export function Hh69AdminSessions({
   /** how long before a class check-in opens in this project (undefined: the usual time) */
   checkinMinutes?: number;
   coaches: Hh69Coach[];
+  /** the groups or the instructors could not be read */
+  coachesFailed: boolean;
   cohortId: string;
   credits: Map<string, Hh69CreditRow>;
   disabled: boolean;
@@ -100,6 +103,8 @@ export function Hh69AdminSessions({
   const now = new Date();
   const today = hh69BangkokDate(now.toISOString()) ?? "";
   const roundById = new Map(rounds.map((round) => [round.id, round]));
+  // A group's form saves the instructor it shows, and would show "ไม่ระบุ" for one it could not read: no form then.
+  const coachRounds = coachesFailed ? [] : rounds;
   const bookingById = new Map(bookings.map((booking) => [booking.id, booking]));
   const result = query.status?.startsWith("s-") ? query.status.slice(2) : null;
   const message =
@@ -339,10 +344,15 @@ export function Hh69AdminSessions({
           <Users className="size-5 text-brand-600" aria-hidden="true" /> ผู้สอนประจำกลุ่ม
         </summary>
         <p className="mt-1 text-sm text-ink-muted">ผู้สอนที่เลือกจะเห็นคาบของกลุ่มในหน้าผู้สอน และเช็คชื่อผู้เรียนได้ ผู้สอนมาจากรายชื่อสมาชิกประเภท &quot;ผู้สอน&quot;</p>
-        {rounds.length > 1 && coaches.length ? (
+        {coachesFailed ? (
+          <StatusBanner className="mt-3" tone="warning">
+            โหลดข้อมูลไม่ครบ จึงยังเปลี่ยนผู้สอนประจำกลุ่มไม่ได้ ผู้สอนที่ตั้งไว้ยังอยู่เหมือนเดิม กรุณาโหลดหน้านี้ใหม่
+          </StatusBanner>
+        ) : null}
+        {coachRounds.length > 1 && coaches.length ? (
           <form action={hh69SetProjectCoach} className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-canvas p-3 text-sm">
             <input name="cohortId" type="hidden" value={cohortId} />
-            <span className="min-w-48 font-semibold text-ink">ทุกกลุ่ม ({rounds.length})</span>
+            <span className="min-w-48 font-semibold text-ink">ทุกกลุ่ม ({coachRounds.length})</span>
             <select
               aria-label="ผู้สอนของทุกกลุ่ม"
               className={`${fieldInputClass("sm", { margin: false })} w-auto min-w-40`}
@@ -366,7 +376,7 @@ export function Hh69AdminSessions({
           </form>
         ) : null}
         <ul className="mt-3 grid gap-2">
-          {rounds.map((round) => (
+          {coachRounds.map((round) => (
             <li key={round.id}>
               <form action={hh69SetRoundCoach} className="flex flex-wrap items-center gap-2 text-sm">
                 <input name="cohortId" type="hidden" value={cohortId} />
@@ -377,7 +387,7 @@ export function Hh69AdminSessions({
                 <select
                   aria-label={`ผู้สอนของ${roundLabel(round)}`}
                   className={`${fieldInputClass("sm", { margin: false })} w-auto min-w-40`}
-                  defaultValue={(round as Hh69Round & { coach_id?: string | null }).coach_id ?? ""}
+                  defaultValue={round.coach_id ?? ""}
                   disabled={disabled}
                   name="coachId"
                 >

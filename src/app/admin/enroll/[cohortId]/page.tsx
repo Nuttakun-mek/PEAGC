@@ -40,7 +40,7 @@ import {
 import { type AbsenceRow, hh69AbsenceStreaks } from "@/lib/hh69/absence-streak";
 import { hh69LoadFinishedClasses } from "@/lib/hh69/absence-streak-load";
 import { hh69SortBookings } from "@/lib/hh69/admin-export";
-import { HH69_ROUND_COLUMNS, hh69CountBookings, hh69LoadApplicantMembers, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
+import { hh69CountBookings, hh69LoadApplicantMembers, hh69LoadBookings, hh69LoadCohort, hh69LoadRounds, hh69LoadSlugs } from "@/lib/hh69/admin-data";
 import { hh69AdminSample, hh69SampleCohorts } from "@/lib/hh69/admin-sample";
 import { hh69Session } from "@/lib/hh69/db";
 import { defaultLearnerRules, loadCheckinMinutes, loadLearnerRules, type LoadedLearnerRules } from "@/lib/hh69/learner-rules";
@@ -123,6 +123,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
   let credits = new Map<string, Hh69CreditRow>();
   let sessionCount = 0;
   let coaches: Hh69Coach[] = [];
+  let coachesFailed = false;
   let upcoming: Map<string, string[]> | null = null;
   let learnerRules: LoadedLearnerRules | null = null;
   let checkinMinutes: number | undefined;
@@ -236,17 +237,16 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
           if (nextDate) week = hh69MondayOf(nextDate);
         }
         const range = hh69WeekRange(week);
-        const [sessionResult, countOfSessions, coachList, roundsWithCoach] = await Promise.all([
+        const [sessionResult, countOfSessions, coachResult] = await Promise.all([
           hh69LoadSessions(db, id, range.from, range.to),
           hh69CountSessions(db, id),
           hh69LoadCoaches(await createClient(), cohort.club_id ?? access.clubId),
-          db.from("rounds").select(`${HH69_ROUND_COLUMNS}, coach_id`).eq("cohort_id", id).order("starts_at").limit(1000),
         ]);
         sessions = sessionResult.data;
         sessionCount = countOfSessions.count;
-        coaches = coachList;
-        if (!roundsWithCoach.error) rounds = (roundsWithCoach.data ?? []) as Hh69Round[];
-        issues.push({ error: sessionResult.error, label: "คาบเรียน" });
+        coaches = coachResult.data;
+        coachesFailed = Boolean(roundResult?.error ?? coachResult.error);
+        issues.push({ error: sessionResult.error, label: "คาบเรียน" }, { error: coachResult.error, label: "รายชื่อผู้สอน" });
       }
     }
   }
@@ -393,6 +393,7 @@ export default async function Hh69ProjectPage({ params, searchParams }: Hh69Proj
             bookings={bookings}
             checkinMinutes={checkinMinutes}
             coaches={coaches}
+            coachesFailed={coachesFailed}
             cohortId={project.id}
             credits={credits}
             disabled={bypass}

@@ -46,7 +46,7 @@ export async function hh69LoadCohort(db: Hh69Db, cohortId: string): Promise<Load
 export async function hh69LoadRounds(db: Hh69Db, cohortId: string): Promise<Loaded<Hh69Round[]>> {
   const { data, error } = await db
     .from("rounds")
-    .select(HH69_ROUND_COLUMNS)
+    .select(`${HH69_ROUND_COLUMNS}, coach_id`)
     .eq("cohort_id", cohortId)
     .order("starts_at", { ascending: true })
     .order("id")

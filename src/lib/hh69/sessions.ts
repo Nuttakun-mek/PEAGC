@@ -155,10 +155,10 @@ export async function hh69LoadCoachSessions(db: Hh69Db, from: string, to: string
 }
 
 /** Active coaches of the club, for picking a group's or a session's instructor. */
-export async function hh69LoadCoaches(supabase: SupabaseClient, clubId: string | null): Promise<Hh69Coach[]> {
-  if (!clubId) return [];
-  const { data } = await supabase.from("lesson_coaches").select("id, full_name, nickname").eq("club_id", clubId).eq("status", "active").order("full_name");
-  return (data ?? []) as Hh69Coach[];
+export async function hh69LoadCoaches(supabase: SupabaseClient, clubId: string | null): Promise<Loaded<Hh69Coach[]>> {
+  if (!clubId) return { data: [], error: null };
+  const { data, error } = await supabase.from("lesson_coaches").select("id, full_name, nickname").eq("club_id", clubId).eq("status", "active").order("full_name");
+  return { data: (data ?? []) as Hh69Coach[], error };
 }
 
 /** Classes of every project of the club starting in [from, to), for the lesson calendar with the names shown on it. */

@@ -74,7 +74,10 @@ export type Hh69Round = {
    * 20261205090000.
    */
   weekdays?: number[];
+  /** Name shown to learners. */
   coach: string;
+  /** The same person on the club's list of instructors; read by hh69LoadRounds only. */
+  coach_id?: string | null;
   location: string;
   capacity: number;
   booked: number;
