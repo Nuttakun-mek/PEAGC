@@ -687,6 +687,37 @@ export async function declineApplicant(formData: FormData) {
 const openRegistrationStatuses = ["registered", "pending_review", "pending_payment", "payment_review", "paid", "waitlist"];
 
 /**
+ * Why a member cannot be archived now, as the banner's key; null = nothing in the way. For archiving
+ * by hand and for a PDPA request alike. A count that could not be read is not a zero: the member stays.
+ */
+async function archiveProblem(supabase: Client, memberId: string) {
+  if (await isInstructor(supabase, memberId)) return "instructor-archive-blocked";
+
+  const today = bangkokToday();
+  const [lessons, events] = await Promise.all([
+    supabase
+      .from("lesson_bookings")
+      .select("id, lesson_slots!inner(lesson_date)", { count: "exact", head: true })
+      .eq("member_id", memberId)
+      .eq("status", "booked")
+      .gte("lesson_slots.lesson_date", today),
+    supabase
+      .from("event_registrations")
+      .select("id, events!inner(event_date)", { count: "exact", head: true })
+      .eq("member_id", memberId)
+      .in("status", openRegistrationStatuses)
+      .gte("events.event_date", today),
+  ]);
+  const error = lessons.error ?? events.error;
+  // The client reports a 404 to a count without an error: then only the number is missing.
+  if (error || lessons.count === null || events.count === null) {
+    logDbError("members.archive.check", error ?? { message: "no count in the answer" });
+    return failureStatus("archive-failed", error);
+  }
+  return lessons.count + events.count > 0 ? "member-archive-blocked" : null;
+}
+
+/**
  * Soft-delete: the member disappears from lists, pickers and reports but the row, its number
  * and its history stay for the audit trail. Refused while the member still holds an upcoming
  * lesson seat or event registration, which would otherwise be orphaned.
@@ -710,32 +741,9 @@ export async function archiveMember(formData: FormData) {
   if (!before) {
     back("update-not-found", memberId);
   }
-  if (await isInstructor(supabase, memberId)) {
-    back("instructor-archive-blocked", memberId);
-  }
-
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
-  const [{ count: lessonCount, error: lessonError }, { count: eventCount, error: eventError }] = await Promise.all([
-    supabase
-      .from("lesson_bookings")
-      .select("id, lesson_slots!inner(lesson_date)", { count: "exact", head: true })
-      .eq("member_id", memberId)
-      .eq("status", "booked")
-      .gte("lesson_slots.lesson_date", today),
-    supabase
-      .from("event_registrations")
-      .select("id, events!inner(event_date)", { count: "exact", head: true })
-      .eq("member_id", memberId)
-      .in("status", openRegistrationStatuses)
-      .gte("events.event_date", today),
-  ]);
-
-  if (lessonError || eventError) {
-    logDbError("members.archive.check", lessonError ?? eventError);
-    back(failureStatus("archive-failed", lessonError ?? eventError), memberId);
-  }
-  if ((lessonCount ?? 0) > 0 || (eventCount ?? 0) > 0) {
-    back("member-archive-blocked", memberId);
+  const problem = await archiveProblem(supabase, memberId);
+  if (problem) {
+    back(problem, memberId);
   }
 
   const { data: saved, error } = await supabase
@@ -1039,26 +1047,9 @@ export async function resolveDataRequest(formData: FormData) {
   }
 
   if (decision === "archive") {
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date());
-    const [{ count: lessonCount }, { count: eventCount }] = await Promise.all([
-      supabase
-        .from("lesson_bookings")
-        .select("id, lesson_slots!inner(lesson_date)", { count: "exact", head: true })
-        .eq("member_id", request.member_id)
-        .eq("status", "booked")
-        .gte("lesson_slots.lesson_date", today),
-      supabase
-        .from("event_registrations")
-        .select("id, events!inner(event_date)", { count: "exact", head: true })
-        .eq("member_id", request.member_id)
-        .in("status", openRegistrationStatuses)
-        .gte("events.event_date", today),
-    ]);
-    if ((lessonCount ?? 0) > 0 || (eventCount ?? 0) > 0) {
-      redirectMembers("member-archive-blocked", request.member_id);
-    }
-    if (await isInstructor(supabase, request.member_id)) {
-      redirectMembers("instructor-archive-blocked", request.member_id);
+    const problem = await archiveProblem(supabase, request.member_id);
+    if (problem) {
+      redirectMembers(problem, request.member_id);
     }
     const { error } = await supabase
       .from("members")
